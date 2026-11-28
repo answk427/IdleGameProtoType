@@ -25,6 +25,7 @@ public static class GameDataChecks
         errors.AddRange(EquipmentDatabase.Validate(tables.Equipment));
         errors.AddRange(GachaDatabase.Validate(tables.Gacha));
         errors.AddRange(BalanceDatabase.Validate(tables.Balance)); // 성장 곡선, 흐름 시간, 공격 간격 하한
+        errors.AddRange(ServerRuleDatabase.Validate(tables.ServerRules)); // 서버 전용: 처음 지급 보석, 무료 보석
         return errors;
     }
 

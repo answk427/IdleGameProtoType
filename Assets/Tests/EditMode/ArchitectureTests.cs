@@ -21,6 +21,8 @@ using NUnit.Framework;
 //   명령 서비스를 만드는 것은 조립 지점(App)뿐이고 서버 접점(IGameServer)을 구현하는 것은 FakeServer뿐이다(IL과 형식으로 본다).
 // - 로그: 정보 로그는 개발용 GameLog.Trace(릴리스 빌드에서 호출째 빠짐)뿐이다. 게임 어셈블리에서 Debug.Log를 직접 부르는 곳은
 //   로그를 받는 UnityLogSink 하나다(릴리스에 개발용 로그가 다시 상시로 남지 않게, TODO "코드 품질").
+// - 설정의 원천(docs/CONFIG_DESIGN.md): 게임 값은 엔진 설정에서 오지 않는다. 엔진의 시간 설정을 읽는 곳은 관계 검사 하나다.
+//   서버 전용 표(서버 규칙)는 데이터 한 벌을 지나지만 조립 지점과 가짜 서버만 쓴다(클라이언트는 서버 응답으로 받는다).
 [TestFixture]
 public class ArchitectureTests
 {
@@ -322,6 +324,116 @@ public class ArchitectureTests
         CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
         CollectionAssert.IsEmpty(violations, "정보 로그는 GameLog.Trace로 남긴다(릴리스에서 빠진다):\n" + string.Join("\n", violations));
         Assert.IsTrue(sinkSeen, "이 검사가 실제로 IL을 읽는지: 로그 받는 쪽(UnityLogSink)은 Debug.Log를 부른다");
+    }
+
+    // ── 설정의 원천 ──────────────────────────────────────
+
+    // 고정 단계 길이와 한 프레임 상한은 정의(SimClock.StandardStepLength, SimulationLoop.StandardMaxFrameSeconds)다. 엔진 설정
+    // Fixed Timestep은 아무도 읽지 않는다(게임은 물리·FixedUpdate를 쓰지 않는다). Maximum Allowed Timestep은 Unity가 Time.deltaTime을
+    // 먼저 자르는 값이라, 조립 지점의 구성 검사만 "루프 상한 이상"인지 보려고 읽는다(엔진과 게임 값의 관계는 검사로 둔다).
+    [Test]
+    public void EngineTimeSettings_AreNotTheSourceOfGameValues()
+    {
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        bool relationSeen = false;
+        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer, View, UI, App, Tools, FakeServer })
+        {
+            foreach (Type type in assembly.GetTypes())
+            {
+                IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+                foreach (MethodBase method in bodies)
+                {
+                    foreach (MemberInfo member in ReferencedMembers(method, unreadable))
+                    {
+                        if (!(member is MethodInfo called) || called.DeclaringType != typeof(UnityEngine.Time)) continue;
+                        if (called.Name == "get_fixedDeltaTime" || called.Name == "set_fixedDeltaTime")
+                            violations.Add($"{type.FullName}.{method.Name}: Time.fixedDeltaTime");
+                        else if (called.Name == "get_maximumDeltaTime" || called.Name == "set_maximumDeltaTime")
+                        {
+                            if (type == typeof(GameInitializer) && method.Name == nameof(GameInitializer.CollectReferenceErrors) && called.Name.StartsWith("get_"))
+                                relationSeen = true;
+                            else
+                                violations.Add($"{type.FullName}.{method.Name}: Time.maximumDeltaTime");
+                        }
+                    }
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "엔진 시간 설정을 게임 값의 원천으로 쓰지 않는다(정의는 SimClock·SimulationLoop의 상수):\n" + string.Join("\n", violations));
+        Assert.IsTrue(relationSeen, "이 검사가 실제로 IL을 읽는지: 조립 지점의 구성 검사는 Maximum Allowed Timestep과 루프 상한의 관계를 본다");
+    }
+
+    // 서버 전용 표(서버 규칙: 처음 지급 보석, 무료 보석)는 같은 엑셀·같은 데이터 한 벌을 지나지만 클라이언트는 읽지 않는다. 그 값은 서버
+    // 응답으로만 온다. 표 형식이 게임 데이터 층에 있는 것은 엑셀 변환(에디터 스크립트)이 FakeServer 어셈블리를 볼 수 없어서다(자동 참조 끔).
+    // 그래서 컴파일러 대신 여기서 본다: 형식·필드·속성·인자·IL에서 서버 전용 표를 쓰는 곳은 앱(조립 지점), 가짜 서버,
+    // 게임 층의 데이터 한 벌(GameDataAssets, GameTables, GameDataChecks, 그 표 자신)뿐이다.
+    private static readonly Type[] ServerOnlyTypes = { typeof(ServerRuleData), typeof(ServerRuleDatabase) };
+
+    [Test]
+    public void ServerOnlyTables_AreReadOnlyByTheCompositionRootAndTheFakeServer()
+    {
+        var allowedInGame = new HashSet<Type> { typeof(GameDataAssets), typeof(GameTables), typeof(GameDataChecks), typeof(ServerRuleData), typeof(ServerRuleDatabase) };
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        bool appSeen = false;
+        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer, View, UI, App, Tools, FakeServer })
+        {
+            foreach (Type type in assembly.GetTypes())
+            {
+                bool allowed = assembly == App || assembly == FakeServer || (assembly == GameLayer && allowedInGame.Contains(OutermostType(type)));
+                foreach (string use in ServerOnlyUses(type, unreadable))
+                {
+                    if (type == typeof(GameInitializer)) appSeen = true;
+                    if (!allowed) violations.Add($"{type.FullName}: {use}");
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "서버 전용 표는 조립 지점과 가짜 서버만 쓴다(클라이언트는 서버 응답으로 받는다):\n" + string.Join("\n", violations));
+        Assert.IsTrue(appSeen, "이 검사가 실제로 IL을 읽는지: 조립 지점은 서버 규칙을 가짜 서버에 넘긴다");
+    }
+
+    private static Type OutermostType(Type type)
+    {
+        while (type.DeclaringType != null) type = type.DeclaringType;
+        return type;
+    }
+
+    private static IEnumerable<string> ServerOnlyUses(Type type, List<string> unreadable)
+    {
+        foreach (FieldInfo field in type.GetFields(Declared))
+            if (IsServerOnly(field.FieldType)) yield return $"필드 {field.Name}";
+        foreach (PropertyInfo property in type.GetProperties(Declared))
+            if (IsServerOnly(property.PropertyType)) yield return $"속성 {property.Name}";
+
+        IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+        foreach (MethodBase method in bodies)
+        {
+            if (method is MethodInfo info && IsServerOnly(info.ReturnType)) yield return $"{method.Name} 반환형";
+            foreach (ParameterInfo parameter in method.GetParameters())
+                if (IsServerOnly(parameter.ParameterType)) yield return $"{method.Name} 인자 {parameter.Name}";
+
+            foreach (MemberInfo member in ReferencedMembers(method, unreadable))
+            {
+                bool uses = member is Type referenced ? IsServerOnly(referenced)
+                    : IsServerOnly(member.DeclaringType)
+                      || (member is FieldInfo f && IsServerOnly(f.FieldType))
+                      || (member is MethodInfo m && (IsServerOnly(m.ReturnType) || m.GetParameters().Any(p => IsServerOnly(p.ParameterType))));
+                if (uses) yield return $"{method.Name}: {member.DeclaringType?.Name}.{member.Name}";
+            }
+        }
+    }
+
+    private static bool IsServerOnly(Type type)
+    {
+        if (type == null || type.IsGenericParameter) return false;
+        if (type.HasElementType) return IsServerOnly(type.GetElementType());
+        if (ServerOnlyTypes.Contains(type)) return true;
+        return type.IsGenericType && type.GetGenericArguments().Any(IsServerOnly);
     }
 
     private static Type FindGameLayerOnly(Type type)

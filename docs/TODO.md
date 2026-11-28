@@ -58,6 +58,7 @@
 - **4차 4단계: 상점·결과·장비 화면 (2026-11-28):** 서버 명령의 UI 규칙이 `ServerCommandFlow` 한 곳이다(결과까지 입력 차단, 거절 = 이유 토스트, 응답 없음 = 확인창 → 다시 시도는 같은 요청 ID, 취소는 상태 조회). 상점 탭(보석 수, "연결 필요", 무료 보석과 남은 시간, 뽑기 버튼, 확률), 뽑기 결과 창(등급 색, NEW), 장비 탭(장비 전부, 개수, 효과 합)과 탭 연결(상점 레드닷 = 무료 보석)을 넣었다. 버튼 모양은 보석 부족 = 모양만 불가(보내지 않고 토스트), 연결 끊김 = 모양만 불가 + 그대로 보냄. 결과는 [SERVER_DESIGN.md](SERVER_DESIGN.md) 8-15. 검증: 사본 테스트 587개 통과(새 28개), 사본 플레이로 뽑기·결과 창·장비 탭·응답 유실 → 확인창 → 다시 시도(차감 한 번)·오프라인 → 취소 → 토스트·무료 보석과 레드닷을 화면으로 확인, 사용자 세이브 MD5 그대로. 5단계(같은 날): Windows·Android 릴리스 빌드 성공(둘 다 FakeServer 있음, DevTools 없음), README·UI_DESIGN 정리. S24 실기기 확인은 테스트 기기가 없어 건너뛰었다(아래 "서버 소유 상태의 한계").
 - **코드 품질 정리 (2026-11-28):** 아래 "코드 품질"의 남은 셋을 고쳤다. 정보 로그는 `GameLog.Trace` 하나(릴리스에서 호출째 빠짐, `Debug.Log` 직접 호출은 구조 테스트가 막음), `CombatEffectManager`는 사건 → 연출 부품 연결·설정·참조 검사만(442줄 → 143줄, 연출은 순수 C# 부품 여섯), `PlayerStats`의 레벨 표는 필수(흩어진 null 검사 삭제). 검증: 사본 테스트 590개 통과(새 3개, 일부러 넣은 `Debug.Log`를 구조 테스트가 잡음), 기준선: 씬 없는 실행과 사본 플레이 30fps / 120fps / 렉 섞기가 모두 268줄 `cb06dd14e3a4ad7f`, 콘솔 에러 0, 실제 시간 플레이 화면에서 데미지 숫자·임시 동전·상자·스킬 VFX·타격 이펙트가 그대로, 사용자 세이브 MD5 그대로. 씬·프리팹은 고치지 않았다.
 - **UI 3차 일부: 화면 영역과 화면 시간 규칙 (2026-11-28):** 창 내용의 자리가 창의 영역(`WindowOptions.Region`: 안전 영역 / HUD의 탭 내용 영역)이고, 안전 영역은 HUD Canvas와 창 내용 칸에 적용된다(딤·페이드·배경은 화면 전체). 하단 UI 높이의 원천은 HUD 하나라, 탭 창과 플레이 영역의 바닥(`PlayAreaBounds`)이 같은 사각형을 잰다(같은 0.35가 세 곳에 있던 것을 없앰). 모달이 보인 뒤 더블탭 간격 동안은 바깥 터치로 닫지 않는다(여는 버튼 더블탭으로 팝업이 바로 닫히던 것). 화면 시간 규칙 값은 `UITimings` 한 곳. 테스트 595개, 사본 플레이로 기본 배치 그대로·가짜 안전 영역 배치·유예 확인. S24 확인은 아직([UI_DESIGN.md](UI_DESIGN.md) 10-7).
+- **상수·설정 1단계: 원천 바로잡기 (2026-11-28):** 값의 자리를 정한 설계([CONFIG_DESIGN.md](CONFIG_DESIGN.md))의 첫 단계. 시뮬레이션 단계 길이와 한 프레임 상한은 정의(`SimClock.StandardStepLength`, `SimulationLoop.StandardMaxFrameSeconds`)이고 엔진 설정 Fixed Timestep은 읽지 않는다(Maximum Allowed Timestep은 "루프 상한 이상"인지 구성 검사만). 서버 경제 규칙(처음 지급 3000, 무료 보석 300 / 1시간)은 엑셀의 서버 전용 표 `ServerRuleDatabase`이고 앱·가짜 서버만 읽는다(구조 테스트). 설정 행 표의 공통 기반 `SettingsTable`. 테스트 605개, 헤드리스와 사본 플레이(30fps·120fps·렉)의 전투 기준선 268줄 `cb06dd14e3a4ad7f` 그대로.
 - **옛 브랜치 `UIManager_improvement`는 병합하지 않기로 결정:** `.gitignore` 규칙, `BalanceConfig`, 코드리뷰/백로그의 유효 항목만 옮겼다. UIRegistry와 Canvas 정리는 UI_DESIGN이 대체, SingletonBehaviour는 보류(아래 "코드 품질"). 집 PC에만 남은 그 브랜치의 커밋 4개와 stash는 **이어가는 데 필요 없다.**
 
 ### 4. 다음 작업 (2026-11-24 순서 확정)
@@ -350,23 +351,14 @@ UI 구조 정리 과정에서 의도적으로 범위 밖으로 둔 항목들. �
 - **(해결, 2026-11-27) 쓰이지 않는 코드와 값**
   `JsonDataLoader`, `PlayerSpawner.ReleasePlayer`(→ `SaveProgress` → `GameManager.Instance`)를 지웠다(12절). 그 전의 기록: `JsonDataLoader`는 씬과 코드 어디에서도 쓰이지 않는다. `Monster`의 직렬화 필드 `maxHp`/`expReward`는 `Initialize`가 덮어써서 인스펙터 값이 의미 없다.
 
-- **상수의 자리 규칙이 문서에 없음** (2026-11-28 `UITimings`를 만들며 정리, 제안)
-  숫자가 어디에 있어야 하는지를 "누가 바꾸는가, 바꾸면 무엇이 깨지는가"로 나누면 지금 코드는 아래처럼 갈린다. 밸런스(엑셀)만 규칙이 있고 나머지는 관례다.
-
-  | 종류 | 자리 | 지금 예 |
-  |---|---|---|
-  | 밸런스(게임 규칙 수치) | 엑셀(검사·튜닝 덮어쓰기를 받는다) | 업그레이드, 성장 배율, 흐름 시간, 보상 |
-  | 환경·통신 설정 | 조립 지점의 직렬화 필드·설정 에셋 + 구성 검사 | `ServerCommandSettings`, `FakeServerSettings` |
-  | 화면 시간 규칙 | `UITimings` | 스피너 지연, 더블탭 간격, 입력 차단 경고 |
-  | 배치·정렬 | 씬·프리팹의 사각형 하나(읽는 쪽이 잰다), 정렬 산수는 `UISortBand` | HUD의 `BottomUIRoot`, `FadeOrder`·`InputBlockOrder` |
-  | 형식·약속 값(바꾸면 형식 버전) | 주인 클래스의 public const | `PlayerSaveFormat.CurrentVersion`, `SkillSlotCount`, `EmptySlot`, `BalanceData.SettingsId` |
-  | 안전 한도(넘으면 알림, 밸런스 아님) | 주인 클래스의 const | `CombatScheduler.MaxEventsPerParticipantPerStep` 256, `EncounterDirector.StallSeconds`·`MaxAdvancesPerTick`, `Observable.MaxFollowUpDeliveries`, `SimulationLoop.DefaultMaxFrameSeconds` |
-  | 연출 숫자 | **지금 코드 상수**: 프리팹 직렬화 필드로 옮길 후보(UI_DESIGN 6-1 "연출은 프리팹") | `RewardDropEffect`의 포물선 높이 0.8·지역 상수 `fadeDuration` 0.35, `EquipmentListItem.NotOwnedAlpha` 0.4, `InputBlocker`의 스피너 크기·회전 속도, `PlayerHudPresenter.UrgentSeconds` 10(보스 시간 빨간색) |
-  | 개발자 도구 | 도구 안 const(릴리스에 없음) | `DevPanel.ConfirmSeconds`, `HitboxOverlay` |
-  | 표시 문자열 | Presenter의 포맷 한 곳(나중에 현지화 표) | "Lv.N부터 열립니다" |
-
-  공통 규칙(이번에 `UITimings`에 적용): 쓰는 곳에 숫자를 적지 않고 이름으로 부른다, 뜻이 같으면 한 이름, 숫자만 같으면 따로, 값 사이의 관계는 검사로 둔다(다른 층의 값이면 위 층이 값을 넘긴다: 게임 층의 서버 설정은 `UITimings`를 모르고 조립 지점이 넘긴다).
-  할 일 후보: ① 이 표를 CODEBASE에, 한 줄 규칙을 CLAUDE.md에 둔다. ② 연출 숫자를 프리팹 필드로 옮긴다(지금 모양은 기준이 아니라 급하지 않다). 사용자 결정 대기.
+- **(1단계 해결, 2026-11-28) 상수의 자리 규칙이 문서에 없음** (2026-11-28 `UITimings`를 만들며 정리)
+  밸런스(엑셀)만 규칙이 있고 나머지는 관례였다. → 상용 라이브 서비스의 방식으로 [CONFIG_DESIGN.md](CONFIG_DESIGN.md)를 정했다: 자리는 "작성 자리(코드 정의 / 엑셀 / 클라이언트 설정 에셋 / 프리팹 필드 / 서버 응답 / 엔진 설정) × 읽는 쪽(클라이언트 / 서버 / 공유)", 쓰는 곳에 숫자를 적지 않고, 관계는 검사로 둔다.
+  1단계(원천 바로잡기)를 했다: 시뮬레이션 단계 길이와 한 프레임 상한을 엔진 설정에서 정의 const로, 서버 경제 규칙을 엑셀의 서버 전용 표로(CONFIG_DESIGN 8장).
+  남은 것(CONFIG_DESIGN 5·7장):
+  - 2단계 클라이언트 설정 한 벌: `UITimings` 나누기(입력 차단 경고는 const, 스피너 지연·더블탭 간격은 설정), `ServerCommandSettings`를 씬에서 옮기기, 장비 등급 스타일, 환경별 한 벌 자리, 더블탭 판정을 Presenter로.
+  - 3단계 연출 숫자를 주인 필드로: `RewardDropEffect`·`RewardDropSpawner`, `DamageText`, `InputBlocker` 스피너, `EquipmentListItem` 투명도, `PlayerHudPresenter.UrgentSeconds`.
+  - 한계: `CombatEffectManager.chestDropChance`가 실제 보상과 무관한 상자 그림을 띄운다(아이템 드랍이 생길 때 데이터로). 플레이할 캐릭터가 씬 필드다.
+  - 조건부: 원격 설정(첫 쓰임새가 정해질 때, 후보는 상점 긴급 점검 스위치), 진짜 서버의 데이터 버전 대조·데이터 패치·서버 전용 표를 클라이언트 빌드에서 빼기.
 
 ## 게임 기능
 

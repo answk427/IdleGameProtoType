@@ -13,10 +13,13 @@ public sealed class GameTables
     public readonly EquipmentDatabase Equipment; // 4차(가챠): 보유 효과·장비 탭(docs/SERVER_DESIGN.md 8-3)
     public readonly GachaDatabase Gacha;         // 4차(가챠): 뽑기 상품
     public readonly BalanceDatabase Balance;     // 설정 행 하나(성장 곡선, 흐름 시간, 공격 간격 하한)
+    // 서버 전용(설정 행 하나: 처음 지급 보석, 무료 보석). GameData에는 없고 조립 지점이 가짜 서버에만 넘긴다(docs/CONFIG_DESIGN.md).
+    // 앱·가짜 서버 말고는 읽지 않는다(ArchitectureTests).
+    public readonly ServerRuleDatabase ServerRules;
 
     public GameTables(PlayerStatDatabase playerStats, PlayerUpgradeDatabase upgrades, MonsterDatabase monsters, StageDatabase stages,
         SkillDatabase skills, CharacterDatabase characters, ContentUnlockDatabase unlocks,
-        EquipmentDatabase equipment, GachaDatabase gacha, BalanceDatabase balance)
+        EquipmentDatabase equipment, GachaDatabase gacha, BalanceDatabase balance, ServerRuleDatabase serverRules)
     {
         PlayerStats = playerStats;
         Upgrades = upgrades;
@@ -28,6 +31,7 @@ public sealed class GameTables
         Equipment = equipment;
         Gacha = gacha;
         Balance = balance;
+        ServerRules = serverRules;
 
         upgrades.EnsureLookup();
         monsters.EnsureLookup();
@@ -38,5 +42,6 @@ public sealed class GameTables
         equipment.EnsureLookup();
         gacha.EnsureLookup();
         balance.EnsureLookup();
+        serverRules.EnsureLookup();
     }
 }

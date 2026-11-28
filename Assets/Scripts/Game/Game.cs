@@ -47,7 +47,7 @@ public sealed class Game : IDisposable
         Data = data;
         Session = session;
         Server = server;
-        world = new CombatWorld(new SimClock(options.StepLength));
+        world = new CombatWorld(new SimClock(SimClock.StandardStepLength));
 
         // 플레이어가 먼저 등록된다(같은 팀 안의 처리 순서). 몬스터는 디렉터가 스폰할 때 등록한다.
         Player = new PlayerCombat(session.Stats, data, player);
@@ -56,7 +56,7 @@ public sealed class Game : IDisposable
 
         Roster = new EnemyRoster(data);
         director = new EncounterDirector(world, Roster, data.Stage, data.FlowTimings);
-        loop = new SimulationLoop(world, director, options.MaxFrameSeconds);
+        loop = new SimulationLoop(world, director, SimulationLoop.StandardMaxFrameSeconds);
 
         // 처치 보상: 사망 사건이 스폰 때 정한 보상을 싣고 온다(5-A). 뷰는 보상을 모른다.
         world.Events.Subscribe(HandleCombatEvent).AddTo(subscriptions);
@@ -171,17 +171,15 @@ public enum SaveReason
 }
 
 // 게임을 만들 때 앱이 정하는 것. 씬 없는 실행은 직접 넣는다.
+// 고정 단계 길이와 한 프레임 상한은 여기 없다: 정의(SimClock.StandardStepLength, SimulationLoop.StandardMaxFrameSeconds)라서
+// 부르는 쪽마다 다른 값을 넣을 수 없다(예전에는 앱이 엔진 설정을 읽어 넣었다, docs/CONFIG_DESIGN.md).
 public readonly struct GameOptions
 {
     public readonly int CharacterId;          // 캐릭터 표의 id(직업 선택이 생기면 세이브나 UI가 정한다)
-    public readonly double StepLength;        // 고정 단계 길이(초), SimClock.StepLengthFromSetting
-    public readonly double MaxFrameSeconds;   // 한 화면 프레임에 진행하는 게임 시간의 상한(초)
 
-    public GameOptions(int characterId, double stepLength, double maxFrameSeconds = SimulationLoop.DefaultMaxFrameSeconds)
+    public GameOptions(int characterId)
     {
         CharacterId = characterId;
-        StepLength = stepLength;
-        MaxFrameSeconds = maxFrameSeconds;
     }
 }
 

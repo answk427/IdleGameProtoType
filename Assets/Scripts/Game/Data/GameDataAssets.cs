@@ -17,9 +17,11 @@ public class GameDataAssets : ScriptableObject
     [SerializeField] private EquipmentDatabase equipment;
     [SerializeField] private GachaDatabase gacha;
     [SerializeField] private BalanceDatabase balance;
+    // 서버 전용 표(docs/CONFIG_DESIGN.md): 같은 엑셀·같은 검사·같은 튜닝 길을 지나지만, 클라이언트 쪽 데이터(GameData)에는 싣지 않는다.
+    [SerializeField] private ServerRuleDatabase serverRules;
 
     // 게임이 쓸 표를 준비한다. 에디터 플레이에서는 튜닝 덮어쓰기를 적용한 사본(8-7), 그 밖에서는 원본이다.
-    // 빠진 표가 있거나 밸런스 설정 행이 없으면 errors에 이유를 담고 null을 돌려준다(필수 데이터라 기본값으로 대신하지 않는다).
+    // 빠진 표가 있거나 설정 표(밸런스, 서버 규칙)의 설정 행이 없으면 errors에 이유를 담고 null을 돌려준다(필수 데이터라 기본값으로 대신하지 않는다).
     // 그 밖의 값 검사는 데이터 검사(GameDataChecks: 에디터가 열릴 때, 빌드 직전)가 한다.
     public GameTables Prepare(List<string> errors)
     {
@@ -34,17 +36,21 @@ public class GameDataAssets : ScriptableObject
         Require(equipment, nameof(equipment), errors);
         Require(gacha, nameof(gacha), errors);
         Require(balance, nameof(balance), errors);
+        Require(serverRules, nameof(serverRules), errors);
         if (errors.Count > before) return null;
-        if (balance.Settings == null)
-        {
-            errors.Add($"{name}의 balance({balance.name})에 설정 행(id {BalanceData.SettingsId})이 없습니다.");
-            return null;
-        }
+        RequireSettingsRow(balance.Settings, balance, nameof(balance), errors);
+        RequireSettingsRow(serverRules.Settings, serverRules, nameof(serverRules), errors);
+        if (errors.Count > before) return null;
 
         return new GameTables(
             DataTuning.Prepare(playerStats), DataTuning.Prepare(upgrades), DataTuning.Prepare(monsters), DataTuning.Prepare(stages),
             DataTuning.Prepare(skills), DataTuning.Prepare(characters), DataTuning.Prepare(unlocks),
-            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), DataTuning.Prepare(balance));
+            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), DataTuning.Prepare(balance), DataTuning.Prepare(serverRules));
+    }
+
+    private void RequireSettingsRow(IData settings, Object table, string field, List<string> errors)
+    {
+        if (settings == null) errors.Add($"{name}의 {field}({table.name})에 설정 행(id {SettingsRow.Id})이 없습니다.");
     }
 
     private void Require(Object table, string field, List<string> errors)

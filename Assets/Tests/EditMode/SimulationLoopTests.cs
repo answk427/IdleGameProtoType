@@ -7,7 +7,7 @@ using static CombatTestKit;
 [TestFixture]
 public class SimulationLoopTests
 {
-    private static (SimulationLoop loop, CombatWorld world) NewLoop(double max = SimulationLoop.DefaultMaxFrameSeconds)
+    private static (SimulationLoop loop, CombatWorld world) NewLoop(double max = SimulationLoop.StandardMaxFrameSeconds)
     {
         CombatWorld world = World();
         return (new SimulationLoop(world, null, max), world);
@@ -34,7 +34,7 @@ public class SimulationLoopTests
         var (loop, world) = NewLoop();
 
         int steps = loop.Advance(100.0); // 앱이 내려갔다 올라옴
-        Assert.AreEqual((int)Math.Floor(SimulationLoop.DefaultMaxFrameSeconds / 0.02), steps, "상한(1/3초)만큼만, 넘은 시간은 버린다");
+        Assert.AreEqual((int)Math.Floor(SimulationLoop.StandardMaxFrameSeconds / 0.02), steps, "상한(1/3초)만큼만, 넘은 시간은 버린다");
         Assert.Less(loop.Pending, 0.02);
     }
 

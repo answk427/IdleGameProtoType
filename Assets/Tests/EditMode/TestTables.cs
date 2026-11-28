@@ -46,7 +46,7 @@ public static class TestTables
 
     // 밸런스 설정 표(설정 행 하나, id 1).
     public static BalanceDatabase Balance(float minAttackInterval = 0.1f, float hpGrowth = 1.15f, float damageGrowth = 1.1f, float goldGrowth = 1.05f,
-        double encounterClearDelay = 0.5, double bossIntroDelay = 1.0, double transitionDuration = 1.0, int id = BalanceData.SettingsId)
+        double encounterClearDelay = 0.5, double bossIntroDelay = 1.0, double transitionDuration = 1.0, int id = SettingsRow.Id)
     {
         var table = ScriptableObject.CreateInstance<BalanceDatabase>();
         table.ReplaceRows(new[] { BalanceRow(minAttackInterval, hpGrowth, damageGrowth, goldGrowth, encounterClearDelay, bossIntroDelay, transitionDuration, id) });
@@ -54,11 +54,23 @@ public static class TestTables
     }
 
     public static BalanceData BalanceRow(float minAttackInterval = 0.1f, float hpGrowth = 1.15f, float damageGrowth = 1.1f, float goldGrowth = 1.05f,
-        double encounterClearDelay = 0.5, double bossIntroDelay = 1.0, double transitionDuration = 1.0, int id = BalanceData.SettingsId) =>
+        double encounterClearDelay = 0.5, double bossIntroDelay = 1.0, double transitionDuration = 1.0, int id = SettingsRow.Id) =>
         JsonConvert.DeserializeObject<BalanceData>(
             $"{{\"id\":{id},\"hpGrowthBase\":{F(hpGrowth)},\"damageGrowthBase\":{F(damageGrowth)},\"goldGrowthBase\":{F(goldGrowth)}," +
             $"\"encounterClearDelay\":{D(encounterClearDelay)},\"bossIntroDelay\":{D(bossIntroDelay)},\"transitionDuration\":{D(transitionDuration)}," +
             $"\"minAttackInterval\":{F(minAttackInterval)}}}");
+
+    // 서버 규칙 표(서버 전용 설정 행 하나, id 1). 기본값은 엑셀의 지금 값(처음 3000, 무료 300 / 1시간)이다.
+    public static ServerRuleDatabase ServerRules(long initialGems = 3000, long freeGemAmount = 300, long freeGemIntervalSeconds = 3600, int id = SettingsRow.Id)
+    {
+        var table = ScriptableObject.CreateInstance<ServerRuleDatabase>();
+        table.ReplaceRows(new[] { ServerRuleRow(initialGems, freeGemAmount, freeGemIntervalSeconds, id) });
+        return table;
+    }
+
+    public static ServerRuleData ServerRuleRow(long initialGems = 3000, long freeGemAmount = 300, long freeGemIntervalSeconds = 3600, int id = SettingsRow.Id) =>
+        JsonConvert.DeserializeObject<ServerRuleData>(
+            $"{{\"id\":{id},\"initialGems\":{initialGems},\"freeGemAmount\":{freeGemAmount},\"freeGemIntervalSeconds\":{freeGemIntervalSeconds}}}");
 
     // JSON 숫자(무한대·NaN은 JSON에 없어서 Newtonsoft가 받는 글자로 쓴다).
     private static string F(float v) => float.IsNaN(v) || float.IsInfinity(v) ? $"\"{v.ToString(CultureInfo.InvariantCulture)}\"" : v.ToString("R", CultureInfo.InvariantCulture);

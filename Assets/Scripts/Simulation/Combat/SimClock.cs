@@ -17,11 +17,11 @@ public sealed class SimClock
         StepLength = stepLength;
     }
 
-    // 프로젝트 설정(Fixed Timestep, float)이 뜻하는 단계 길이. Unity 6은 고정 단계를 유리수로 저장해서 설정값 0.02가
-    // fixedDeltaTime(float)으로는 0.0199999921로 들어온다. 그대로 쓰면 데이터의 초가 단계 수와 맞지 않는다(흐름 대기 0.5초 =
-    // 25.00001단계 → 26단계, 플레이 측정에서 찾음). 그래서 유효숫자 6자리로 반올림한 값을 쓴다(docs/COMBAT_ARCHITECTURE.md 10-9).
-    public static double StepLengthFromSetting(float fixedDeltaTime) =>
-        double.Parse(fixedDeltaTime.ToString("G6", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+    // 게임의 고정 단계 길이(초). 튜닝 값이 아니라 정의다(docs/CONFIG_DESIGN.md): 결정성의 기준이라, 씬 없는 실행과 (나중의) 서버가
+    // Unity 프로젝트 설정 없이 같은 값을 쓴다. 바꾸면 모든 전투 결과(기준선)가 바뀐다. 시험은 다른 길이로 시계를 만들 수 있다.
+    // 예전에는 엔진 설정(Fixed Timestep)에서 읽었다. Unity 6은 0.02를 유리수로 저장해서 fixedDeltaTime(float)이 0.0199999921로
+    // 들어와 반올림해야 했다(docs/COMBAT_ARCHITECTURE.md 10-9). 이제 게임은 그 설정을 읽지 않는다(물리·FixedUpdate도 쓰지 않는다, 구조 테스트).
+    public const double StandardStepLength = 0.02;
 
     public double StepLength { get; }
     public long StepIndex { get; private set; }

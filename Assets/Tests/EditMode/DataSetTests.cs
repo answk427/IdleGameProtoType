@@ -128,9 +128,10 @@ public class DataSetTests
         Assert.AreEqual(Slots().Count(), errors.Count, string.Join("\n", errors));
     }
 
-    // 밸런스 설정은 행 하나가 필수 데이터다(구조 점검 A6): 표가 있어도 설정 행이 없으면 준비하지 않는다(기본값으로 대신하지 않는다).
+    // 설정 표(밸런스, 서버 규칙)는 설정 행 하나가 필수 데이터다(구조 점검 A6, docs/CONFIG_DESIGN.md): 표가 있어도 설정 행이 없으면
+    // 준비하지 않는다(기본값으로 대신하지 않는다). 설정 표마다 따로 알린다.
     [Test]
-    public void DataSet_WithoutTheBalanceSettingsRow_DoesNotPrepare()
+    public void DataSet_WithoutASettingsRow_DoesNotPrepare()
     {
         var set = Make<GameDataAssets>();
         foreach (FieldInfo slot in Slots())
@@ -141,16 +142,27 @@ public class DataSetTests
         }
         var errors = new List<string>();
 
-        Assert.IsNull(set.Prepare(errors), "빈 밸런스 표");
-        Assert.AreEqual(1, errors.Count, string.Join("\n", errors));
-        StringAssert.Contains("설정 행", errors[0]);
+        Assert.IsNull(set.Prepare(errors), "빈 설정 표 둘");
+        Assert.AreEqual(2, errors.Count, string.Join("\n", errors));
+        StringAssert.Contains("balance", errors[0]);
+        StringAssert.Contains("serverRules", errors[1]);
+        foreach (string error in errors) StringAssert.Contains("설정 행", error);
 
         var balance = (BalanceDatabase)Slots().Single(s => s.FieldType == typeof(BalanceDatabase)).GetValue(set);
+        var serverRules = (ServerRuleDatabase)Slots().Single(s => s.FieldType == typeof(ServerRuleDatabase)).GetValue(set);
         balance.ReplaceRows(new[] { TestTables.BalanceRow(id: 2) });
+        serverRules.ReplaceRows(new[] { TestTables.ServerRuleRow() });
         errors.Clear();
-        Assert.IsNull(set.Prepare(errors), "id가 1이 아닌 행");
+        Assert.IsNull(set.Prepare(errors), "밸런스에 id가 1이 아닌 행");
+        Assert.AreEqual(1, errors.Count, string.Join("\n", errors));
 
         balance.ReplaceRows(new[] { TestTables.BalanceRow() });
+        serverRules.ReplaceRows(new[] { TestTables.ServerRuleRow(id: 2) });
+        errors.Clear();
+        Assert.IsNull(set.Prepare(errors), "서버 규칙에 id가 1이 아닌 행");
+        Assert.AreEqual(1, errors.Count, string.Join("\n", errors));
+
+        serverRules.ReplaceRows(new[] { TestTables.ServerRuleRow() });
         errors.Clear();
         Assert.IsNotNull(set.Prepare(errors), string.Join("\n", errors));
     }

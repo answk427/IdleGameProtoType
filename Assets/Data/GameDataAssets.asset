@@ -22,3 +22,4 @@ MonoBehaviour:
   equipment: {fileID: 11400000, guid: 9c5b0583cd5454f4397a62d9d6bc9d83, type: 2}
   gacha: {fileID: 11400000, guid: dae165910840e614984df1db096c6458, type: 2}
   balance: {fileID: 11400000, guid: 2eb06b8b64ab5d940898dd4f82aa53de, type: 2}
+  serverRules: {fileID: 11400000, guid: 9a42d680af466434b8c93413ff78a1cb, type: 2}

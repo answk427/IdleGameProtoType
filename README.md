@@ -124,6 +124,7 @@ GameDataAssets(표 전부를 가리키는 에셋 하나) → GameData(시뮬레�
 ```
 
 - 새 데이터 테이블은 데이터 클래스와 `IDataSyncer` 구현 하나로 추가되고, 변환기 본체는 고치지 않습니다.
+- 서버의 경제 규칙(처음 지급 보석, 무료 보석)도 같은 엑셀의 **서버 전용 표**입니다. 같은 검사와 튜닝을 받지만 클라이언트 데이터에는 실리지 않고 가짜 서버에만 넘어가며, 화면·진행도 코드가 그 표를 쓰면 구조 테스트가 실패합니다. 값의 자리 기준은 [docs/CONFIG_DESIGN.md](docs/CONFIG_DESIGN.md)입니다.
 - **에디터에서 값만 바꿔 보기**는 튜닝 덮어쓰기(메뉴 `IdleGame/Data/Tuning Overrides`)로 합니다. 플레이 중 데이터베이스 사본에만 적용되고 엑셀과 에셋은 그대로이며, 빌드에는 이 코드가 없습니다.
 - 데이터와 프리팹의 짝(공격 간격이 있으면 공격 시간표, 스킬 행동 키, 판정 몸 등)은 에디터와 빌드가 검사합니다.
 
@@ -362,6 +363,7 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 | [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | UI 시스템 설계(정렬 구분, 창, 반응형, View/Presenter)와 결정 변경 이력 |
 | [docs/SERVER_DESIGN.md](docs/SERVER_DESIGN.md) | 서버 판정 대비 규칙(데이터 소유권, 비동기 명령, 요청 ID)과 4차 가챠의 설계·결정·구현 기록 |
 | [docs/DEV_TOOLS.md](docs/DEV_TOOLS.md) | 개발자 도구 |
+| [docs/CONFIG_DESIGN.md](docs/CONFIG_DESIGN.md) | 상수·설정의 자리(코드 정의, 엑셀, 클라이언트 설정, 프리팹, 서버 응답, 엔진 설정)와 읽는 쪽 |
 | [docs/TODO.md](docs/TODO.md) | 다음 작업과 알려진 한계 |
 
 ## 프로젝트 구조

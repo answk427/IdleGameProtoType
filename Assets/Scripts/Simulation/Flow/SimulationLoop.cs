@@ -5,14 +5,17 @@ using System;
 // - 화면 프레임 하나에 흐른 게임 시간을 받아(Advance) 고정 단계를 필요한 만큼 돌리고, 남은 시간의 비율(보간)을 돌려준다.
 //   결과는 단계의 수와 순서로만 정해진다: 프레임 길이가 어떻게 나뉘어 들어와도 같은 단계에서 같은 일이 일어난다.
 // - 한 단계는 국면 순서 그대로다: ① 흐름 → ② 전투 사건 → ③ 단계 전이와 이동 → ⑤ 보간 기록·시계 → ⑥ 사건 배달.
-// - 한 프레임에 받는 시간에는 상한이 있다(MaxFrameSeconds, Unity의 Maximum Allowed Timestep과 같은 뜻). 아주 긴 프레임
+// - 한 프레임에 받는 시간에는 상한이 있다(MaxFrameSeconds, 게임은 StandardMaxFrameSeconds). 아주 긴 프레임
 //   (앱이 내려갔다 올라옴, 디버거 정지)에 수백 단계를 한꺼번에 돌다가 다음 프레임이 또 길어지는 일을 막는다. 상한을 넘은 시간은 버린다.
+//   Unity도 Time.deltaTime을 자기 설정(Maximum Allowed Timestep)으로 먼저 자른다. 그 설정이 이 상한보다 작으면 엔진 쪽이 소리 없이
+//   이기므로 "엔진 설정 ≥ 이 상한"을 조립 지점의 구성 검사가 본다(docs/CONFIG_DESIGN.md).
 // - 배속은 입력 시간에 이미 들어 있다(Unity 쪽은 Time.timeScale이 반영된 Time.deltaTime을 넘긴다). 그래서 애니메이터·파티클처럼
 //   게임 시간으로 도는 연출이 같이 빨라지고, 화면 시간(unscaled)을 쓰는 UI는 영향을 받지 않는다(D6, UI_DESIGN 6-5).
 // - 단계 밖에서 생긴 사건(능력치 변경 등)도 프레임마다 배달한다.
 public sealed class SimulationLoop
 {
-    public const double DefaultMaxFrameSeconds = 1.0 / 3.0;
+    // 게임의 한 프레임 상한(초). 정의이고 튜닝 값이 아니다. 시험은 다른 상한으로 루프를 만들 수 있다.
+    public const double StandardMaxFrameSeconds = 1.0 / 3.0;
 
     private readonly SimClock clock;
     private readonly CombatWorld world;
@@ -20,7 +23,7 @@ public sealed class SimulationLoop
     private double accumulator;
 
     // director는 없어도 된다(전투만 돌리는 시험). 시계는 월드의 것이다(둘이 어긋날 수 없게 따로 받지 않는다).
-    public SimulationLoop(CombatWorld world, EncounterDirector director, double maxFrameSeconds = DefaultMaxFrameSeconds)
+    public SimulationLoop(CombatWorld world, EncounterDirector director, double maxFrameSeconds = StandardMaxFrameSeconds)
     {
         this.world = world ?? throw new ArgumentNullException(nameof(world));
         clock = world.Clock;

@@ -3,11 +3,10 @@ using UnityEngine;
 
 // 밸런스 설정 표(엑셀 BalanceDatabase 시트 → 이 에셋, 구조 점검 A6). 행은 설정 하나(id 1)뿐이다.
 // 표 모양으로 둔 이유: 다른 표와 같은 길(변환기 검사, 데이터 검사, 튜닝 덮어쓰기 "BalanceData 1 열 값")을 지나게 하려고.
+// 설정 행(Settings)이 없으면 데이터 오류다: 게임이 시작하지 않는다(GameDataAssets.Prepare).
 [CreateAssetMenu(fileName = "BalanceDatabase", menuName = "Data/Balance Database")]
-public class BalanceDatabase : GameDataTable<BalanceData>
+public class BalanceDatabase : SettingsTable<BalanceData>
 {
-    // 설정 행. 없으면 null(데이터 오류: 게임이 시작하지 않는다, GameDataAssets.Prepare).
-    public BalanceData Settings => GetEntry(BalanceData.SettingsId);
 
     // 데이터 검사(에디터가 열릴 때, 빌드 직전): 행이 설정 하나(id 1)뿐이고 값이 쓸 수 있는 범위인지. 비어 있으면 정상.
     public static List<string> Validate(BalanceDatabase table)
@@ -18,13 +17,7 @@ public class BalanceDatabase : GameDataTable<BalanceData>
             errors.Add("[GameData] BalanceDatabase가 없습니다(성장 곡선, 흐름 시간, 공격 간격 하한).");
             return errors;
         }
-        table.CollectRowErrors(errors);
-
-        if (table.Entries.Count != 1 || table.Settings == null)
-        {
-            errors.Add($"[GameData] BalanceDatabase에는 설정 행 하나(id {BalanceData.SettingsId})만 있어야 합니다: 지금 {table.Entries.Count}행.");
-            if (table.Settings == null) return errors;
-        }
+        if (!table.CollectSettingsRowErrors(nameof(BalanceDatabase), errors)) return errors;
 
         BalanceData s = table.Settings;
         RequireGrowth(s.HpGrowthBase, "hpGrowthBase", errors);

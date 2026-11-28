@@ -114,7 +114,7 @@ public class GameInitializer : MonoBehaviour
         var serverCache = new ServerStateCache();
         ServerStateData cachedServerState = serverCache.Load();
 
-        var options = new GameOptions(characterId, SimClock.StepLengthFromSetting(Time.fixedDeltaTime), Time.maximumDeltaTime); // 한 프레임 상한 = Maximum Allowed Timestep
+        var options = new GameOptions(characterId);
         GameStart start = Game.TryCreate(data, saveData, cachedServerState, options);
         switch (start.Error)
         {
@@ -134,11 +134,12 @@ public class GameInitializer : MonoBehaviour
 #endif
 
         // 서버. 진짜 서버로 바꿀 때 이 한 줄(IGameServer 구현)만 바뀐다. 가짜 서버의 DB는 세이브 폴더(검증용 프로필을 따른다)에 있고,
-        // 서버의 표는 클라이언트와 같은 데이터 한 벌이다(진짜 서버라면 서버의 표). 뽑기 시드는 실행마다 다르다.
+        // 서버의 표는 클라이언트와 같은 데이터 한 벌이다(진짜 서버라면 서버의 표). 경제 규칙(처음 지급, 무료 보석)은 그 안의 서버 전용 표라
+        // 여기서 가짜 서버에만 넘긴다(GameData에는 없다, docs/CONFIG_DESIGN.md). 뽑기 시드는 실행마다 다르다.
         // 통신의 시간은 실제 시간(단조)이다: 배속·게임 정지와 무관하게 명령의 시간 제한이 흐른다.
         System.Func<double> realtime = () => Time.realtimeSinceStartupAsDouble;
         var fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
-            fakeServerSettings.Rules, fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
+            FakeServerRules.From(tables.ServerRules.Settings), fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
         var serverCommands = new ServerCommandService(fakeServer, game.Server, serverCommandSettings, realtime);
 
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
@@ -183,6 +184,10 @@ public class GameInitializer : MonoBehaviour
         if (fakeServerSettings == null) errors.Add("[GameInitializer] fakeServerSettings(FakeServerSettings)가 연결되지 않았습니다.");
         else fakeServerSettings.CollectErrors(errors);
         serverCommandSettings.CollectErrors(errors, UITimings.InputBlockWarning);
+        // 엔진과 게임의 관계(docs/CONFIG_DESIGN.md): Unity는 Time.deltaTime을 Maximum Allowed Timestep으로 먼저 자른다.
+        // 그 설정이 시뮬레이션의 한 프레임 상한보다 작으면 엔진 쪽 상한이 소리 없이 이긴다.
+        if (!(Time.maximumDeltaTime >= SimulationLoop.StandardMaxFrameSeconds))
+            errors.Add($"[GameInitializer] 프로젝트 설정 Time > Maximum Allowed Timestep({Time.maximumDeltaTime}초)이 시뮬레이션의 한 프레임 상한({SimulationLoop.StandardMaxFrameSeconds:0.######}초)보다 작습니다. 그 이상으로 두세요.");
         if (background == null) errors.Add("[GameInitializer] background(BackgroundScroller)가 연결되지 않았습니다.");
         if (uiRoot == null) errors.Add("[GameInitializer] uiRoot가 연결되지 않았습니다.");
         if (effects == null) errors.Add("[GameInitializer] effects(CombatEffectManager)가 연결되지 않았습니다.");

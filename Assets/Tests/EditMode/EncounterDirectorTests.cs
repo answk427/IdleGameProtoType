@@ -442,19 +442,13 @@ public class EncounterDirectorTests
         Assert.That(rig.StepOfFirstAfter(FlowPhase.Encounter, transition) - transition, NUnit.Framework.Is.EqualTo(steps), "전환 끝");
     }
 
-    // 게임의 단계 길이는 Unity 설정에서 온다. Unity 6은 설정 0.02를 유리수로 저장해서 fixedDeltaTime(float)이
-    // 0.0199999921(비트 1017370374)이다. 그대로 쓰면 0.5초 대기가 26단계가 된다(플레이 측정에서 찾음).
-    // 시계는 설정이 뜻하는 0.02를 쓴다.
+    // 게임의 단계 길이는 정의(SimClock.StandardStepLength)다. 예전에는 Unity 설정에서 읽었는데, Unity 6은 0.02를 유리수로 저장해서
+    // fixedDeltaTime(float)이 0.0199999921이라 0.5초 대기가 26단계가 됐다(플레이 측정에서 찾음). 이제 엔진 설정을 읽지 않는다
+    // (ArchitectureTests). 데이터의 초(0.5초)가 게임의 단계 수와 정확히 맞는지 본다.
     [Test]
-    public void GameStepLength_FromUnitySetting_KeepsWaitsExact()
+    public void GameStepLength_KeepsWaitsExact()
     {
-        float unityFixedDeltaTime = BitConverter.Int32BitsToSingle(1017370374);
-        Assert.That((double)unityFixedDeltaTime, NUnit.Framework.Is.Not.EqualTo(0.02));
-        Assert.That(SimClock.StepLengthFromSetting(unityFixedDeltaTime), NUnit.Framework.Is.EqualTo(0.02));
-        Assert.That(SimClock.StepLengthFromSetting(0.02f), NUnit.Framework.Is.EqualTo(0.02));
-        Assert.That(SimClock.StepLengthFromSetting(1f / 60), NUnit.Framework.Is.EqualTo(0.0166667));
-
-        var rig = new Rig(SimClock.StepLengthFromSetting(unityFixedDeltaTime), new FlowTimings(0.5, 1.0, 1.0), true, Stage(1, encounters: 9))
+        var rig = new Rig(SimClock.StandardStepLength, new FlowTimings(0.5, 1.0, 1.0), true, Stage(1, encounters: 9))
             .WithPlayer(StrongPlayer()).Start();
         rig.RunUntil(() => rig.Roster.Spawned >= 4, what: "두 번째 인카운터");
         long cleared = rig.StepOf(FlowPhase.EncounterCleared);

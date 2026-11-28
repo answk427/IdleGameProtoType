@@ -2,20 +2,13 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// 가짜 서버의 설정 에셋(docs/SERVER_DESIGN.md 8-3, 8-5). 조립 지점(GameInitializer)이 씬 참조로 받는다.
-// 엑셀이 아니다: 진짜 서버라면 서버의 설정이고, 클라이언트는 이 값을 읽지 않고 응답으로 받는다(구조 점검 A6의 "엑셀" 규칙 밖).
-// 통신 흉내는 릴리스 기본값이다(지연만, 유실 0). 개발자 도구가 실행 중에 바꾸는 것은 서버 객체의 값이고 이 에셋은 그대로다.
+// 가짜 서버의 통신 흉내 설정 에셋(docs/SERVER_DESIGN.md 8-5). 조립 지점(GameInitializer)이 씬 참조로 받는다.
+// 게임 값이 아니라 환경 값이라 엑셀이 아니다(docs/CONFIG_DESIGN.md). 진짜 서버가 생기면 개발·QA 환경의 설정이 된다.
+// 릴리스 기본값이다(지연만, 유실 0). 개발자 도구가 실행 중에 바꾸는 것은 서버 객체의 값이고 이 에셋은 그대로다.
+// 서버의 경제 규칙(처음 지급 보석, 무료 보석)은 예전에 여기 있었고 지금은 엑셀 서버 전용 표(ServerRuleDatabase)다.
 [CreateAssetMenu(fileName = "FakeServerSettings", menuName = "Data/Fake Server Settings")]
 public sealed class FakeServerSettings : ScriptableObject
 {
-    [Header("계정 규칙")]
-    [Tooltip("계정을 처음 만들 때 주는 보석")]
-    [SerializeField] private long initialGems = 3000;
-    [Tooltip("무료 보석 한 번의 양")]
-    [SerializeField] private long freeGemAmount = 300;
-    [Tooltip("무료 보석을 다시 받기까지의 간격(초, 서버 시각)")]
-    [SerializeField] private long freeGemIntervalSeconds = 3600;
-
     [Header("통신 흉내(릴리스 기본값)")]
     [Tooltip("왕복 지연(초). 요청은 보낸 시각 + 절반에 처리되고 응답은 보낸 시각 + 지연에 도착한다")]
     [SerializeField] private double latencySeconds = 0.5;
@@ -24,18 +17,16 @@ public sealed class FakeServerSettings : ScriptableObject
     [Tooltip("처리는 했는데 응답이 사라질 확률(0~1). 요청 ID가 막는 사고")]
     [Range(0f, 1f)] [SerializeField] private float responseLossRate;
 
-    public FakeServerRules Rules => new FakeServerRules(initialGems, freeGemAmount, freeGemIntervalSeconds * 1000L);
     public NetworkSimulation Network => new NetworkSimulation(latencySeconds, requestLossRate, responseLossRate, offline: false);
 
     // 씬 구성 검사(빌드 전, 시작할 때)가 부른다.
     public void CollectErrors(List<string> errors)
     {
-        Rules.CollectErrors(errors);
         Network.CollectErrors(errors);
     }
 }
 
-// 계정 규칙(진짜 서버라면 서버의 설정).
+// 서버의 경제 규칙. 값의 원천은 엑셀 서버 전용 표(ServerRuleDatabase, 검사는 데이터 검사)이고, 서버는 간격을 밀리초로 센다.
 public readonly struct FakeServerRules
 {
     public readonly long InitialGems;
@@ -49,11 +40,13 @@ public readonly struct FakeServerRules
         FreeGemIntervalMilliseconds = freeGemIntervalMilliseconds;
     }
 
-    public void CollectErrors(List<string> errors)
+    // 표의 설정 행 → 서버 규칙. 범위는 데이터 검사(ServerRuleDatabase.Validate)가 먼저 막는다. 그래도 들어온 큰 간격은 long을 넘지 않게 자른다.
+    public static FakeServerRules From(ServerRuleData row)
     {
-        if (InitialGems < 0) errors.Add($"[FakeServer] 처음 지급 보석 {InitialGems}은(는) 0 이상이어야 합니다.");
-        if (FreeGemAmount < 0) errors.Add($"[FakeServer] 무료 보석 양 {FreeGemAmount}은(는) 0 이상이어야 합니다.");
-        if (FreeGemIntervalMilliseconds < 0) errors.Add($"[FakeServer] 무료 보석 간격 {FreeGemIntervalMilliseconds}ms는 0 이상이어야 합니다.");
+        if (row == null) throw new ArgumentNullException(nameof(row));
+        long seconds = row.FreeGemIntervalSeconds;
+        long milliseconds = seconds > ServerRuleDatabase.MaxFreeGemIntervalSeconds ? long.MaxValue : seconds * 1000L;
+        return new FakeServerRules(row.InitialGems, row.FreeGemAmount, milliseconds);
     }
 }
 

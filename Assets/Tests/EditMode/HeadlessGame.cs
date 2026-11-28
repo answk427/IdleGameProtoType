@@ -30,7 +30,7 @@ public sealed class HeadlessGame
         GameTables tables = Load<GameDataAssets>().Prepare(errors);
         if (tables == null) throw new InvalidOperationException(string.Join("\n", errors));
 
-        var options = new GameOptions(characterId, SimClock.StepLengthFromSetting(Time.fixedDeltaTime));
+        var options = new GameOptions(characterId);
         GameStart start = Game.TryCreate(new GameData(tables), save, serverState, options);
         if (!start.Succeeded) throw new InvalidOperationException($"게임을 시작하지 못했습니다: {start.Error}(스테이지 {start.SavedStageNumber})");
         Game = start.Game;

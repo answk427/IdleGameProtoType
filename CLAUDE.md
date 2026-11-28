@@ -8,7 +8,7 @@ Unity 2D 방치형(idle) 액션 게임 프로토타입. Unity 6000.4.9f1.
 **이 파일에는 규칙과 길잡이만 둔다**(매 세션에 통째로 읽힌다. Claude Code가 40k자부터 경고하므로 그 아래로 유지한다).
 - 지금 코드가 어떻게 돌아가는지(구조, 이유, 과거 사례): [docs/CODEBASE.md](docs/CODEBASE.md). 아래 각 절과 같은 이름의 절이 있다(→ CODEBASE).
 - 에디터·검증 사본·adb 절차: [docs/EDITOR_WORKFLOW.md](docs/EDITOR_WORKFLOW.md).
-- 결정 기록: `docs/COMBAT_ARCHITECTURE.md`, `docs/UI_DESIGN.md`, `docs/SERVER_DESIGN.md`, `docs/DEV_TOOLS.md`. 다음 작업과 알려진 한계: `docs/TODO.md`.
+- 결정 기록: `docs/COMBAT_ARCHITECTURE.md`, `docs/UI_DESIGN.md`, `docs/SERVER_DESIGN.md`, `docs/DEV_TOOLS.md`, `docs/CONFIG_DESIGN.md`(상수·설정의 자리). 다음 작업과 알려진 한계: `docs/TODO.md`.
 - 구조를 바꾸면 이 파일의 규칙과 CODEBASE를 같이 고친다. 설명이 길어지면 CODEBASE에 쓰고 여기에는 한 줄만.
 
 ## 핵심 게임 루프
@@ -37,7 +37,7 @@ Excel(DataTables/GameData.xlsx) → ExcelToJsonConverter(Editor, 메뉴 Tools/Ex
             → *DatabaseSyncer.cs → ScriptableObject(.asset)로 동기화 (게임이 읽는 것은 .asset뿐)
 ```
 
-- **원본은 `DataTables/GameData.xlsx`**(데이터 시트 10개 + `설명` 시트, 시트 이름 = JSON 이름 = 데이터베이스 에셋 이름). **밸런스 값은 모두 엑셀에 있다**(A6: 업그레이드 `PlayerUpgradeDatabase`, 성장 배율·흐름 시간·공격 간격 하한 `BalanceDatabase`의 설정 행 하나). 엑셀 밖 설정 에셋이나 코드 상수로 밸런스 값을 새로 두지 않는다(검사·튜닝 밖이 된다). **데이터를 고칠 때는 엑셀을 고치고 변환한다.** `.asset`의 데이터 값을 직접 고치면 다음 변환에서 엑셀 값으로 덮어써진다. 엑셀을 Claude가 고치는 PC별 방법(Excel COM 등)은 Claude 메모리에 있다.
+- **원본은 `DataTables/GameData.xlsx`**(데이터 시트 11개 + `설명` 시트, 시트 이름 = JSON 이름 = 데이터베이스 에셋 이름). **밸런스 값은 모두 엑셀에 있다**(A6: 업그레이드 `PlayerUpgradeDatabase`, 성장 배율·흐름 시간·공격 간격 하한 `BalanceDatabase`의 설정 행 하나, 서버의 경제 규칙 `ServerRuleDatabase`의 설정 행 하나). 엑셀 밖 설정 에셋이나 코드 상수로 밸런스 값을 새로 두지 않는다(검사·튜닝 밖이 된다). 설정 행 표는 `SettingsTable<행>`(행 하나, id `SettingsRow.Id`). **데이터를 고칠 때는 엑셀을 고치고 변환한다.** `.asset`의 데이터 값을 직접 고치면 다음 변환에서 엑셀 값으로 덮어써진다. 엑셀을 Claude가 고치는 PC별 방법(Excel COM 등)은 Claude 메모리에 있다.
 - 데이터 클래스(`IData`, `Assets/Scripts/Game/Data/`)는 `[SerializeField] private` 필드 + PascalCase 프로퍼티 + `[JsonProperty("camelCase")]`. **엑셀 열 이름 = C# 필드 이름.** 표 SO는 공통 기반 `GameDataTable<항목, 행>`(행을 바꾸는 길은 `ReplaceRows`, 새 표도 이 기반, `DataSetTests`가 본다).
 - **변환기는 검사를 모두 통과해야만 JSON과 `.asset`을 바꾼다**: 없는 열, 같은 열 두 번, 직렬화 필드에 해당하는 열이 없음, 형식 오류(정수 칸의 소수, 숫자 칸의 글자, enum 칸은 정의된 이름 하나만), 같은 키 → 거부. 빈 칸은 기본값. 새 데이터 타입은 데이터 클래스와 `IDataSyncer` 구현 하나로 더한다(변환기는 고치지 않는다).
 - Syncer의 자동 연결(자리는 `DatabaseSyncUtility`의 상수): 몬스터 프리팹 `Assets/Prefabs/Monsters/<monsterName>.prefab`, 캐릭터 프리팹 `Assets/Prefabs/Player/<characterName>.prefab`, 배경 `Assets/<bgTexturePath>.png`, 행동 시간표 `Assets/Data/Combat/Timelines/<이름>.asset`. **찾지 못하면 기존 연결을 유지한다**(경고). 엑셀에 없는 값(`groundOffset`, 시간표, 스킬 아이콘·VFX·SFX)은 보존한다. 쓰는 표는 데이터 한 벌에 연결된 것이고(`GameDataRegistry`, 프로젝트에 `GameDataAssets`는 하나뿐), 저장은 그 표만(`SaveAssetIfDirty`, `SaveAssets`를 쓰지 않는다).
@@ -80,7 +80,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **시계 하나, 절대 시각**(`SimClock`). **전투 코드는 `Time.deltaTime`을 쓰지 않는다.** 시간을 갖는 상태는 남은 시간이 아니라 절대 시각으로 저장하고, **시각은 한 번 계산해 저장하고 다시 계산하지 않는다**(여유값(epsilon)을 두지 않는다). 시간에 따라 바뀌는 결정 입력이 늘면 `ICombatActor.NextDecisionInputChange`에 더한다(반복문에 사례를 끼워 넣지 않는다).
 - `CombatScheduler`가 단계 안의 사건을 시각 순서로 처리한다(같은 시각은 아군 → 적, 각 팀은 등록 순). 전투원당 단계 사건 상한 256(넘기기 시작할 때 에러, 끝나면 경고).
 - **취소 없음**(7-13): 모든 행동은 끝까지 하고, 다음 행동은 지금 행동이 완료된 시각에 정한다(수동 요청 → 슬롯 순서 → 기본 공격). 끊는 것은 사망과 교전 종료뿐. **스킬 쿨다운은 스킬 id에 붙는다**(`SkillLoadout`, 저장하지 않음). UI는 스킬 id로 묻는다(`PlayerCombat.GetSkillCooldownRatio`).
-- **고정 타임스텝 0.02초**: `SimulationLoop`가 국면 순서(① 흐름 → ② 전투 사건 → ③ 단계 전이와 이동 → ⑤ 보간 기록·시계 → ⑥ 사건 배달)로 돌리고, `GameRunner.Update`는 `game.Advance(Time.deltaTime)`와 `BattleView.Render(비율)`만 한다(`FixedUpdate` 없음). 전투원·배경에는 `Update`가 없다. **코루틴으로 흐름을 기다리지 않는다.** 화면 시간(`unscaledDeltaTime`)은 UI 애니메이션뿐. **위치를 읽거나 움직이는 전투 로직과 전투 시간은 고정 단계 안에서만 돈다**: UI 입력이 위치를 읽어야 하면 요청으로 남겨 다음 단계에 처리한다(스킬 슬롯 탭 = `PlayerCombat.RequestSkillSlot`). 단계 길이는 `SimClock.StepLengthFromSetting`(Unity가 0.0199999921로 준다).
+- **고정 타임스텝 0.02초**: `SimulationLoop`가 국면 순서(① 흐름 → ② 전투 사건 → ③ 단계 전이와 이동 → ⑤ 보간 기록·시계 → ⑥ 사건 배달)로 돌리고, `GameRunner.Update`는 `game.Advance(Time.deltaTime)`와 `BattleView.Render(비율)`만 한다(`FixedUpdate` 없음). 전투원·배경에는 `Update`가 없다. **코루틴으로 흐름을 기다리지 않는다.** 화면 시간(`unscaledDeltaTime`)은 UI 애니메이션뿐. **위치를 읽거나 움직이는 전투 로직과 전투 시간은 고정 단계 안에서만 돈다**: UI 입력이 위치를 읽어야 하면 요청으로 남겨 다음 단계에 처리한다(스킬 슬롯 탭 = `PlayerCombat.RequestSkillSlot`). **단계 길이와 한 프레임 상한은 정의다**(`SimClock.StandardStepLength`, `SimulationLoop.StandardMaxFrameSeconds`). 엔진 설정 Fixed Timestep은 읽지 않고, Maximum Allowed Timestep은 "루프 상한 이상"인지 구성 검사만 읽는다(구조 테스트, CONFIG_DESIGN 8장).
 - 위치의 주인은 `Combatant.X`(판정 몸 중심), 화면은 직전 두 단계 사이를 보간한다. **위치를 직접 정할 때는 `Combatant.Place`/`Spawn`**(보간 기준도 맞춘다). 공간은 월드 x + 카메라, 이동은 sweep 하나, 스폰 때 원점 재설정(D16). **이펙트 프리팹의 파티클은 로컬 시뮬레이션 공간**(데이터 검사가 잡는다). 스폰 위치는 데이터(`spawnDistance`, `monsterSpacing`, 화면 크기와 무관).
 - 결정성: 같은 세이브면 프레임률·렉·애니메이터와 무관하게 처치·타격·입장 시각이 같다(`HeadlessGameTests`). 이것을 깨는 변경은 하지 않는다.
 - 스킬 효과 타입을 더하려면 `ISkillBehavior` 구현체 추가 + `Skill.CreateBehavior()`의 switch에 분기.
@@ -109,7 +109,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 
 - **서버 소유 상태(`Game.Server` = `ServerOwnedState`: 보석, 가진 장비, 무료 보석, 보유 효과)는 바깥에 읽기 전용이고 바꾸는 길은 서버 응답 하나다**(적용 함수 internal, 진행도와 같은 모양). 저장 계기가 아니고 `LoadSnapshot`도 건드리지 않는다. 서버 소유 데이터를 바꾸는 명령은 서버 소유 재화(보석)만 쓴다.
 - **서버 명령은 `ServerCommandService`(`IServerCommands`) 한 곳**: 요청 ID(재시도 = 같은 ID), 시간 제한·자동 재시도, 리비전 순서 규칙, `Retry`/`Abandon`. 결과는 `ServerCall<T>` + `CommandResult<T>`(예외로 끊지 않는다). **서비스를 만드는 것은 조립 지점뿐, `IGameServer` 구현은 FakeServer뿐**(구조 테스트). 응답은 `GameRunner`가 게임을 진행하기 전에 `Tick`으로 처리한다(고정 단계 밖).
-- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). 서버 설정은 엑셀 밖이다(`FakeServerSettings` 에셋, `GameInitializer`의 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사).
+- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(`GameInitializer`의 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
 - 가짜 서버 DB(`fake_server.json`)는 진짜 DB처럼 다룬다(원자적, 읽지 못하면 고장 상태로 멈춤, 리비전은 줄지 않음). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
 - 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
 - **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김은 모양만 불가 + 그대로 보냄, 데이터 없음은 "-".
@@ -136,6 +136,12 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **에디터와 개발 빌드에만 있다**(어셈블리 `IdleGameProtoType.DevTools`, `UNITY_EDITOR || DEVELOPMENT_BUILD`). 게임 코드는 도구를 모른다(도구가 `GameInitializer.Initialized`에 붙는다). **게임 어셈블리에서 DevTools를 참조하지 말 것**(릴리스 빌드가 깨진다).
 - **개발 도구 전용 게임 API를 만들지 않는다.** 더하는 명령은 보상 경로(`GameSession.GrantReward`), 통째로 바꾸는 명령은 `Game.LoadSnapshot` 하나를 지난다. **도구가 쓰는 Game internal은 `GrantReward` 하나다**(`ArchitectureTests`가 IL로 본다). 서버 쪽 일(보석 지급, 서버 초기화(백업 뒤), 통신 흉내)은 FakeServer의 관리 명령 + 상태 조회다. 다른 internal이 필요해지면 먼저 정식 공개 명령이 될 수 있는지 본다. 덮어쓰기 전에는 자동 백업하고, 백업이 실패하면 덮어쓰지 않는다.
 - 화면 오른쪽 위 `DEV` 버튼 또는 에디터의 `` ` `` 키로 연다. 코드에서는 `DevTools.Commands`(Claude가 플레이 중 `script eval`로 쓸 수 있다).
+
+## 상수·설정의 자리 (→ `docs/CONFIG_DESIGN.md`)
+
+- **자리는 "작성 자리 × 읽는 쪽"으로 정한다.** 작성 자리: 코드 정의(바꾸면 코드도 바뀌는 값, 진단·안전 한도) / 엑셀(기획의 규칙 수치) / 클라이언트 설정 에셋(여러 곳이 쓰거나 관계가 있거나 환경마다 다른 클라이언트 값, 2단계) / 프리팹 필드(한 연출만 쓰는 값) / 서버 응답 / 엔진 설정(게임 값의 원천으로 쓰지 않는다). 읽는 쪽(클라이언트·서버·공유)은 형식이 아니라 어셈블리나 구조 테스트로 막는다.
+- **쓰는 곳에 숫자를 적지 않는다**(수식의 수학 상수는 예외). 단위를 이름에. 뜻이 같으면 한 이름, 숫자만 같으면 따로. 값 사이의 관계(층을 넘는 것, 엔진과 게임)는 검사로 둔다. 0이 틀린 설정은 검사가 거부한다(직렬화 함정을 잡는다).
+- `Constants.cs` 한 통, 키-값 설정 시트, 정적 설정 싱글턴은 만들지 않는다.
 
 ## 작업 시 주의사항
 

@@ -10,9 +10,7 @@ using UnityEngine;
 [Serializable]
 public class BalanceData : IData
 {
-    // 설정 행의 id. 표에는 이 행 하나만 있어야 한다(BalanceDatabase.Validate).
-    public const int SettingsId = 1;
-
+    // 설정 행의 id는 SettingsRow.Id(설정 표 공통, SettingsTable). 표에는 이 행 하나만 있어야 한다(BalanceDatabase.Validate).
     public int Key => id;
 
     [SerializeField] private int id;

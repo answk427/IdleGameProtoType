@@ -12,9 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f9667241a4cbf3849bd183f459505177, type: 3}
   m_Name: FakeServerSettings
   m_EditorClassIdentifier: IdleGameProtoType.FakeServer::FakeServerSettings
-  initialGems: 3000
-  freeGemAmount: 300
-  freeGemIntervalSeconds: 3600
   latencySeconds: 0.5
   requestLossRate: 0
   responseLossRate: 0
