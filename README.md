@@ -322,6 +322,8 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 
 | 문서 | 내용 |
 |---|---|
+| [docs/CODEBASE.md](docs/CODEBASE.md) | 지금 코드가 어떻게 돌아가는가: 계층별 구조, 규칙의 이유와 과거 사례 |
+| [docs/EDITOR_WORKFLOW.md](docs/EDITOR_WORKFLOW.md) | 검증 절차: 켜 둔 에디터, 검증용 사본, 배치 모드, Android 기기 |
 | [docs/COMBAT_ARCHITECTURE.md](docs/COMBAT_ARCHITECTURE.md) | 전투 구조 재설계: 요구사항, 단계별 설계와 결정, 검증 결과 |
 | [docs/COMBAT_DESIGN.md](docs/COMBAT_DESIGN.md) | 고정 타임스텝 + 보간 + CCD 설계와 측정 |
 | [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | UI 시스템 설계(정렬 구분, 창, 반응형, View/Presenter)와 결정 변경 이력 |
