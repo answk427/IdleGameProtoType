@@ -87,8 +87,12 @@ public class HeadlessGameTests
     {
         var game = new HeadlessGame(Strong(), challengeBosses: true, record: false);
         Func<int, double> frames = LagFrames(2);
-        var stages = new HashSet<int>();
-        game.Game.Flow.StageEntered.Subscribe(e => stages.Add(e.StageNumber));
+        int cleared = 0, restarted = 0;
+        game.Game.Flow.StageEntered.Subscribe(e =>
+        {
+            if (e.Reason == StageEntryReason.Cleared) cleared++;
+            else if (e.Reason == StageEntryReason.Defeated) restarted++;
+        });
 
         for (int i = 0; game.Now < 300.0; i++)
         {
@@ -99,7 +103,10 @@ public class HeadlessGameTests
         }
 
         Assert.Greater(game.Kills, 10);
-        Assert.Greater(stages.Count, 1, "스테이지를 넘어가 이전 스테이지 풀을 비우는 일까지 들어갔다");
+        // 클리어로 다음 스테이지에 들어가 이전 스테이지의 풀을 비우는 일까지 들어갔다. 예전에는 "본 스테이지 번호가 둘 이상"으로 봤는데,
+        // 보스전 제한 시간(30초, 2026-11-28)이 생긴 뒤로 이 세이브는 2스테이지 보스에서 같은 스테이지를 다시 하므로(벽) 판정을 사유로 바꿨다.
+        Assert.Greater(cleared, 0, "클리어로 다음 스테이지에 들어갔다");
+        Assert.Greater(cleared + restarted, 1, "스테이지 전환(다음 또는 다시)이 여러 번 들어갔다");
     }
 
     // 화면은 쿨다운을 스킬 id로 묻는다(구조 점검 C3). 실제 게임에서 스킬을 쓴 뒤 다른 슬롯으로 옮기거나 풀어도 그 id의 쿨다운이

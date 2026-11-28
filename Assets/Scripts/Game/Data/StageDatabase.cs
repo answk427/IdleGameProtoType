@@ -34,8 +34,10 @@ public class StageDatabase : GameDataTable<StageEntry, StageData>
             if (!(data.SpawnDistance > 0f) || float.IsInfinity(data.SpawnDistance))
                 errors.Add($"{where}: spawnDistance는 0보다 커야 합니다(플레이어 앞에 스폰): {data.SpawnDistance}");
             if (!(data.MonsterSpacing >= 0f)) errors.Add($"{where}: monsterSpacing은 0 이상이어야 합니다: {data.MonsterSpacing}");
-            if (!(data.BossTimeLimit >= 0.0) || double.IsInfinity(data.BossTimeLimit))
-                errors.Add($"{where}: bossTimeLimit은 0 이상이어야 합니다(0 = 제한 없음): {data.BossTimeLimit}");
+            // 보스전은 반드시 끝나야 한다(D25, 2026-11-28): 제한이 없으면 보스가 회복하는 데이터 하나로 영원히 계속될 수 있다(방치형에서
+            // 되돌릴 길이 없는 멈춤). 클리어 방식이 보스 처치뿐이라 모든 스테이지다. 흐름(시뮬레이션)은 0을 "제한 없음"으로 받지만 데이터는 거부한다.
+            if (!(data.BossTimeLimit > 0.0) || double.IsInfinity(data.BossTimeLimit))
+                errors.Add($"{where}: bossTimeLimit(보스전 제한 시간, 초)은 0보다 큰 유한한 값이어야 합니다(보스전은 반드시 끝나야 한다): {data.BossTimeLimit}");
             if (!System.Enum.IsDefined(typeof(StageClearType), data.ClearType))
                 errors.Add($"{where}: clearType {(int)data.ClearType}은 처리하는 클리어 방식이 아닙니다(KillBoss만 있다).");
         }

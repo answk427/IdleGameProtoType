@@ -5,6 +5,7 @@ using UnityEngine;
 // 다른 값과 관계가 있거나, 환경·플랫폼·(나중에) 원격으로 달라질 수 있는 것을 칸별로 모은다:
 //   - 화면(UISettings): 화면 시간 규칙(스피너 지연, 더블탭 간격), 스타일(장비 등급 색). UIRoot.Prepare에 넘긴다.
 //   - 통신(ServerCommandSettings): 서버 명령의 시간 제한·자동 재시도·간격. 명령 서비스에 넘긴다. 진짜 서버가 생기면 원격 설정의 기본값이 된다.
+//   - 화면 출력(DisplaySettings): 목표 렌더 프레임률. 조립 지점이 시작할 때 엔진에 적용한다(플랫폼마다 달라질 수 있는 첫 값).
 // 게임 규칙 수치(엑셀), 한 연출만 쓰는 값(프리팹 필드), 정의·진단 값(코드 const)은 여기 두지 않는다.
 //
 // 조립 지점(GameInitializer)이 씬 참조로 받아 값으로 나눠 준다(정적 조회 없음). 받는 쪽은 읽기만 한다.
@@ -18,9 +19,12 @@ public sealed class ClientSettings : ScriptableObject
     [SerializeField] private UISettings ui = new UISettings();
     [Tooltip("통신: 서버 명령의 시간 규칙(시도 제한, 자동 재시도, 간격). 최대 대기는 입력 차단 경고보다 짧아야 한다")]
     [SerializeField] private ServerCommandSettings network;
+    [Tooltip("화면 출력: 목표 렌더 프레임률")]
+    [SerializeField] private DisplaySettings display;
 
     public UISettings UI => ui;
     public ServerCommandSettings Network => network;
+    public DisplaySettings Display => display;
 
     // 씬 구성 검사(에디터, 빌드 전)와 시작할 때의 참조 검사가 부른다. 비어 있으면 정상.
     public void CollectErrors(List<string> errors)
@@ -28,5 +32,6 @@ public sealed class ClientSettings : ScriptableObject
         if (ui == null) errors.Add($"[ClientSettings] {name}: 화면 설정이 없습니다.");
         else ui.CollectErrors(errors);
         network.CollectErrors(errors, InputBlocker.WarningSeconds);
+        display.CollectErrors(errors);
     }
 }

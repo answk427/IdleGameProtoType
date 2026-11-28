@@ -29,3 +29,5 @@ MonoBehaviour:
     attemptTimeoutSeconds: 3
     autoRetries: 1
     retryIntervalSeconds: 0.5
+  display:
+    targetFrameRate: 60

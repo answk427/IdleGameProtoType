@@ -2,8 +2,8 @@
   {
     "Key": 1001,
     "id": 1001,
-    "goldReward": 10000,
-    "expReward": 100,
+    "goldReward": 10,
+    "expReward": 10,
     "monsterName": "BlueSlime",
     "maxHp": 40,
     "attackDamage": 0,
@@ -17,8 +17,8 @@
   {
     "Key": 1002,
     "id": 1002,
-    "goldReward": 222,
-    "expReward": 0,
+    "goldReward": 15,
+    "expReward": 15,
     "monsterName": "BlueSlime2",
     "maxHp": 60,
     "attackDamage": 0,
@@ -32,8 +32,8 @@
   {
     "Key": 2001,
     "id": 2001,
-    "goldReward": 1000,
-    "expReward": 0,
+    "goldReward": 100,
+    "expReward": 50,
     "monsterName": "BossSlime",
     "maxHp": 3000,
     "attackDamage": 10,
@@ -47,8 +47,8 @@
   {
     "Key": 2002,
     "id": 2002,
-    "goldReward": 1000,
-    "expReward": 0,
+    "goldReward": 100,
+    "expReward": 50,
     "monsterName": "BossUndead",
     "maxHp": 1000,
     "attackDamage": 10,

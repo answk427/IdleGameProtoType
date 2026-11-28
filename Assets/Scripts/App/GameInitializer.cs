@@ -78,6 +78,9 @@ public class GameInitializer : MonoBehaviour
             return;
         }
 
+        // 화면 출력(클라이언트 설정): 목표 프레임률. Android는 정하지 않으면 30으로 그린다. 전투 결과와는 무관하다(고정 단계 + 보간).
+        Application.targetFrameRate = clientSettings.Display.TargetFrameRate;
+
         // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
         uiRoot.Prepare(clientSettings.UI);
 

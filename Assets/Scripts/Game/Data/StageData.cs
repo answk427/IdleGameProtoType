@@ -18,7 +18,8 @@ public class StageData : IData
     // 인카운터를 스폰하는 거리: 아군(대열 앞장) 몸 중심에서 첫 몬스터 피벗까지(월드 유닛). 화면 크기와 무관한 게임 데이터라
     // 기기 화면비가 전투를 바꾸지 않는다(docs/COMBAT_ARCHITECTURE.md 9-3, D18). 둘째부터는 monsterSpacing 간격.
     [SerializeField] private float spawnDistance;
-    // 보스전 제한 시간(초, D25). 0이면 없다. 넘기면 전멸과 같다(같은 스테이지 처음부터).
+    // 보스전 제한 시간(초, D25). 넘기면 전멸과 같다(같은 스테이지 처음부터). 데이터 검사는 0 이하를 거부한다(보스전은 반드시 끝난다).
+    // 흐름(StageSpec)은 0을 "제한 없음"으로 받는다(시험용).
     // 흐름 시간은 단계 단위로 세므로 double이다(float면 0.1 같은 값이 한 단계 늘어난다, EncounterDirector.StepsFor).
     [SerializeField] private double bossTimeLimit;
 

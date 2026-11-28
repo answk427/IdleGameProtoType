@@ -66,7 +66,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **`EncounterDirector`(순수 C#, 고정 단계 ①)가 인카운터·보스·스테이지 흐름 전체를 갖는다.** 상태는 단계 값 하나(`FlowPhase`), 대기는 끝나는 단계 번호로 저장.
 - **명령은 검사·결과는 즉시, 실행은 다음 ①**(D23): `RequestBossChallenge()`, `RestartAt(스테이지)`. 보스 버튼, 개발자 도구, `LoadSnapshot`이 모두 이것만 부른다.
 - 바깥으로 내는 값과 사건은 처리 밖에서만 바뀐다(D48). 흐름 안의 판단은 반응형 값이 아니라 자기 필드를 읽는다.
-- 스폰 규칙은 디렉터, 전투원은 `IEnemyRoster`. **흐름 시간은 데이터**(`BalanceDatabase`의 설정 행, 스테이지 `bossTimeLimit`)이고 **double**이다(float면 단계 수가 어긋난다). 흐름은 시작할 때 한 번 받는다(튜닝 덮어쓰기는 다음 플레이부터).
+- 스폰 규칙은 디렉터, 전투원은 `IEnemyRoster`. **흐름 시간은 데이터**(`BalanceDatabase`의 설정 행, 스테이지 `bossTimeLimit`)이고 **double**이다(float면 단계 수가 어긋난다). **보스전 제한 시간은 0보다 커야 한다**(보스전은 반드시 끝난다, 데이터 검사. 흐름은 0을 "제한 없음"으로 받지만 시험용). 흐름은 시작할 때 한 번 받는다(튜닝 덮어쓰기는 다음 플레이부터).
 
 ## 매니저/유틸리티 (→ CODEBASE)
 

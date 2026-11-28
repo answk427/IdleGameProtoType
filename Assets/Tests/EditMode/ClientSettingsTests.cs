@@ -184,6 +184,19 @@ public class ClientSettingsTests
         settings.CollectErrors(errors);
         Assert.IsTrue(errors.Exists(e => e.Contains("더블탭")), string.Join("\n", errors));
         Assert.IsTrue(errors.Exists(e => e.Contains("시도 제한 시간")), string.Join("\n", errors));
+        Assert.IsTrue(errors.Exists(e => e.Contains("목표 프레임률")), string.Join("\n", errors));
+    }
+
+    // 목표 프레임률: 0(빈 값)과 -1(플랫폼 기본값)은 거부한다. 정한 값을 명시한다.
+    [TestCase(60, true)]
+    [TestCase(1, true)]
+    [TestCase(0, false)]
+    [TestCase(-1, false)]
+    public void Display_RequiresAnExplicitFrameRate(int fps, bool ok)
+    {
+        var errors = new List<string>();
+        new DisplaySettings(fps).CollectErrors(errors);
+        Assert.AreEqual(ok, errors.Count == 0, string.Join("\n", errors));
     }
 
     private static void Write(ClientSettings settings, float spinner, float doubleTap, double attemptTimeout, int retries, double interval)
@@ -194,6 +207,7 @@ public class ClientSettingsTests
         so.FindProperty("network.attemptTimeoutSeconds").doubleValue = attemptTimeout;
         so.FindProperty("network.autoRetries").intValue = retries;
         so.FindProperty("network.retryIntervalSeconds").doubleValue = interval;
+        so.FindProperty("display.targetFrameRate").intValue = 60;
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 
