@@ -45,7 +45,7 @@ public static class SaveProfile
         }
 
         UnityEditor.SessionState.SetString(SessionKey, name ?? string.Empty);
-        Debug.Log(string.IsNullOrEmpty(name)
+        GameLog.Trace(string.IsNullOrEmpty(name)
             ? "[SaveProfile] 기본 프로필로 전환"
             : $"[SaveProfile] '{name}' 프로필로 전환: {DirectoryFor(name)}");
         return true;

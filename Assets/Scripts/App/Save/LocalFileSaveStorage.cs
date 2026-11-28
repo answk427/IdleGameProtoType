@@ -40,7 +40,7 @@ public class LocalFileSaveStorage : ISaveStorage
             if (AtomicFile.HasOnlyBackup(path))
                 throw new InvalidDataException("세이브 파일이 없고 직전 백업만 남아 있습니다(저장하는 도중 끊겼을 수 있습니다)");
 
-            Debug.Log("[LocalFileSaveStorage] 저장 파일 없음 → 신규 데이터 생성");
+            GameLog.Trace("[LocalFileSaveStorage] 저장 파일 없음 → 신규 데이터 생성");
             return new PlayerSaveData();
         }
 
@@ -53,7 +53,7 @@ public class LocalFileSaveStorage : ISaveStorage
                 throw new InvalidDataException($"세이브 파일이 손상되었습니다: {error}");
         }
 
-        Debug.Log($"[LocalFileSaveStorage] 불러오기 완료 (레벨 {data.stats.level})");
+        GameLog.Trace($"[LocalFileSaveStorage] 불러오기 완료 (레벨 {data.stats.level})");
         return data;
     }
 
@@ -69,7 +69,7 @@ public class LocalFileSaveStorage : ISaveStorage
         Directory.CreateDirectory(folder); // 프로필 폴더는 처음엔 없다
         string path = Path.Combine(folder, FileName);
         AtomicFile.Write(path, json);
-        Debug.Log($"[LocalFileSaveStorage] 저장 완료: {path}");
+        GameLog.Trace($"[LocalFileSaveStorage] 저장 완료: {path}");
     }
 
     // 직전 정상본(.bak)과 남은 임시 파일도 지운다. .bak만 남으면 다음 Load가 새로 시작하지 않는다.
@@ -77,6 +77,6 @@ public class LocalFileSaveStorage : ISaveStorage
     {
         string path = SavePath;
         AtomicFile.Delete(path);
-        Debug.Log($"[LocalFileSaveStorage] 저장 파일 삭제(직전 백업·임시 파일 포함): {path}");
+        GameLog.Trace($"[LocalFileSaveStorage] 저장 파일 삭제(직전 백업·임시 파일 포함): {path}");
     }
 }

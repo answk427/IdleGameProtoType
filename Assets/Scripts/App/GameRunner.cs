@@ -46,7 +46,7 @@ public class GameRunner : MonoBehaviour
         game.Server.Changed.Subscribe(_ => serverCache.Save(game.Server.CreateSnapshot())).AddTo(subscriptions);
         game.Flow.StageEntered.Subscribe(e =>
         {
-            if (e.Reason != StageEntryReason.Start) Debug.Log($"[GameRunner] 스테이지 {e.StageNumber} 입장({e.Reason})");
+            if (e.Reason != StageEntryReason.Start) GameLog.Trace($"[GameRunner] 스테이지 {e.StageNumber} 입장({e.Reason})");
         }).AddTo(subscriptions);
         game.Flow.Stalled.Subscribe(message => Debug.LogWarning(message)).AddTo(subscriptions);
     }

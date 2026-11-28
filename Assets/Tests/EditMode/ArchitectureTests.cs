@@ -19,6 +19,8 @@ using NUnit.Framework;
 //   App·DevTools(·테스트)만 그것을 참조한다. 서버 소유 상태의 공개 면도 진행도와 같다(읽기 전용 상태, 적용은 internal).
 //   적용 함수가 internal이어도 서버 응답을 만드는 길(명령 서비스 + 서버 접점)이 열려 있으면 화면 쪽이 상태를 바꿀 수 있다:
 //   명령 서비스를 만드는 것은 조립 지점(App)뿐이고 서버 접점(IGameServer)을 구현하는 것은 FakeServer뿐이다(IL과 형식으로 본다).
+// - 로그: 정보 로그는 개발용 GameLog.Trace(릴리스 빌드에서 호출째 빠짐)뿐이다. 게임 어셈블리에서 Debug.Log를 직접 부르는 곳은
+//   로그를 받는 UnityLogSink 하나다(릴리스에 개발용 로그가 다시 상시로 남지 않게, TODO "코드 품질").
 [TestFixture]
 public class ArchitectureTests
 {
@@ -285,6 +287,41 @@ public class ArchitectureTests
         bool appConstructs = typeof(GameInitializer).GetMethods(Declared).Cast<MethodBase>()
             .Any(m => ReferencedMembers(m, unreadable).OfType<ConstructorInfo>().Any(c => Array.IndexOf(serviceConstructors, c) >= 0));
         Assert.IsTrue(appConstructs, "GameInitializer가 명령 서비스를 만드는 IL을 찾지 못했다");
+    }
+
+    // ── 로그 ─────────────────────────────────────────────
+
+    [Test]
+    public void InfoLogs_AreDevelopmentTraces_ThatReleaseBuildsDrop()
+    {
+        string[] conditions = typeof(GameLog).GetMethod(nameof(GameLog.Trace))
+            .GetCustomAttributes<System.Diagnostics.ConditionalAttribute>().Select(c => c.ConditionString).OrderBy(c => c, StringComparer.Ordinal).ToArray();
+        CollectionAssert.AreEqual(new[] { "DEVELOPMENT_BUILD", "UNITY_EDITOR" }, conditions, "에디터와 개발 빌드에만 있어야 한다");
+
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        bool sinkSeen = false;
+        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer, View, UI, App, FakeServer })
+        {
+            foreach (Type type in assembly.GetTypes())
+            {
+                IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+                foreach (MethodBase method in bodies)
+                {
+                    foreach (MemberInfo member in ReferencedMembers(method, unreadable))
+                    {
+                        if (!(member is MethodInfo called) || called.DeclaringType != typeof(UnityEngine.Debug)) continue;
+                        if (called.Name != "Log" && called.Name != "LogFormat") continue;
+                        if (type == typeof(UnityLogSink)) { sinkSeen = true; continue; }
+                        violations.Add($"{type.FullName}.{method.Name}: Debug.{called.Name}");
+                    }
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "정보 로그는 GameLog.Trace로 남긴다(릴리스에서 빠진다):\n" + string.Join("\n", violations));
+        Assert.IsTrue(sinkSeen, "이 검사가 실제로 IL을 읽는지: 로그 받는 쪽(UnityLogSink)은 Debug.Log를 부른다");
     }
 
     private static Type FindGameLayerOnly(Type type)

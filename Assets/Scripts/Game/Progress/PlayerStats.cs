@@ -242,7 +242,7 @@ public sealed class PlayerStats
 
         level.Value = saveData.level;
         exp.Value = saveData.currentExp;
-        Debug.Log($"[PlayerStats] 레벨업 → Lv.{saveData.level} | {combatStats.Value}");
+        GameLog.Trace($"[PlayerStats] 레벨업 → Lv.{saveData.level} | {combatStats.Value}");
         levelReached.OnNext(saveData.level);
         return LevelUpResult.Success;
     }
@@ -281,7 +281,7 @@ public sealed class PlayerStats
         stat.IncrementLevel();
         upgradeLevels[type].Value = stat.GetLevel();
 
-        Debug.Log($"[PlayerStats] {type} 업그레이드 → Lv.{stat.GetLevel()} | {combatStats.Value}");
+        GameLog.Trace($"[PlayerStats] {type} 업그레이드 → Lv.{stat.GetLevel()} | {combatStats.Value}");
         upgraded.OnNext(type);
     }
 
@@ -299,7 +299,7 @@ public sealed class PlayerStats
         if (result != LearnSkillResult.Success) return result;
 
         SetLearnedSkills(learnedSkills.Value.Append(skillId));
-        Debug.Log($"[PlayerStats] 스킬 학습: {skillId}");
+        GameLog.Trace($"[PlayerStats] 스킬 학습: {skillId}");
         skillLearned.OnNext(skillId);
         return LearnSkillResult.Success;
     }

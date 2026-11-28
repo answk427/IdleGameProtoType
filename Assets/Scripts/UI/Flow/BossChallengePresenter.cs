@@ -22,7 +22,7 @@ public sealed class BossChallengePresenter : IDisposable
     private void HandleClicked()
     {
         BossChallengeResult result = director.RequestBossChallenge();
-        if (result != BossChallengeResult.Accepted) Debug.Log($"[BossChallenge] 보스 도전을 받지 않았습니다: {result}");
+        if (result != BossChallengeResult.Accepted) GameLog.Trace($"[BossChallenge] 보스 도전을 받지 않았습니다: {result}");
     }
 
     public void Dispose()
