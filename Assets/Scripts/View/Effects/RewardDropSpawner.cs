@@ -15,9 +15,16 @@ internal sealed class RewardDropSpawner
         public readonly int MaxCoins;
         public readonly float ChestChance;
         public readonly int SortingOrder;
+        public readonly RewardDropStyle Coin;   // 동전 하나가 튀어나오는 모양
+        public readonly RewardDropStyle Chest;  // 상자
+        public readonly RewardDropMotion Motion; // 둘 다의 움직임
 
-        public Settings(GameObject prefab, Sprite coinSprite, Sprite chestSprite, int minCoins, int maxCoins, float chestChance, int sortingOrder)
+        public Settings(GameObject prefab, Sprite coinSprite, Sprite chestSprite, int minCoins, int maxCoins, float chestChance, int sortingOrder,
+            in RewardDropStyle coin, in RewardDropStyle chest, in RewardDropMotion motion)
         {
+            Coin = coin;
+            Chest = chest;
+            Motion = motion;
             Prefab = prefab;
             CoinSprite = coinSprite;
             ChestSprite = chestSprite;
@@ -47,20 +54,19 @@ internal sealed class RewardDropSpawner
         // 골드가 아무리 커도 동전 수는 [min, max]로 제한되므로, 먼저 max로 잘라서 int로 바꾼다.
         int cappedAmount = (int)GameNumber.Min(goldAmount, settings.MaxCoins).ToDouble();
         int coinCount = Mathf.Clamp(cappedAmount, settings.MinCoins, settings.MaxCoins);
-        for (int i = 0; i < coinCount; i++)
-        {
-            var offset = new Vector3(Random.Range(-0.45f, 0.45f), Random.Range(-0.15f, 0.15f), 0f);
-            SpawnIcon(Coin(), worldPos + Vector3.up * 0.25f, offset, Random.Range(0.45f, 0.7f), Random.Range(0.16f, 0.22f), rotate: true);
-        }
+        for (int i = 0; i < coinCount; i++) SpawnIcon(Coin(), worldPos, settings.Coin);
 
-        if (Random.value <= settings.ChestChance)
-        {
-            SpawnIcon(Chest(), worldPos + Vector3.up * 0.35f, new Vector3(Random.Range(-0.3f, 0.3f), 0f, 0f), 0.65f, 0.35f, rotate: false);
-        }
+        if (Random.value <= settings.ChestChance) SpawnIcon(Chest(), worldPos, settings.Chest);
     }
 
-    private void SpawnIcon(Sprite sprite, Vector3 startPosition, Vector3 landingOffset, float duration, float size, bool rotate)
+    // 모양(style)의 범위 안에서 한 번 고른다: 시작 높이, 떨어질 자리, 시간, 크기.
+    private void SpawnIcon(Sprite sprite, Vector3 worldPos, in RewardDropStyle style)
     {
+        Vector3 startPosition = worldPos + Vector3.up * style.StartHeight;
+        var landingOffset = new Vector3(Random.Range(-style.SpreadX, style.SpreadX), Random.Range(-style.SpreadY, style.SpreadY), 0f);
+        float duration = Random.Range(style.MinDurationSeconds, style.MaxDurationSeconds);
+        float size = Random.Range(style.MinSize, style.MaxSize);
+
         GameObject obj = pools.Spawn(settings.Prefab, startPosition, Quaternion.identity);
         if (!obj.TryGetComponent(out RewardDropEffect effect))
         {
@@ -70,7 +76,7 @@ internal sealed class RewardDropSpawner
         }
 
         live.Add(effect);
-        effect.Play(sprite, Color.white, startPosition, landingOffset, duration, size, settings.SortingOrder, rotate, Return);
+        effect.Play(sprite, Color.white, startPosition, landingOffset, duration, size, settings.SortingOrder, style.Spin, settings.Motion, Return);
     }
 
     private void Return(GameObject obj)

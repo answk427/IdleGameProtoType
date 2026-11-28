@@ -11,4 +11,7 @@ public interface IPlayerHudView
 
     // 보스전 남은 시간. urgent면 강조(곧 끝남).
     void SetBossTimer(bool visible, string text, bool urgent);
+
+    // 남은 시간이 이만큼(초) 이하면 강조한다. 화면의 연출 값이라 View(HUD)의 필드이고, 판정은 Presenter가 한다.
+    int BossTimerUrgentSeconds { get; }
 }

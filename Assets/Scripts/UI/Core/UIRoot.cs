@@ -34,6 +34,10 @@ public class UIRoot : MonoBehaviour
     [Header("토스트 (Toast 구분, 스택 밖)")]
     [SerializeField] private ToastView toastPrefab;
 
+    [Header("입력 차단")]
+    [Tooltip("기다림이 길어지면 보이는 스피너(모양과 회전 속도는 프리팹). 언제 보일지는 화면 설정의 스피너 지연")]
+    [SerializeField] private InputSpinner spinnerPrefab;
+
     [Header("소리 (UIButton 클릭)")]
     [SerializeField] private UISoundSet soundSet;
 
@@ -110,7 +114,7 @@ public class UIRoot : MonoBehaviour
         UISort.Apply(fxCanvas, (int)UISortBand.Fx);
         ApplySafeArea();
 
-        inputBlocker = new InputBlocker(transform, settings.Timings.SpinnerDelaySeconds);
+        inputBlocker = new InputBlocker(transform, settings.Timings.SpinnerDelaySeconds, spinnerPrefab);
         windows = new WindowManager(transform, registry, inputBlocker, settings, () => Time.unscaledTime, RegionOf);
         toasts = CreateToasts();
         dialogs = new DialogService(windows);
@@ -350,6 +354,7 @@ public class UIRoot : MonoBehaviour
         if (fadeLayer == null) errors.Add("[UIRoot] fadeLayer가 연결되지 않았습니다.");
         if (fadeController == null) errors.Add("[UIRoot] fadeController가 연결되지 않았습니다.");
         if (toastPrefab == null) errors.Add("[UIRoot] toastPrefab(ToastView)이 연결되지 않았습니다.");
+        if (spinnerPrefab == null) errors.Add("[UIRoot] spinnerPrefab(InputSpinner)이 연결되지 않았습니다.");
         if (soundSet == null) errors.Add("[UIRoot] soundSet(UISoundSet)이 연결되지 않았습니다.");
         if (playerHud == null) errors.Add("[UIRoot] playerHud가 연결되지 않았습니다.");
         if (hudCanvas == null) errors.Add("[UIRoot] hudCanvas(StaticCanvas)가 연결되지 않았습니다.");

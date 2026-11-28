@@ -10,6 +10,8 @@ public sealed class GachaResultWindow : UIWindow<GachaResultArgs>, IGachaResultV
     public const string NewMark = "NEW";
 
     [SerializeField] private TextMeshProUGUI pullsText;
+    [Tooltip("새로 얻은 장비 표시(NEW)의 색")]
+    [SerializeField] private Color newMarkColor = new Color32(255, 216, 77, 255);
     [SerializeField] private UIButton confirmButton;
 
     private readonly StringBuilder builder = new StringBuilder();
@@ -32,7 +34,7 @@ public sealed class GachaResultWindow : UIWindow<GachaResultArgs>, IGachaResultV
         {
             builder.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(Settings.Style.GradeColor(pull.Grade))).Append('>')
                 .Append(pull.Name).Append("</color>");
-            if (pull.IsNew) builder.Append("  <color=#FFD84D>").Append(NewMark).Append("</color>");
+            if (pull.IsNew) builder.Append("  <color=#").Append(ColorUtility.ToHtmlStringRGB(newMarkColor)).Append('>').Append(NewMark).Append("</color>");
             builder.Append('\n');
         }
         pullsText.text = builder.ToString();

@@ -655,6 +655,7 @@ MonoBehaviour:
   bossTimerText: {fileID: 1646336752721971922}
   bossTimerColor: {r: 0, g: 0, b: 0, a: 1}
   bossTimerUrgentColor: {r: 0.85, g: 0.1, b: 0.1, a: 1}
+  bossTimerUrgentSeconds: 10
 --- !u!1 &6390948501702680404
 GameObject:
   m_ObjectHideFlags: 0

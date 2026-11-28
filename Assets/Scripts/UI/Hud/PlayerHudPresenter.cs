@@ -6,9 +6,6 @@ using System;
 // - 표시 문자열("Lv.12", "1.2K", "보스 0:27")은 여기서만 만든다(현지화 자리, docs/UI_DESIGN.md 9장).
 public sealed class PlayerHudPresenter : IDisposable
 {
-    // 남은 시간이 이만큼 이하면 강조한다(초).
-    public const int UrgentSeconds = 10;
-
     private readonly IPlayerHudView view;
     private readonly PlayerStats stats;
     private readonly Func<double> bossDeadline;
@@ -71,7 +68,7 @@ public sealed class PlayerHudPresenter : IDisposable
 
         timerShown = true;
         shownSeconds = seconds;
-        view.SetBossTimer(true, FormatBossTime(seconds), seconds <= UrgentSeconds);
+        view.SetBossTimer(true, FormatBossTime(seconds), seconds <= view.BossTimerUrgentSeconds);
     }
 
     public void Dispose() => subscriptions.Dispose();

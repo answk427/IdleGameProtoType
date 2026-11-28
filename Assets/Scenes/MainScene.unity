@@ -1055,6 +1055,31 @@ MonoBehaviour:
   maxCoinDropCount: 6
   chestDropChance: 0.15
   rewardSortingOrder: 30
+  coinDrop:
+    startHeight: 0.25
+    spreadX: 0.45
+    spreadY: 0.15
+    minDurationSeconds: 0.45
+    maxDurationSeconds: 0.7
+    minSize: 0.16
+    maxSize: 0.22
+    spin: 1
+  chestDrop:
+    startHeight: 0.35
+    spreadX: 0.3
+    spreadY: 0
+    minDurationSeconds: 0.65
+    maxDurationSeconds: 0.65
+    minSize: 0.35
+    maxSize: 0.35
+    spin: 0
+  dropMotion:
+    arcHeight: 0.8
+    squash: 0.18
+    spinDegreesPerSecond: 420
+    lingerSeconds: 0.25
+    fadeSeconds: 0.35
+    fadeRiseSpeed: 0.25
   defaultVfxLifetime: 1.5
 --- !u!4 &1394703050
 Transform:
@@ -1161,6 +1186,7 @@ MonoBehaviour:
   fadeLayer: {fileID: 119688928}
   fadeController: {fileID: 1698183982}
   toastPrefab: {fileID: 3353794078151386105, guid: 643e2e30aaabfc7469fd59a63630e1d3, type: 3}
+  spinnerPrefab: {fileID: 3906584194830028629, guid: af1ca11f0ec20e145a3edf677a453520, type: 3}
   soundSet: {fileID: 11400000, guid: 534c2d0fc67708a4ab4d0fc86fdb5d24, type: 2}
   playerHud: {fileID: 6414485674498160178}
   bossChallengeButton: {fileID: 8862145974461050685}

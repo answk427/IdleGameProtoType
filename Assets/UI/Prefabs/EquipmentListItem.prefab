@@ -125,6 +125,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9bf35625137928e40857b78b9f22f0b4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: IdleGameProtoType.UI::EquipmentListItem
+  notOwnedAlpha: 0.4
   nameText: {fileID: 713176878102121486}
   countText: {fileID: 2891415810393418541}
   effectText: {fileID: 4616870145908348484}

@@ -16,6 +16,9 @@ public class PlayerHudPresenterTests
         public string HpText, Level, Gold, TimerText;
         public bool TimerVisible, TimerUrgent;
         public int TimerCalls;
+        public int UrgentSeconds = 10; // 강조 기준(실제 HUD는 View의 직렬화 필드)
+
+        public int BossTimerUrgentSeconds => UrgentSeconds;
 
         public void SetVisible(bool visible) => Visible = visible;
         public void SetHp(float ratio, string text) { HpRatio = ratio; HpText = text; }
@@ -151,7 +154,7 @@ public class PlayerHudPresenterTests
         presenter.Tick();
         Assert.AreEqual(calls, view.TimerCalls, "보이는 초가 같으면 다시 그리지 않는다");
 
-        now = 90.0; // 10초 → 강조
+        now = 90.0; // 10초 = View의 기준 → 강조
         presenter.Tick();
         Assert.AreEqual("보스 0:10", view.TimerText);
         Assert.IsTrue(view.TimerUrgent);
@@ -163,6 +166,22 @@ public class PlayerHudPresenterTests
         deadline = double.PositiveInfinity; // 보스전이 끝남
         presenter.Tick();
         Assert.IsFalse(view.TimerVisible);
+    }
+
+    // 강조 기준은 View(HUD)의 연출 값이다. Presenter는 그 값으로만 판정한다(경계 포함, 0이면 끝난 때만).
+    [TestCase(3, 4.0, false)]
+    [TestCase(3, 3.0, true)]
+    [TestCase(3, 2.1, true)]
+    [TestCase(0, 0.5, false)]
+    [TestCase(0, 0.0, true)]
+    public void BossTimer_TurnsUrgentAtTheViewsThreshold(int urgentSeconds, double remaining, bool urgent)
+    {
+        view.UrgentSeconds = urgentSeconds;
+        PlayerHudPresenter presenter = Bind();
+        deadline = 100.0;
+        now = deadline - remaining;
+        presenter.Tick();
+        Assert.AreEqual(urgent, view.TimerUrgent, $"남은 {remaining}초, 기준 {urgentSeconds}초");
     }
 
     [Test]

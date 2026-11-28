@@ -31,6 +31,12 @@ public class CombatEffectManager : MonoBehaviour
     [SerializeField] private int maxCoinDropCount = 6;
     [SerializeField] private float chestDropChance = 0.15f;
     [SerializeField] private int rewardSortingOrder = 30;
+    [Tooltip("동전 하나가 튀어나오는 모양")]
+    [SerializeField] private RewardDropStyle coinDrop = new RewardDropStyle(0.25f, 0.45f, 0.15f, 0.45f, 0.7f, 0.16f, 0.22f, spin: true);
+    [Tooltip("상자가 튀어나오는 모양")]
+    [SerializeField] private RewardDropStyle chestDrop = new RewardDropStyle(0.35f, 0.3f, 0f, 0.65f, 0.65f, 0.35f, 0.35f, spin: false);
+    [Tooltip("보상 그림의 움직임(동전·상자 공통)")]
+    [SerializeField] private RewardDropMotion dropMotion = new RewardDropMotion(0.8f, 0.18f, 420f, 0.25f, 0.35f, 0.25f);
 
     [Header("Generic Skill VFX")]
     [SerializeField] private float defaultVfxLifetime = 1.5f;
@@ -61,7 +67,7 @@ public class CombatEffectManager : MonoBehaviour
         hitParticles = new HitParticleSpawner(hitParticlePrefab, playerHitParticlePrefab, poolManager, live);
         rewardDrops = new RewardDropSpawner(new RewardDropSpawner.Settings(
                 rewardDropPrefab != null ? rewardDropPrefab : placeholderDropPrefab, coinSprite, chestSprite,
-                minCoinDropCount, maxCoinDropCount, chestDropChance, rewardSortingOrder),
+                minCoinDropCount, maxCoinDropCount, chestDropChance, rewardSortingOrder, coinDrop, chestDrop, dropMotion),
             poolManager, live);
         skillEffects = new SkillEffectPlayer(presentationAssets, poolManager, live, this, defaultVfxLifetime);
 

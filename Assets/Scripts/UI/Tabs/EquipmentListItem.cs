@@ -5,7 +5,8 @@ using UnityEngine;
 [RequireComponent(typeof(CanvasGroup))]
 public sealed class EquipmentListItem : MonoBehaviour
 {
-    private const float NotOwnedAlpha = 0.4f;
+    [Tooltip("0개(가지지 않은 장비)인 줄의 투명도(0~1)")]
+    [Range(0f, 1f)] [SerializeField] private float notOwnedAlpha = 0.4f;
 
     [SerializeField] private TextMeshProUGUI nameText;
     [SerializeField] private TextMeshProUGUI countText;
@@ -24,6 +25,6 @@ public sealed class EquipmentListItem : MonoBehaviour
         }
         if (countText != null) countText.text = row.Count;
         if (effectText != null) effectText.text = row.Effect;
-        group.alpha = row.Owned ? 1f : NotOwnedAlpha;
+        group.alpha = row.Owned ? 1f : notOwnedAlpha;
     }
 }

@@ -5,6 +5,10 @@ using UnityEngine;
 public class DamageText : MonoBehaviour
 {
     [SerializeField] private TextMeshProUGUI text;
+    [Tooltip("숫자가 보이는 시간(초). 그동안 떠오르며 사라진다")]
+    [SerializeField] private float durationSeconds = 1f;
+    [Tooltip("그동안 떠오르는 거리(데미지 숫자 Canvas의 단위)")]
+    [SerializeField] private float riseDistance = 50f;
     
     private System.Action<GameObject> onComplete; // 반납용 콜백
 
@@ -46,7 +50,7 @@ public class DamageText : MonoBehaviour
 
     private IEnumerator Animate()
     {
-        float duration = 1f;
+        float duration = durationSeconds;
         float elapsed = 0f;
 
         RectTransform rect = (RectTransform)transform;
@@ -57,7 +61,7 @@ public class DamageText : MonoBehaviour
             elapsed += Time.deltaTime;
             float t = elapsed / duration;
 
-            rect.anchoredPosition = AnchorOnCanvas() + Vector2.up * (50f * t);
+            rect.anchoredPosition = AnchorOnCanvas() + Vector2.up * (riseDistance * t);
             text.color = new Color(startColor.r, startColor.g, startColor.b, 1f - t);
 
             yield return null;

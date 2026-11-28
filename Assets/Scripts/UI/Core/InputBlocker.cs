@@ -16,12 +16,9 @@ public sealed class InputBlocker
     // (docs/CONFIG_DESIGN.md). 서버 명령 하나의 최대 대기와 스피너 지연은 이것보다 짧아야 한다(구성 검사).
     public const float WarningSeconds = 10f;
 
-    private const float SpinnerSize = 80f;
-    private const float SpinnerDegreesPerSecond = 180f;
-
     private readonly Canvas canvas;
     private readonly GraphicRaycaster raycaster;
-    private readonly Image spinner;
+    private readonly InputSpinner spinner; // 없으면(시험) 스피너 없이 막기만 한다
 
     private readonly float spinnerDelaySeconds;
     private readonly List<Lease> leases = new List<Lease>();
@@ -30,7 +27,8 @@ public sealed class InputBlocker
     public IReadOnlyReactiveProperty<bool> IsBlocked => isBlocked;
 
     // spinnerDelaySeconds: 클라이언트 설정의 스피너 지연(UITimingSettings, 구성 검사가 범위를 본다).
-    public InputBlocker(Transform uiRoot, float spinnerDelaySeconds)
+    // spinnerPrefab: 스피너의 모양(UIRoot의 참조, 씬 구성 검사가 본다). null이면 스피너 없이 막기만 한다(시험).
+    public InputBlocker(Transform uiRoot, float spinnerDelaySeconds, InputSpinner spinnerPrefab = null)
     {
         this.spinnerDelaySeconds = spinnerDelaySeconds;
         canvas = UILayerFactory.CreateLayer("InputBlocker", uiRoot, UISort.InputBlockOrder);
@@ -38,13 +36,11 @@ public sealed class InputBlocker
 
         Image blockImage = UILayerFactory.CreateFullScreenImage("Block", canvas.transform, Color.clear);
 
-        // 전용 아트가 생기기 전까지의 자리표시 스피너.
-        spinner = UILayerFactory.CreateFullScreenImage("Spinner", blockImage.transform, new Color(1f, 1f, 1f, 0.8f));
-        spinner.raycastTarget = false;
-        RectTransform rect = spinner.rectTransform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(SpinnerSize, SpinnerSize);
-        spinner.enabled = false;
+        if (spinnerPrefab != null)
+        {
+            spinner = UnityEngine.Object.Instantiate(spinnerPrefab, blockImage.transform, false);
+            spinner.Visible = false;
+        }
 
         canvas.enabled = false;
         raycaster.enabled = false;
@@ -71,7 +67,7 @@ public sealed class InputBlocker
     // UIRoot가 매 프레임 부른다. 게임 시간이 멈춰도 움직이도록 unscaled 시간을 쓴다.
     public void Tick()
     {
-        if (leases.Count == 0 || spinner == null) return;
+        if (leases.Count == 0) return;
 
         float now = Time.unscaledTime;
         bool showSpinner = false;
@@ -89,8 +85,9 @@ public sealed class InputBlocker
             }
         }
 
-        spinner.enabled = showSpinner;
-        if (showSpinner) spinner.rectTransform.Rotate(0f, 0f, -SpinnerDegreesPerSecond * Time.unscaledDeltaTime);
+        if (spinner == null) return;
+        spinner.Visible = showSpinner;
+        if (showSpinner) spinner.Spin(Time.unscaledDeltaTime);
     }
 
     // 디버그 표시용: 지금 차단을 쥔 이유와 지난 시간(영구 잠금을 찾을 때 본다).
@@ -115,7 +112,7 @@ public sealed class InputBlocker
 
         canvas.enabled = visible;
         raycaster.enabled = visible;
-        if (!visible) spinner.enabled = false;
+        if (!visible && spinner != null) spinner.Visible = false; // 다음 차단은 숨은 스피너로 시작한다
     }
 
     private sealed class Lease : IDisposable

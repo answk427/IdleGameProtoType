@@ -278,7 +278,7 @@ using (inputBlocker.Acquire("StageTransition"))   // 스코프를 벗어나면 �
 - 참조 카운트: 여러 곳에서 동시에 걸어도 마지막 해제 때 풀린다.
 - 스코프 기반 해제: 예외가 나도 잠긴 채 남지 않는다.
   - **코루틴의 지역변수로 `using`하지 않는다.** `StopCoroutine`이나 오브젝트 파괴로 끊기면 `finally`가 실행되지 않는다. `async` + `destroyCancellationToken`에서 쓰거나, 수명이 있는 객체가 필드로 들고 `OnDisable`에서도 해제한다.
-- 지연 스피너: 차단은 즉시, 스피너는 일정 시간(화면 설정의 스피너 지연, 0.3초) 넘을 때만 표시해 깜빡임을 없앤다.
+- 지연 스피너: 차단은 즉시, 스피너는 일정 시간(화면 설정의 스피너 지연, 0.3초) 넘을 때만 표시해 깜빡임을 없앤다. 스피너의 모양(그림, 크기, 색, 회전 속도)은 프리팹 `InputSpinner`(UIRoot가 참조, 2026-11-28, [CONFIG_DESIGN.md](CONFIG_DESIGN.md) 10장).
 - 이유 기록 + 타임아웃 경고: 영구 잠금 디버깅용.
 - 사용처: 창 전환(자동), 화면 페이드(현재 `FadeController`의 `blocksRaycasts`를 대체), 서버가 필요한 명령(결제 등, 생길 때) 대기, 튜토리얼(전체 차단에 구멍 하나를 뚫는 변형, 2차 이후).
 
@@ -591,4 +591,5 @@ GameInitializer.Start()  — 씬에 하나, [DefaultExecutionOrder(-1000)]로 �
 | 화면 시간 숫자를 쓰는 곳마다(`InputBlocker`, `SkillManageWindow`) | `UITimings` 한 곳, 뜻으로 이름을 나눔 | 같은 뜻이 두 곳에 있으면 한쪽만 바뀌고, 숫자가 같다고 묶으면 다른 규칙이 따라 바뀐다(10-7) |
 | 화면 시간 규칙 = 코드 const `UITimings`(10-7) | 클라이언트 설정 에셋의 화면 칸(`UISettings`), 창은 `UIWindow.Settings`로 받는다. 입력 차단 경고만 `InputBlocker` const | 스피너 지연·더블탭 간격은 정의가 아니라 튜닝 값이고, 진단 임계값과 섞여 있었다([CONFIG_DESIGN.md](CONFIG_DESIGN.md) 9장) |
 | 장비 등급 색 = `EquipmentText.GradeColor`의 switch | 화면 설정의 스타일 칸(등급마다 행, 구성 검사) | 세 창이 같이 쓰는 스타일이 코드에 있었다(CONFIG_DESIGN 9장) |
+| 입력 차단 스피너를 `InputBlocker`가 코드로 그림(자리표시) | 프리팹 `InputSpinner`(UIRoot 참조) | 모양은 프리팹이 갖는다. 전용 아트가 생기면 그림만 바꾼다(CONFIG_DESIGN 10장) |
 | UI 자리를 화면 크기로 나눠 잰다(`Screen`) | 최상위 Canvas 기준 비율(`ScreenSpace.TryNormalizedRect`) | 편집 중 게임 뷰가 그려지지 않으면 Screen이 640×480이라 바닥이 꼭대기로 가고 배경 높이 0이 씬에 저장됐다 |

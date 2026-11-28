@@ -230,6 +230,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: IdleGameProtoType.UI::GachaResultWindow
   dimColor: {r: 0, g: 0, b: 0, a: 0.6}
   pullsText: {fileID: 7072917469206901102}
+  newMarkColor: {r: 1, g: 0.84705883, b: 0.3019608, a: 1}
   confirmButton: {fileID: 2331060040658152269}
 --- !u!1 &6910343288376728407
 GameObject:

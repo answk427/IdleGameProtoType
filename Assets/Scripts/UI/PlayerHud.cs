@@ -23,6 +23,10 @@ public class PlayerHud : MonoBehaviour, IPlayerHudView
     [SerializeField] private TextMeshProUGUI bossTimerText;
     [SerializeField] private Color bossTimerColor = Color.black;
     [SerializeField] private Color bossTimerUrgentColor = new Color(0.85f, 0.1f, 0.1f);
+    [Tooltip("남은 시간이 이만큼(초) 이하면 강조 색으로 바꾼다")]
+    [Min(0)] [SerializeField] private int bossTimerUrgentSeconds = 10;
+
+    public int BossTimerUrgentSeconds => bossTimerUrgentSeconds;
 
     private bool shownByPresenter;
 

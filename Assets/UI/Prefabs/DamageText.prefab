@@ -51,6 +51,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DamageText
   text: {fileID: 1070265244774150318}
+  durationSeconds: 1
+  riseDistance: 50
 --- !u!222 &5170320842346161409
 CanvasRenderer:
   m_ObjectHideFlags: 0

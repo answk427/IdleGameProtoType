@@ -97,7 +97,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **창(탭 내용, 팝업, 치명 오류)은 전부 `WindowManager`(`Assets/Scripts/UI/Core/`)가 열고 닫는다.** 씬에 배치된 것은 HUD 위젯(View + Presenter, `UIRoot.BindHudWidgets`가 만든다)뿐이다. **위젯이 스스로 숨거나 게임 쪽을 직접 부르지 않는다**(값을 보이는 위젯은 Presenter가 켜기 전에는 `Awake`에서 숨는다). **새 창은 전부 이 구조로 만든다**(예외: 개발자 도구 패널은 IMGUI). 창 추가 순서: ① `UIWindow<TArgs>` View(구조는 `Options`로 코드에) + `TArgs : IWindowArgs<그 창>` ② View 인터페이스 + 순수 C# Presenter(구독은 `CompositeDisposable`) ③ 프리팹(Canvas 넣지 않음)을 `Assets/Data/UI/WindowRegistry.asset`에 등록 ④ `UIRoot`에 `Bind`(세션이 필요 없는 창은 `Prepare` 쪽).
 - `UIRoot` 준비는 두 단계: `Prepare(화면 설정)`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만, 실패하면 대신 `ShowSaveError`). 뒤로가기는 `BackNavigator` 하나.
 - **창은 `Update`를 쓰지 않는다**(숨겨도 돈다). 매 프레임 값은 Presenter의 `Tick()`이고, Tick 예외는 창마다·프레임 할 일마다 격리된다(C4).
-- `InputBlocker`는 참조 카운트 입력 차단. **코루틴 지역변수로 `using`하지 말 것**(끊기면 안 풀림, `FadeController` 참고).
+- `InputBlocker`는 참조 카운트 입력 차단. **코루틴 지역변수로 `using`하지 말 것**(끊기면 안 풀림, `FadeController` 참고). 스피너의 모양은 프리팹 `InputSpinner`(`UIRoot`가 참조).
 - **화면 UI의 모든 버튼은 `UIButton`이다**(그냥 `Button`을 쓰지 않는다, 코드로 만드는 버튼도. `UIButtonTests`가 UI 프리팹과 씬을 훑는다). `Available = false`는 모양만 불가(클릭은 전달 → 실패 이유 토스트). 정말 눌리면 안 될 때만 `interactable`을 끈다.
 - **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다).
 - **탭 = Exclusive 창.** 열림 = 창이 연결됨 그리고 게임 쪽 해금(`GameSession.Unlocks`, 저장하지 않는 파생 상태). 탭 창을 여는 함수는 탭바 Presenter만 받는다(잠금 우회 불가). 레드닷 조건은 게임 쪽 파생 상태, 어느 버튼에 묶을지는 `UIRoot`.
