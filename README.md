@@ -61,8 +61,8 @@ https://answk427.itch.io/unityidlegame
 flowchart TB
     GI["GameInitializer.Start()<br/>생성 순서를 한 곳에서"] --> UIP["UIRoot.Prepare()<br/>창 시스템(항상)"]
     GI --> DATA["GameDataAssets → GameData + Presentation<br/>데이터 한 벌(정적 조회 없음)"]
-    GI --> LOAD["ISaveStorage.Load()<br/>+ SaveDataValidator"]
-    LOAD -->|"읽을 수 없음"| ERR["세이브 오류 창<br/>시작 중단, 원본 보존"]
+    GI --> LOAD["ISaveStorage.Load()<br/>+ PlayerSaveFormat(버전·검사)"]
+    LOAD -->|"손상 · 더 새 버전 · 백업만 남음"| ERR["세이브 오류 창<br/>시작 중단, 원본 보존"]
     DATA --> GAME
     LOAD --> GAME["Game (순수 C#)<br/>진행도 + 전투 + 잇는 규칙"]
     GAME --> GS["GameSession<br/>진행도의 단일 소유자"]
@@ -239,19 +239,21 @@ flowchart LR
 ```mermaid
 flowchart LR
     E["업그레이드 · 레벨업 · 스킬 학습/장착<br/>스테이지 입장 · 종료/일시정지"] --> SG["Game.SaveRequested → GameRunner.SaveGame()<br/>session.ToSaveData() 사본"]
-    SG --> V{"SaveDataValidator"}
+    SG --> V{"PlayerSaveFormat<br/>현재 버전 + 검사"}
     V -->|"통과"| ISS(("ISaveStorage"))
     V -->|"NaN 등"| KEEP["기존 파일 유지 + 에러 로그"]
     ISS --> L["Load() 동기"]
-    ISS --> S["Save() 코루틴"]
+    ISS --> S["Save() 코루틴<br/>AtomicFile: .tmp → .bak 복사 → 교체"]
     ISS -.교체 지점.-> SV["ServerSaveStorage<br/>(나중에)"]
 ```
 
 - **손상된 세이브는 새 데이터로 대신하지 않습니다.** `JsonUtility`는 없는 필드를 기본값으로 채워서 변환 뒤에는 손상을 알 수 없으므로, 변환 전에 필수 키·타입·하한·슬롯 길이·중복 키를 봅니다. 파일이 없을 때만 새로 시작하고, 읽을 수 없으면 세션을 만들지 않고 멈춥니다. 그래서 종료 저장을 포함한 어떤 저장도 원본을 건드리지 않고, 화면에는 닫히지 않는 오류 창이 "세이브 파일은 바꾸지 않았다"를 알립니다(파일 경로는 화면에 내지 않습니다).
+- **형식에는 버전이 있습니다.** 버전이 생기기 전의 세이브는 v1로 그대로 읽히고, 이 게임보다 새 형식이면 읽지 않고 멈춥니다(옛 앱이 읽고 다시 쓰면 새 형식에만 있는 값이 사라지므로). 형식을 바꿀 때는 버전을 올리고 한 단계씩 변환합니다. 아직 v1뿐이라 변환 함수는 없습니다.
+- **쓰기는 원자적입니다.** 임시 파일에 다 쓰고 디스크까지 내린 뒤, 원본을 `.bak`으로 복사하고 교체합니다. 쓰는 도중 앱이 죽어도 원본은 쓰기 전 그대로이고, 원본 없이 `.bak`만 남았으면 새로 시작하지 않습니다. Android에서 교체가 원자적인지는 아직 기기에서 확인하지 않았습니다.
 - 주기적 자동저장은 없고 위 계기에서만 저장합니다. `Load()`는 결과가 즉시 필요해서 동기, `Save()`는 호출부가 기다리지 않아도 돼서 코루틴 모양입니다. 종료/일시정지처럼 다음 프레임을 보장받지 못하는 시점만 그 코루틴을 끝까지 직접 돌려 저장을 끝냅니다.
 - 백엔드 교체는 `ISaveStorage` 구현체 하나 + 진입점 한 줄입니다. 서버로 바꾸면 종료 직전 저장은 응답을 기다리지 못할 수 있어서 그때 따로 보장 전략이 필요합니다.
 
-([SaveDataValidator.cs](Assets/Scripts/Game/Save/SaveDataValidator.cs), [ISaveStorage.cs](Assets/Scripts/App/Save/ISaveStorage.cs), [LocalFileSaveStorage.cs](Assets/Scripts/App/Save/LocalFileSaveStorage.cs), [GameRunner.cs](Assets/Scripts/App/GameRunner.cs))
+([PlayerSaveFormat.cs](Assets/Scripts/Game/Save/PlayerSaveFormat.cs), [SaveDataValidator.cs](Assets/Scripts/Game/Save/SaveDataValidator.cs), [AtomicFile.cs](Assets/Scripts/Game/Save/AtomicFile.cs), [ISaveStorage.cs](Assets/Scripts/App/Save/ISaveStorage.cs), [LocalFileSaveStorage.cs](Assets/Scripts/App/Save/LocalFileSaveStorage.cs), [GameRunner.cs](Assets/Scripts/App/GameRunner.cs))
 
 ---
 

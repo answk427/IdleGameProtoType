@@ -1,14 +1,14 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-// 세이브 JSON이 PlayerSaveData로 온전히 변환될 수 있는지 변환 "전에" 검사한다.
+// 세이브 JSON이 PlayerSaveData로 온전히 변환될 수 있는지 변환 "전에" 검사한다. 입구는 PlayerSaveFormat이다.
 //
 // JsonUtility는 없는 필드를 기본값으로, 타입이 다른 값을 0으로 채우기 때문에 변환한 뒤에는 손상을 알 수 없다.
 // 그대로 시작하면 레벨 1 데이터가 종료 시 원본을 덮어쓴다.
 //
 // 키는 nameof로 DTO 필드와 묶는다. 필드 이름을 바꾸면 옛 세이브가 기본값으로 읽히는 대신 여기서 막힌다.
-// 새 필드는 옛 세이브에 없으므로, 필수로 추가하려면 버전 변환이 먼저 필요하다(docs/TODO.md "저장").
-public static class SaveDataValidator
+// 검사는 버전마다 있다. 새 필드는 그 필드가 생긴 버전부터 필수다(옛 세이브는 옛 버전의 검사를 받고 변환된다).
+internal static class SaveDataValidator
 {
     // 같은 키가 두 번 있으면 JObject는 마지막 값을, JsonUtility는 첫 값을 읽는다.
     // 검사한 값과 실제로 쓰는 값이 달라지므로 손상으로 본다.
@@ -17,24 +17,53 @@ public static class SaveDataValidator
         DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error
     };
 
-    public static bool TryValidate(string json, out string error)
+    public static bool TryParse(string json, out JObject root, out string error)
     {
-        JObject root;
         try
         {
             root = JObject.Parse(json, LoadSettings);
+            error = null;
+            return true;
         }
         catch (JsonException e)
         {
+            root = null;
             error = $"JSON을 해석할 수 없음 ({e.Message})";
             return false;
         }
-
-        error = FindError(root);
-        return error == null;
     }
 
-    private static string FindError(JObject root)
+    // 버전 키가 없으면 1이다(버전이 생기기 전에 만든 모든 세이브). 있으면 1 이상의 정수여야 한다. 문제가 없으면 null.
+    public static string ReadVersion(JObject root, out int version)
+    {
+        JToken token = root[nameof(PlayerSaveData.saveVersion)];
+        if (token == null)
+        {
+            version = 1;
+            return null;
+        }
+
+        if (!IsInt(token, min: 1))
+        {
+            version = 0;
+            return $"{nameof(PlayerSaveData.saveVersion)}: 1 이상의 정수가 아님";
+        }
+
+        version = (int)(long)((JValue)token).Value;
+        return null;
+    }
+
+    // 그 버전의 모양 검사. 문제가 없으면 null.
+    public static string FindError(JObject root, int version)
+    {
+        switch (version)
+        {
+            case 1: return FindErrorV1(root);
+            default: throw new System.ArgumentOutOfRangeException(nameof(version), version, "검사가 없는 세이브 버전");
+        }
+    }
+
+    private static string FindErrorV1(JObject root)
     {
         if (!(root[nameof(PlayerSaveData.stats)] is JObject stats))
             return $"{nameof(PlayerSaveData.stats)}: 없거나 객체가 아님";

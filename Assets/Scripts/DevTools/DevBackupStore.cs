@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using UnityEngine;
 
 // 개발 도구의 세이브 백업(docs/DEV_TOOLS.md T7).
 //
 //   <세이브 폴더>/dev_backups/<시각>_<이유>.json
 //
 // 세이브 폴더는 호출하는 쪽이 넘긴다(게임에서는 SaveProfile.SaveDirectory라 에디터의 검증용 프로필 분리가 유지된다).
-// 형식은 세이브 파일과 같다(PlayerSaveData JSON). 쓸 때와 읽을 때 모두 SaveDataValidator를 통과해야 한다.
+// 형식은 세이브 파일과 같다(PlayerSaveData JSON). 쓸 때와 읽을 때 모두 PlayerSaveFormat(버전, 검사)을 지난다.
 // 지우는 기능은 두지 않는다. 백업을 지우는 것도 진행도를 지우는 것이다.
 public sealed class DevBackupStore
 {
@@ -27,8 +26,7 @@ public sealed class DevBackupStore
         path = null;
         if (data == null) { error = "백업할 데이터가 없습니다."; return false; }
 
-        string json = JsonUtility.ToJson(data, true);
-        if (!SaveDataValidator.TryValidate(json, out error))
+        if (!PlayerSaveFormat.TrySerialize(data, prettyPrint: true, out string json, out error))
         {
             error = $"검사를 통과하지 못해 백업하지 않았습니다: {error}";
             return false;
@@ -39,10 +37,9 @@ public sealed class DevBackupStore
             System.IO.Directory.CreateDirectory(Directory);
             path = UniquePath($"{DateTime.Now:yyyyMMdd-HHmmss-fff}_{Sanitize(reason)}");
 
-            // 쓰는 도중 끊겨도 잘린 백업이 목록에 남지 않게, 임시 파일에 다 쓴 뒤 이름을 바꾼다.
-            string temp = path + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, path);
+            // 쓰는 도중 끊겨도 잘린 백업이 목록에 남지 않는다(임시 파일에 다 쓴 뒤 이름을 바꾼다. 목록은 *.json만 본다).
+            // 새 이름이라 .bak은 생기지 않는다.
+            AtomicFile.Write(path, json);
             return true;
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -79,14 +76,17 @@ public sealed class DevBackupStore
             return false;
         }
 
-        if (!SaveDataValidator.TryValidate(json, out error))
+        switch (PlayerSaveFormat.TryRead(json, out data, out error))
         {
-            error = $"손상된 백업이라 쓰지 않습니다: {error}";
-            return false;
+            case SaveReadStatus.Ok:
+                return true;
+            case SaveReadStatus.TooNew:
+                error = $"이 백업은 쓰지 않습니다: {error}";
+                return false;
+            default:
+                error = $"손상된 백업이라 쓰지 않습니다: {error}";
+                return false;
         }
-
-        data = JsonUtility.FromJson<PlayerSaveData>(json);
-        return true;
     }
 
     private string UniquePath(string stem)

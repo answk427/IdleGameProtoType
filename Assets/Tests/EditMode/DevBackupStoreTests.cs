@@ -88,6 +88,18 @@ public class DevBackupStoreTests
     }
 
     [Test]
+    public void NewerVersionBackup_IsRejected()
+    {
+        Directory.CreateDirectory(store.Directory);
+        string path = Path.Combine(store.Directory, "20260101-000000-000_newer.json");
+        File.WriteAllText(path, "{\"saveVersion\":2}");
+
+        Assert.IsFalse(store.TryRead(path, out PlayerSaveData data, out string error));
+        Assert.IsNull(data);
+        StringAssert.Contains("더 새로운 버전", error);
+    }
+
+    [Test]
     public void ReasonWithPathCharacters_StaysInsideBackupFolder()
     {
         Assert.IsTrue(store.TryWrite(Sample(1), "../../evil/name", out string path, out string error), error);

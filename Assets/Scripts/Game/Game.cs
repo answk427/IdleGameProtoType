@@ -1,5 +1,4 @@
 using System;
-using UnityEngine;
 
 // 게임 한 판(docs/COMBAT_ARCHITECTURE.md 12절 D45). 순수 C#이고 씬을 모른다.
 // 진행도(GameSession) + 전투(월드, 흐름, 루프, 적 풀) + 그 둘을 잇는 규칙을 갖는다:
@@ -106,10 +105,8 @@ public sealed class Game : IDisposable
         if (snapshot == null) { error = "스냅샷이 없습니다."; return false; }
 
         // 저장 형식(JSON)으로 한 번 거친다: 검사는 JSON을 보고, 세션은 넘겨받은 객체와 데이터를 공유하지 않는다.
-        string json = JsonUtility.ToJson(snapshot);
-        if (!SaveDataValidator.TryValidate(json, out error)) return false;
-
-        PlayerSaveData copy = JsonUtility.FromJson<PlayerSaveData>(json);
+        if (!PlayerSaveFormat.TrySerialize(snapshot, prettyPrint: false, out string json, out error)) return false;
+        if (PlayerSaveFormat.TryRead(json, out PlayerSaveData copy, out error) != SaveReadStatus.Ok) return false;
         int maxLevel = Session.Stats.MaxLevel;
         if (copy.stats.level > maxLevel)
         {
