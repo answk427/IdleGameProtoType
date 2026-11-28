@@ -73,6 +73,8 @@ public sealed class PlayerStats
     internal PlayerStats() { }
 
     // ── 참조 ────────────────────────────────────────────────
+    // 레벨 표. 필수이고 행이 하나 이상이다(Initialize가 확인한다: 만드는 길은 Game.TryCreate이고 데이터 한 벌이 표를 보장한다).
+    // 행이 없는 레벨의 규칙(범위 밖 = 마지막 행, 빠진 레벨 = 가장 가까운 행 + 한 번 알림)은 표(GetByLevel) 한 곳에 있다.
     private PlayerStatDatabase statData;
     // 업그레이드 표와 밸런스 설정(공격 간격 하한). 행은 쓸 때마다 표에서 찾는다(튜닝 덮어쓰기가 행 값을 바꾸면 RecomputeFromData로 따라온다).
     private PlayerUpgradeDatabase upgrades;
@@ -132,11 +134,12 @@ public sealed class PlayerStats
     public Observable<int> SkillLearned => skillLearned;       // 스킬 id
     public Observable<int> SkillEquipChanged => skillEquipChanged; // 명령이 바꾼 슬롯 번호
 
-    public int MaxLevel => statData != null ? statData.MaxLevel : 1;
+    public int MaxLevel => statData.MaxLevel;
 
     // ── 초기화 ──────────────────────────────────────────────
 
     // 이동속도처럼 저장되지 않는 캐릭터 속성은 여기(진행도)가 아니라 캐릭터가 갖는다.
+    // statData: 레벨 표(필수, 행이 하나 이상. 없으면 예외: 개발 오류다).
     // skills: 스킬 표의 데이터 행(GameData가 넘긴다, 그림 자산은 모른다). 없으면 배울 스킬이 없다.
     // upgrades: 업그레이드 표. 종류의 행이 없으면 그 업그레이드는 살 수 없고 효과가 0이다(데이터 검사가 먼저 막는다, 여기서는 에러만 남긴다).
     // balance: 밸런스 설정(공격 간격 하한). 설정 행이 없으면 게임이 시작하지 않는다(GameDataAssets.Prepare). 시험에서 없으면 하한 0.
@@ -145,7 +148,8 @@ public sealed class PlayerStats
         IReadOnlyReactiveProperty<EquipmentBonus> equipmentBonus = null)
     {
         if (upgradeStats != null) throw new InvalidOperationException("PlayerStats는 한 번만 초기화한다.");
-        this.statData = statData;
+        this.statData = statData ?? throw new ArgumentNullException(nameof(statData), "레벨 표(PlayerStatDatabase)가 없다.");
+        if (statData.MaxLevel < 1) throw new ArgumentException("레벨 표(PlayerStatDatabase)에 행이 없다.", nameof(statData));
         this.upgrades = upgrades;
         this.balance = balance;
         this.equipmentBonus = equipmentBonus;
@@ -172,7 +176,7 @@ public sealed class PlayerStats
                 Debug.LogError($"[PlayerStats] PlayerUpgradeDatabase에 {stat.Type}의 행이 없어 그 업그레이드를 살 수 없습니다.");
         }
 
-        requiredExp = new DerivedProperty<int>(() => statData != null ? statData.GetRequiredExp(saveData.level) : 0, level);
+        requiredExp = new DerivedProperty<int>(() => statData.GetRequiredExp(saveData.level), level);
         isMaxLevel = new DerivedProperty<bool>(() => saveData.level >= MaxLevel, level);
         canLevelUp = new DerivedProperty<bool>(
             () => saveData.level < MaxLevel && saveData.currentExp >= RequiredExpOf(saveData.level), level, exp);
@@ -356,11 +360,12 @@ public sealed class PlayerStats
     // 학습 조건(CheckLearnSkill)과 같은 규칙을 저장 데이터에서 계산한다(진행도 교체 도중의 조합이 보이지 않게).
     private bool ComputeHasLearnableSkill()
     {
-        List<int> learned = saveData.learnedSkillIds; // LoadSave 전(기본값)에는 null일 수 있다
+        // 저장 데이터의 목록은 null이 아니다(기본값도, LoadSave가 채운 것도).
+        List<int> learned = saveData.learnedSkillIds;
         foreach (SkillData skill in skills)
         {
             if (skill == null) continue;
-            if (saveData.level >= skill.RequiredLevel && (learned == null || !learned.Contains(skill.Id))) return true;
+            if (saveData.level >= skill.RequiredLevel && !learned.Contains(skill.Id)) return true;
         }
         return false;
     }
@@ -384,7 +389,7 @@ public sealed class PlayerStats
 
     // ── 계산(파생 상태와 업그레이드 표시가 쓴다) ─────────────
 
-    private int RequiredExpOf(int atLevel) => statData != null ? statData.GetRequiredExp(atLevel) : 0;
+    private int RequiredExpOf(int atLevel) => statData.GetRequiredExp(atLevel);
 
     private PlayerUpgradeData UpgradeRow(UpgradeStatType type) => upgrades != null ? upgrades.Get(type) : null;
 

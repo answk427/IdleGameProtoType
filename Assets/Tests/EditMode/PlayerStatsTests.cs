@@ -75,6 +75,34 @@ public class PlayerStatsTests
 
     // ── 시작 ──
 
+    // 레벨 표는 필수이고 행이 있어야 한다(구조 점검 "코드 품질": 예전에는 어떤 곳은 null을 검사하고 능력치 계산은 검사 없이 썼다).
+    // 행이 없는 레벨의 규칙은 표(GetByLevel) 한 곳이다.
+    [Test]
+    public void Initialize_RequiresALevelTableWithRows()
+    {
+        Assert.Throws<System.ArgumentNullException>(() => new PlayerStats().Initialize(null, upgrades, balance));
+
+        var empty = ScriptableObject.CreateInstance<PlayerStatDatabase>();
+        try
+        {
+            Assert.Throws<System.ArgumentException>(() => new PlayerStats().Initialize(empty, upgrades, balance));
+        }
+        finally
+        {
+            Object.DestroyImmediate(empty);
+        }
+    }
+
+    // 세이브의 레벨이 표보다 높아도(데이터가 줄었는데 세이브는 그대로) 마지막 행으로 계산한다(표의 규칙).
+    [Test]
+    public void LevelAboveTheTable_UsesTheLastRow()
+    {
+        stats.LoadSave(new PlayerStatsSaveData { level = 99 });
+        Assert.AreEqual(90, stats.CombatStats.Value.MaxHp.ToDouble());
+        Assert.IsTrue(stats.IsMaxLevel.Value);
+        Assert.IsFalse(stats.CanLevelUp.Value);
+    }
+
     [Test]
     public void FreshPlayer_StartsAtLevel1_WithBaseStats()
     {
