@@ -318,8 +318,9 @@ UI 구조 정리 과정에서 의도적으로 범위 밖으로 둔 항목들. �
   `PlayerStats`(레벨업, 업그레이드, 학습), `GameRunner`(스테이지 입장)의 로그가 릴리스에 그대로 남았다. (`PlayerHud`가 경험치가 바뀔 때마다 찍던 2줄은 4-B에서 지웠다.)
   → 정보 로그는 `GameLog.Trace` 하나다(`[Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]`: 릴리스에서는 호출째 빠진다). 9곳을 옮겼다(위 둘 + 저장소 4, 세이브 프로필 1, 보스 도전 거절 1). 쓰이지 않던 `GameLog.Info`는 지웠다. 경고·에러는 남긴다. 다시 생기지 않게 구조 테스트가 게임 어셈블리의 IL에서 `Debug.Log` 직접 호출을 찾는다(예외는 `UnityLogSink`, 일부러 넣은 호출을 잡는 것을 확인).
 
-- **`CombatEffectManager` 책임 과다**
-  데미지 텍스트, 파티클, 보상 드랍, VFX, 임시 스프라이트 생성을 한 클래스가 한다. 임시 스프라이트는 지금 실제로 쓰이는 경로라, 아트를 연결하기 전에는 지우면 안 된다.
+- **(해결, 2026-11-28) `CombatEffectManager` 책임 과다**
+  데미지 텍스트, 파티클, 보상 드랍, VFX, 임시 스프라이트 생성을 한 클래스가 했다(442줄). 임시 스프라이트는 지금 실제로 쓰이는 경로라, 아트를 연결하기 전에는 지우면 안 된다.
+  → 매니저는 사건 → 부품 연결, 씬 설정 값, 참조 검사만 한다(143줄). 연출은 순수 C# 부품이다: `DamageTextSpawner`, `HitParticleSpawner`, `RewardDropSpawner`, `PlaceholderRewardArt`(임시 그림, 아트를 연결하면 안 쓰인다), `SkillEffectPlayer`, `LiveWorldEffects`(원점 재설정). 직렬화 필드는 이름 그대로라 씬을 고치지 않았고, 동작(풀, 위치, 색, 동전 수)은 그대로다([CODEBASE.md](CODEBASE.md) "매니저/유틸리티").
 
 - **(해결) 애니메이션 이름 처리 불일치**
   예전에는 `PlayerController`는 직렬화 필드, `Monster`/`BossMonster`는 문자열을 코드에 박아 두었다. 전투 1단계부터 재생은 `CharacterAnimationView` 한 곳(상태 이름은 직렬화 필드, 행동 키는 `ActionKeys`)이다.

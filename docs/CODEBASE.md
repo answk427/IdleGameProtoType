@@ -80,6 +80,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로 그대로 
 
 - `GameDataAssets` / `GameData` / `Presentation` — 위 "게임 계층". 데이터를 찾는 정적 길은 없다(예전 `GameDatabaseManager`의 `Instance`는 없앴다).
 - `PoolManager` — Unity 내장 `UnityEngine.Pool.ObjectPool<T>` 래퍼. GameObject 풀(전투원 그림, 이펙트). 조립 지점이 `BattleView`·`CombatEffectManager`에 넘긴다. 다른 스테이지에 들어가면 `BattleView`가 그 프레임의 배달이 끝난 뒤 이전 스테이지 몬스터의 풀을 비운다(그려지고 있는 프리팹은 남긴다). 비워진 풀에 돌려놓는 객체는 파괴한다. 꺼낸 객체의 위치·회전·부모는 꺼낼 때의 인자가 전부 정한다(부모 없이 꺼내면 지난번 부모를 떼어 낸다. 예전에는 같은 프리팹을 보스(`spawnRoot` 밑)와 일반으로 쓰면 일반 몬스터가 보스 부모 밑에 남았다, 구조 점검 C5). 전투원(시뮬레이션)의 풀은 따로 있다(`EnemyRoster`).
+- `CombatEffectManager`(`View/Effects/`) — 전투 연출의 입구. 하는 일은 셋이다: 전투 사건 → 연출 부품 연결(누가 맞았나로 색·이펙트·위치를 고른다), 씬에서 정한 값(직렬화 필드: 프리팹, 색, 동전 수 …)을 부품에 넘기기, 참조 검사(구조 점검 C8). 연출은 순수 C# 부품이다(TODO "코드 품질", 2026-11-28에 442줄 한 클래스에서 나눔): `DamageTextSpawner`(데미지·회복 숫자), `HitParticleSpawner`(기본 공격 타격, 플레이어 피격 이펙트가 없으면 몬스터 타격으로 대신), `RewardDropSpawner`(동전 수·상자 확률), `PlaceholderRewardArt`(아트 연결 전 임시 동전·상자 그림과 임시 드랍 프리팹: 지금 씬은 미연결이라 실제로 쓰인다), `SkillEffectPlayer`(스킬 시전·타격 VFX·소리, 파티클 길이만큼 뒤 반납), `LiveWorldEffects`(살아 있는 월드 연출 목록: 원점 재설정 때 같은 양만큼 옮긴다). 직렬화 필드는 이름 그대로 매니저에 남아 씬을 고치지 않았다. 부품은 Bind 때 만든다(풀이 그때 온다).
 - `PlayAreaBounds` — 화면 하단 UI 비율(`bottomUiScreenRatio`)을 기준으로 "캐릭터가 서 있을 수 있는 월드 Y(`GroundY`)"를 계산하는 단일 소스. `BattleView`가 전투원 그림의 바닥 높이로 쓴다(조립 지점이 넘긴다). 하단 UI 비율이 바뀌면 이 한 곳만 고치면 됨. Y는 그림만의 값이다(전투는 x만 쓴다).
 
 ## 전투/스킬

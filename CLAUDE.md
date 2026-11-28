@@ -72,6 +72,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 
 - `PoolManager`: GameObject 풀(조립 지점이 넘긴다). 꺼낸 객체의 위치·회전·부모는 꺼낼 때의 인자가 정한다.
 - `PlayAreaBounds`: 캐릭터가 서는 월드 Y(`GroundY`)의 단일 소스. Y는 그림만의 값이다(전투는 x만 쓴다).
+- `CombatEffectManager`: 전투 사건 → 연출 부품(데미지 숫자, 타격, 보상 동전, 스킬 VFX) 연결, 씬 설정 값, 참조 검사만 한다. 새 연출은 부품으로 더한다(`View/Effects/`).
 
 ## 전투/스킬 (→ CODEBASE, `docs/COMBAT_ARCHITECTURE.md`, `docs/COMBAT_DESIGN.md`)
 
