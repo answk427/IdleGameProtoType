@@ -21,7 +21,8 @@ public sealed class HeadlessGame
     private readonly StringBuilder log = new StringBuilder();
     private readonly bool recording;
 
-    public HeadlessGame(PlayerSaveData save, bool challengeBosses, bool record = true, int characterId = 1)
+    // serverState: 서버 소유 상태의 처음 값(보석, 장비 → 보유 효과). null이면 데이터 없음(보유 효과 0). 서버는 없다.
+    public HeadlessGame(PlayerSaveData save, bool challengeBosses, bool record = true, int characterId = 1, ServerStateData serverState = null)
     {
         recording = record;
 
@@ -30,7 +31,7 @@ public sealed class HeadlessGame
         if (tables == null) throw new InvalidOperationException(string.Join("\n", errors));
 
         var options = new GameOptions(characterId, SimClock.StepLengthFromSetting(Time.fixedDeltaTime));
-        GameStart start = Game.TryCreate(new GameData(tables), save, options);
+        GameStart start = Game.TryCreate(new GameData(tables), save, serverState, options);
         if (!start.Succeeded) throw new InvalidOperationException($"게임을 시작하지 못했습니다: {start.Error}(스테이지 {start.SavedStageNumber})");
         Game = start.Game;
 

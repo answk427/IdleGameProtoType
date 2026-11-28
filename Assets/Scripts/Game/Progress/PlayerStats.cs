@@ -56,7 +56,8 @@ public readonly struct PlayerCombatStats : IEquatable<PlayerCombatStats>
     public override string ToString() => $"HP {MaxHp} 공격력 {AttackDamage} 간격 {AttackInterval:R}";
 }
 
-// 플레이어 진행도(레벨, 경험치, 업그레이드, 스킬)의 주인. 최종 스탯 = 레벨 기본 스탯(PlayerStatDatabase) + 업그레이드 보너스.
+// 플레이어 진행도(레벨, 경험치, 업그레이드, 스킬)의 주인. 최종 스탯 = 레벨 기본 스탯(PlayerStatDatabase) + 업그레이드 보너스
+// + 장비 보유 효과(서버 소유 상태의 파생 상태, docs/SERVER_DESIGN.md 8-7. 진행도가 아니라 원천으로만 받는다).
 // (docs/COMBAT_ARCHITECTURE.md 10-10, docs/UI_DESIGN.md 5-3)
 //
 // - 상태(레벨, 경험치, 업그레이드 단계, 배운 스킬, 장착 슬롯)와 파생 상태(필요 경험치, 레벨업 가능, 최대 레벨, 전투 능력치)는 반응형이다.
@@ -76,6 +77,8 @@ public sealed class PlayerStats
     // 업그레이드 표와 밸런스 설정(공격 간격 하한). 행은 쓸 때마다 표에서 찾는다(튜닝 덮어쓰기가 행 값을 바꾸면 RecomputeFromData로 따라온다).
     private PlayerUpgradeDatabase upgrades;
     private BalanceDatabase balance;
+    // 장비 보유 효과(ServerOwnedState.EquipmentBonus). 없으면(시험, 씬 없는 실행) 0.
+    private IReadOnlyReactiveProperty<EquipmentBonus> equipmentBonus;
     private PlayerStatsSaveData saveData = new PlayerStatsSaveData();
 
     // 배울 수 있는 스킬 전부(스킬 표). 학습 조건과 "배울 스킬 있음"이 이것을 본다.
@@ -137,12 +140,15 @@ public sealed class PlayerStats
     // skills: 스킬 표의 데이터 행(GameData가 넘긴다, 그림 자산은 모른다). 없으면 배울 스킬이 없다.
     // upgrades: 업그레이드 표. 종류의 행이 없으면 그 업그레이드는 살 수 없고 효과가 0이다(데이터 검사가 먼저 막는다, 여기서는 에러만 남긴다).
     // balance: 밸런스 설정(공격 간격 하한). 설정 행이 없으면 게임이 시작하지 않는다(GameDataAssets.Prepare). 시험에서 없으면 하한 0.
-    internal void Initialize(PlayerStatDatabase statData, PlayerUpgradeDatabase upgrades, BalanceDatabase balance, IReadOnlyList<SkillData> skills = null)
+    // equipmentBonus: 장비 보유 효과(서버 소유 상태가 계산한다). 전투 능력치의 원천이다. 없으면 0.
+    internal void Initialize(PlayerStatDatabase statData, PlayerUpgradeDatabase upgrades, BalanceDatabase balance, IReadOnlyList<SkillData> skills = null,
+        IReadOnlyReactiveProperty<EquipmentBonus> equipmentBonus = null)
     {
         if (upgradeStats != null) throw new InvalidOperationException("PlayerStats는 한 번만 초기화한다.");
         this.statData = statData;
         this.upgrades = upgrades;
         this.balance = balance;
+        this.equipmentBonus = equipmentBonus;
 
         this.skills = skills ?? Array.Empty<SkillData>();
         foreach (SkillData skill in this.skills)
@@ -171,8 +177,10 @@ public sealed class PlayerStats
         canLevelUp = new DerivedProperty<bool>(
             () => saveData.level < MaxLevel && saveData.currentExp >= RequiredExpOf(saveData.level), level, exp);
 
+        // 전투 능력치의 원천은 손으로 적는다: 레벨, 업그레이드 단계 전부, 장비 보유 효과(있으면).
         var sources = new List<IChangeSignal> { level };
         sources.AddRange(upgradeLevels.Values);
+        if (equipmentBonus != null) sources.Add(equipmentBonus);
         combatStats = new DerivedProperty<PlayerCombatStats>(ComputeCombatStats, sources.ToArray());
         hasLearnableSkill = new DerivedProperty<bool>(ComputeHasLearnableSkill, level, learnedSkills);
 
@@ -393,14 +401,17 @@ public sealed class PlayerStats
     // 단계는 long으로 센다(int 최대 단계에서 +1이 넘치지 않게). 공격 간격은 예전과 같은 float 계산(정수 × float)이라
     // 전투 시각이 비트 단위로 그대로다. 증가량과 하한은 데이터(업그레이드 표, 밸런스 설정, 구조 점검 A6)이고 형식도 예전과 같다
     // (HP·공격력 증가량은 예전 int였지만 float로 정확히 같은 정수라 계산 결과가 같다).
+    // 장비 보유 효과는 맨 끝에 더한다(레벨 기본 + 업그레이드 + 보유 효과, docs/SERVER_DESIGN.md 8-7). 효과가 0(+0.0)이면
+    // x + 0.0 = x라 보유 효과가 생기기 전과 비트 단위로 같다(전투 기준선이 그대로).
     private PlayerCombatStats ComputeCombatStats(UpgradeStatType? plusOne)
     {
         long LevelOf(UpgradeStatType type) => (long)upgradeStats[type].GetLevel() + (plusOne == type ? 1 : 0);
 
         PlayerStatData baseStat = statData.GetByLevel(saveData.level);
+        EquipmentBonus bonus = equipmentBonus != null ? equipmentBonus.Value : EquipmentBonus.None;
         return new PlayerCombatStats(
-            GameNumber.FromDouble((double)baseStat.BaseMaxHp + (double)LevelOf(UpgradeStatType.Hp) * AmountPerLevel(UpgradeStatType.Hp)),
-            GameNumber.FromDouble((double)baseStat.BaseAttackDamage + (double)LevelOf(UpgradeStatType.Attack) * AmountPerLevel(UpgradeStatType.Attack)),
+            GameNumber.FromDouble((double)baseStat.BaseMaxHp + (double)LevelOf(UpgradeStatType.Hp) * AmountPerLevel(UpgradeStatType.Hp) + bonus.MaxHp.ToDouble()),
+            GameNumber.FromDouble((double)baseStat.BaseAttackDamage + (double)LevelOf(UpgradeStatType.Attack) * AmountPerLevel(UpgradeStatType.Attack) + bonus.Attack.ToDouble()),
             Mathf.Max(MinAttackInterval, baseStat.BaseAttackInterval - LevelOf(UpgradeStatType.AttackSpeed) * AmountPerLevel(UpgradeStatType.AttackSpeed)));
     }
 

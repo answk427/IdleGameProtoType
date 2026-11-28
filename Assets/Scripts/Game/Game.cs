@@ -1,10 +1,11 @@
 using System;
 
 // 게임 한 판(docs/COMBAT_ARCHITECTURE.md 12절 D45). 순수 C#이고 씬을 모른다.
-// 진행도(GameSession) + 전투(월드, 흐름, 루프, 적 풀) + 그 둘을 잇는 규칙을 갖는다:
+// 진행도(GameSession) + 서버 소유 상태(ServerOwnedState, docs/SERVER_DESIGN.md 8-7) + 전투(월드, 흐름, 루프, 적 풀) + 그것들을 잇는 규칙을 갖는다:
 //   - 처치 보상: 사망 사건이 싣고 온 보상(스폰 때 정함)을 골드·경험치로 준다
-//   - 능력치·장착 반영(PlayerCombat), 스킬 명령
+//   - 능력치·장착 반영(PlayerCombat), 스킬 명령. 전투 능력치에는 서버 소유 상태의 장비 보유 효과가 들어간다
 //   - 저장 계기(레벨업, 업그레이드, 스킬 학습·장착, 스테이지 입장)와 진행도 교체(LoadSnapshot)
+// 서버 소유 상태는 서버 응답(ServerCommandService)으로만 바뀐다. 저장 계기가 아니고(클라이언트 진행도가 아니다) LoadSnapshot도 건드리지 않는다.
 // 저장 I/O는 하지 않는다. 저장할 때가 되면 SaveRequested를 내고, 앱(GameRunner)이 저장소에 쓴다.
 // 게임(GameInitializer + GameRunner)과 씬 없는 실행(테스트, 이후 오프라인 보상)이 같은 객체를 쓴다.
 // 바깥(뷰, UI, 앱, 개발자 도구)에는 읽기 전용 접점(월드, 흐름)과 명령만 낸다. 전투를 만들고 진행하는 객체(월드, 디렉터, 루프, 시계,
@@ -16,11 +17,16 @@ public sealed class Game : IDisposable
     private readonly Subject<SaveReason> saveRequested = new Subject<SaveReason>();
 
     // 데이터와 세이브로 게임을 만든다. 세이브는 바꾸지 않는다. 시작할 수 없으면(저장된 스테이지가 데이터에 없음 등) 게임 없이 이유를 준다.
-    public static GameStart TryCreate(GameData data, PlayerSaveData save, in GameOptions options)
+    // serverState: 서버 소유 상태의 처음 값(앱은 서버 상태 캐시, S4). null이면 데이터 없음(보유 효과 0)으로 시작하고 서버 응답이 채운다.
+    // 씬 없는 실행과 시험은 서버 없이 여기에 값을 넣는다. 받은 것은 복사해 쥔다.
+    public static GameStart TryCreate(GameData data, PlayerSaveData save, ServerStateData serverState, in GameOptions options)
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
 
-        var session = new GameSession(data.PlayerStats, data.Upgrades, data.Balance, data.SkillRows, data.Unlocks);
+        var server = new ServerOwnedState(data.Equipment);
+        server.ApplyCache(serverState);
+
+        var session = new GameSession(data.PlayerStats, data.Upgrades, data.Balance, data.SkillRows, data.Unlocks, server.EquipmentBonus);
         session.Apply(save);
 
         int savedStage = session.CurrentStageNumber.Value;
@@ -29,17 +35,18 @@ public sealed class Game : IDisposable
         if (!data.TryGetPlayer(options.CharacterId, session.Stats.CombatStats.Value, out CombatantSpec player))
             return GameStart.Failed(GameStartError.CharacterMissing, savedStage);
 
-        return GameStart.Started(new Game(data, session, player, options));
+        return GameStart.Started(new Game(data, session, server, player, options));
     }
 
     private readonly CombatWorld world;
     private readonly EncounterDirector director;
     private readonly SimulationLoop loop;
 
-    private Game(GameData data, GameSession session, in CombatantSpec player, in GameOptions options)
+    private Game(GameData data, GameSession session, ServerOwnedState server, in CombatantSpec player, in GameOptions options)
     {
         Data = data;
         Session = session;
+        Server = server;
         world = new CombatWorld(new SimClock(options.StepLength));
 
         // 플레이어가 먼저 등록된다(같은 팀 안의 처리 순서). 몬스터는 디렉터가 스폰할 때 등록한다.
@@ -65,6 +72,8 @@ public sealed class Game : IDisposable
     public GameData Data { get; }
     // 진행도: 읽기 전용 상태 + 검사된 명령(업그레이드, 레벨업, 스킬 학습·장착). 통째로 바꾸는 길은 LoadSnapshot이다.
     public GameSession Session { get; }
+    // 서버 소유 상태(보석, 가진 장비, 무료 보석, 보유 효과): 읽기 전용 상태. 바꾸는 길은 서버 응답(ServerCommandService) 하나다.
+    public ServerOwnedState Server { get; }
     // 플레이어의 HP 상태, 쿨다운 비율, 스킬 요청(UI의 입구)
     public PlayerCombat Player { get; }
 
@@ -89,11 +98,12 @@ public sealed class Game : IDisposable
 
     public PlayerSaveData CreateSaveData() => Session.ToSaveData();
 
-    // 에디터의 튜닝 덮어쓰기로 데이터가 바뀌면: 시뮬레이션 입력(사양)을 다시 만들고, 진행도의 파생 상태를 다시 계산하고
+    // 에디터의 튜닝 덮어쓰기로 데이터가 바뀌면: 시뮬레이션 입력(사양)을 다시 만들고, 보유 효과(장비 표)와 진행도의 파생 상태를 다시 계산하고
     // (플레이어 능력치는 구독으로 따라온다), 플레이어의 장착 스킬을 새 값으로 바꿔 끼운다. 몬스터는 다음 스폰, 스테이지는 다음 입장(13-4).
     public void RecomputeFromData()
     {
         Data.RefreshSpecs();
+        Server.RecomputeFromData();
         Session.RecomputeFromData();
         Player.RefreshFromData();
     }

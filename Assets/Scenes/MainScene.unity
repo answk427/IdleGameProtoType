@@ -1109,6 +1109,11 @@ MonoBehaviour:
   pools: {fileID: 546248884}
   playArea: {fileID: 1766526031}
   cameraRig: {fileID: 1686371076}
+  fakeServerSettings: {fileID: 11400000, guid: c8b886795ed6fe74386e06956e894fdc, type: 2}
+  serverCommandSettings:
+    attemptTimeoutSeconds: 3
+    autoRetries: 1
+    retryIntervalSeconds: 0.5
 --- !u!4 &1424901934
 Transform:
   m_ObjectHideFlags: 0

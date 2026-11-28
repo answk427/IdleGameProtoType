@@ -15,6 +15,10 @@ using NUnit.Framework;
 // - 진행도의 경계(구조 점검 C2): 진행도 형식의 공개 면은 읽기 전용 상태와 검사된 명령(GameSession)뿐이다. 검사 없는 쓰기는
 //   internal이라 컴파일러가 막고, 여기서는 그것이 다시 공개되지 않는지와 친구 접근(테스트, 개발자 도구)의 범위를 본다.
 //   개발자 도구가 쓰는 게임 층의 internal 멤버는 보상 경로 하나다(도구 어셈블리의 IL을 읽는다).
+// - 서버(docs/SERVER_DESIGN.md 8-10): 가짜 서버는 "다른 기계"라 따로 둔 어셈블리(FakeServer)다. Core·Simulation·Game만 참조하고
+//   App·DevTools(·테스트)만 그것을 참조한다. 서버 소유 상태의 공개 면도 진행도와 같다(읽기 전용 상태, 적용은 internal).
+//   적용 함수가 internal이어도 서버 응답을 만드는 길(명령 서비스 + 서버 접점)이 열려 있으면 화면 쪽이 상태를 바꿀 수 있다:
+//   명령 서비스를 만드는 것은 조립 지점(App)뿐이고 서버 접점(IGameServer)을 구현하는 것은 FakeServer뿐이다(IL과 형식으로 본다).
 [TestFixture]
 public class ArchitectureTests
 {
@@ -27,6 +31,7 @@ public class ArchitectureTests
     private static readonly Assembly UI = typeof(UIRoot).Assembly;
     private static readonly Assembly App = typeof(GameInitializer).Assembly;
     private static readonly Assembly Tools = typeof(DevTools).Assembly;
+    private static readonly Assembly FakeServer = typeof(FakeGameServer).Assembly;
 
     // 전투를 만들고 진행하는 구체 형식. 주인(Game)과 시뮬레이션만 쥔다.
     private static readonly Type[] OwnerOnly =
@@ -38,8 +43,8 @@ public class ArchitectureTests
     [Test]
     public void Assemblies_AreWhereTheLayersSayTheyAre()
     {
-        string[] expected = { "Core", "Simulation", "Game", "View", "UI", "App", "DevTools" };
-        Assembly[] actual = { Core, Simulation, GameLayer, View, UI, App, Tools };
+        string[] expected = { "Core", "Simulation", "Game", "View", "UI", "App", "DevTools", "FakeServer" };
+        Assembly[] actual = { Core, Simulation, GameLayer, View, UI, App, Tools, FakeServer };
         for (int i = 0; i < expected.Length; i++) Assert.AreEqual(Prefix + expected[i], actual[i].GetName().Name);
     }
 
@@ -53,7 +58,9 @@ public class ArchitectureTests
             [GameLayer] = new[] { "Core", "Simulation" },
             [View] = new[] { "Core", "Simulation", "Game" },
             [UI] = new[] { "Core", "Simulation", "Game", "View" },
-            [App] = new[] { "Core", "Simulation", "Game", "View", "UI" },
+            [App] = new[] { "Core", "Simulation", "Game", "View", "UI", "FakeServer" },
+            // 가짜 서버는 게임 규칙(표, 뽑기 확률, 저장 형식)까지만 안다. 화면 쪽 층은 가짜 서버를 모른다(위 목록에 없다).
+            [FakeServer] = new[] { "Core", "Simulation", "Game" },
         };
 
         foreach (KeyValuePair<Assembly, string[]> pair in allowed)
@@ -78,7 +85,7 @@ public class ArchitectureTests
     [Test]
     public void LayersWithoutScreens_HaveNoUnityComponents()
     {
-        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer })
+        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer, FakeServer })
         {
             string[] components = assembly.GetTypes().Where(t => typeof(UnityEngine.Component).IsAssignableFrom(t)).Select(t => t.FullName).ToArray();
             CollectionAssert.IsEmpty(components, $"{assembly.GetName().Name}에 Unity 컴포넌트가 있다");
@@ -89,7 +96,7 @@ public class ArchitectureTests
     public void Observers_HoldOnlyReadOnlySurfaces()
     {
         var violations = new List<string>();
-        foreach (Assembly assembly in new[] { View, UI, App, Tools })
+        foreach (Assembly assembly in new[] { View, UI, App, Tools, FakeServer })
         {
             foreach (Type type in assembly.GetTypes()) CollectViolations(type, violations);
         }
@@ -140,14 +147,15 @@ public class ArchitectureTests
 
     // ── 진행도의 경계 (구조 점검 C2) ──────────────────────────
 
-    // 바깥이 쥐는 진행도 형식. 명령(결과를 돌려주는 메서드)은 주인인 세션에만 있다.
-    private static readonly Type[] ProgressSurfaces = { typeof(GameSession), typeof(PlayerStats), typeof(ContentUnlocks) };
+    // 바깥이 쥐는 진행도 형식(과 같은 모양의 서버 소유 상태). 명령(결과를 돌려주는 메서드)은 주인인 세션에만 있다.
+    private static readonly Type[] ProgressSurfaces = { typeof(GameSession), typeof(PlayerStats), typeof(ContentUnlocks), typeof(ServerOwnedState) };
 
     // 예전에 공개였던 검사 없는 쓰기와 그 짝. 어느 진행도 형식에서도 공개가 아니어야 한다.
     private static readonly string[] UncheckedWrites =
     {
         "Apply", "ToSaveData", "SetCurrentStageNumber", "GrantReward", "RecomputeFromData", "Recompute",
         "Initialize", "LoadSave", "AddExp", "AddGold", "LoadGold", "TrySpendGold", "Upgrade", "GetSaveData",
+        "ApplyCache", "ApplyResponse", "Set",
     };
 
     // 형식째 게임 층 안에만 있는 것: 골드 지갑, 업그레이드 단계 칸(저장 데이터를 직접 올린다).
@@ -201,7 +209,7 @@ public class ArchitectureTests
     [Test]
     public void FriendAccess_IsOnlyTheGameLayers_ForTestsAndDevTools()
     {
-        foreach (Assembly assembly in new[] { Core, Simulation, View, UI, App, Tools })
+        foreach (Assembly assembly in new[] { Core, Simulation, View, UI, App, Tools, FakeServer })
         {
             CollectionAssert.IsEmpty(assembly.GetCustomAttributes<InternalsVisibleToAttribute>().Select(a => a.AssemblyName).ToArray(),
                 $"{assembly.GetName().Name}이(가) 친구 접근을 준다");
@@ -238,6 +246,45 @@ public class ArchitectureTests
         CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
         CollectionAssert.Contains(used, "GameSession.GrantReward", "도구의 \"더하기\"는 보상 경로를 쓴다(이 검사가 실제로 IL을 읽는지도 본다)");
         CollectionAssert.IsSubsetOf(used, DevToolsMayUse, "도구가 게임 층의 internal을 더 쓴다: " + string.Join(", ", used));
+    }
+
+    // ── 서버 응답을 만드는 길 (8-10) ─────────────────────────
+
+    [Test]
+    public void ServerResponses_ComeOnlyThroughTheCompositionRoot_AndTheFakeServer()
+    {
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        ConstructorInfo[] serviceConstructors = typeof(ServerCommandService).GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer, View, UI, App, Tools, FakeServer })
+        {
+            foreach (Type type in assembly.GetTypes())
+            {
+                // 서버 접점의 구현은 FakeServer에만(진짜 서버로 바꿀 때도 그 구현이 하나 더 생길 뿐 화면 쪽에는 생기지 않는다).
+                if (typeof(IGameServer).IsAssignableFrom(type) && type != typeof(IGameServer) && assembly != FakeServer)
+                    violations.Add($"{type.FullName}: IGameServer 구현(FakeServer에만)");
+
+                if (assembly == App) continue;
+                IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+                foreach (MethodBase method in bodies)
+                {
+                    foreach (MemberInfo member in ReferencedMembers(method, unreadable))
+                    {
+                        if (member is ConstructorInfo ctor && Array.IndexOf(serviceConstructors, ctor) >= 0)
+                            violations.Add($"{type.FullName}.{method.Name}: 명령 서비스를 만든다(조립 지점 App에서만)");
+                    }
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "서버 소유 상태를 바꾸는 응답은 조립 지점이 고른 서버에서만 온다:\n" + string.Join("\n", violations));
+
+        // 이 검사가 실제로 IL을 읽는지: 조립 지점은 명령 서비스를 만든다.
+        bool appConstructs = typeof(GameInitializer).GetMethods(Declared).Cast<MethodBase>()
+            .Any(m => ReferencedMembers(m, unreadable).OfType<ConstructorInfo>().Any(c => Array.IndexOf(serviceConstructors, c) >= 0));
+        Assert.IsTrue(appConstructs, "GameInitializer가 명령 서비스를 만드는 IL을 찾지 못했다");
     }
 
     private static Type FindGameLayerOnly(Type type)

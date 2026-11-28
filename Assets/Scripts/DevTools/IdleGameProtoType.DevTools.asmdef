@@ -8,6 +8,7 @@
         "IdleGameProtoType.View",
         "IdleGameProtoType.UI",
         "IdleGameProtoType.App",
+        "IdleGameProtoType.FakeServer",
         "Unity.InputSystem"
     ],
     "includePlatforms": [],

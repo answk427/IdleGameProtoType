@@ -42,12 +42,14 @@ public sealed class GameSession
     public IReadOnlyReactiveProperty<bool> CanBuyUpgrade => canBuyUpgrade;
 
     // upgrades: 업그레이드 표, balance: 밸런스 설정(공격 간격 하한). skills: 스킬 표, unlockRules: 콘텐츠 해금 조건 표.
+    // equipmentBonus: 장비 보유 효과(서버 소유 상태 ServerOwnedState의 파생 상태). 진행도가 아니라 전투 능력치의 원천으로만 받는다(저장하지 않는다).
     // 시험에서 쓰지 않으면 balance부터는 비워도 된다(하한이 0이 되고, 스킬이 없으면 배울 스킬도 없고, 해금 표가 없으면 묻는 콘텐츠가
-    // 잠기며 에러를 남긴다). 만드는 쪽은 Game.TryCreate 하나다.
+    // 잠기며 에러를 남기고, 보유 효과가 없으면 0). 만드는 쪽은 Game.TryCreate 하나다.
     internal GameSession(PlayerStatDatabase statData, PlayerUpgradeDatabase upgrades, BalanceDatabase balance = null,
-        IReadOnlyList<SkillData> skills = null, ContentUnlockDatabase unlockRules = null)
+        IReadOnlyList<SkillData> skills = null, ContentUnlockDatabase unlockRules = null,
+        IReadOnlyReactiveProperty<EquipmentBonus> equipmentBonus = null)
     {
-        Stats.Initialize(statData, upgrades, balance, skills);
+        Stats.Initialize(statData, upgrades, balance, skills, equipmentBonus);
         Unlocks = new ContentUnlocks(unlockRules, Stats.Level, currentStageNumber);
 
         var sources = new List<IChangeSignal> { Wallet.Gold };

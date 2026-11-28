@@ -82,6 +82,7 @@
 | | 경험치 더하기(다음 레벨 필요량만큼). 레벨업은 기존 LEVEL UP 버튼으로 | 처음에는 `PlayerStats.AddExp`, 지금은 `GameSession.GrantReward` |
 | | 레벨 지정 | 스냅샷의 레벨을 고쳐 `LoadSnapshot` |
 | 세이브 | 백업 만들기, 백업 목록에서 복원, 새로 시작(먼저 자동 백업) | 백업 파일 + `LoadSnapshot` |
+| 서버 (4차 3단계, 2026-11-28) | 보석 +3000, 서버 초기화(두 번 누름, 먼저 `dev_backups/server/`에 서버 DB 복사), 통신 흉내(지연 0/0.5/2초, 요청·응답 유실 0/50/100%, 오프라인), 상태 조회 | 가짜 서버의 관리 명령(서버 쪽 일, [SERVER_DESIGN.md](SERVER_DESIGN.md) 8-5) + 공개 서버 명령 `RefreshState`. 서버 소유 상태의 internal 적용 함수는 부르지 않는다(클라이언트는 응답으로 받는다) |
 | 시간 | 배속 ×1 / ×2 / ×5 / ×10 | `Time.timeScale` |
 | 보기 | 판정 몸 표시(몸 중심 ± 반너비, 사거리) | `CombatWorld`를 읽기만 |
 | | UI 상태 표시(창 스택, 딤, 입력 차단 이유, 토스트) — UI 2차에서 더함(T8) | `UIRoot.Describe`(읽기 전용 사본)만 |

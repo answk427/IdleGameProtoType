@@ -5,6 +5,7 @@ using System.IO;
 // 개발 도구의 세이브 백업(docs/DEV_TOOLS.md T7).
 //
 //   <세이브 폴더>/dev_backups/<시각>_<이유>.json
+//   <세이브 폴더>/dev_backups/server/<시각>_<이유>.json   ← 가짜 서버 DB(서버 초기화 전, docs/SERVER_DESIGN.md 8-5). 세이브 목록과 섞이지 않는다
 //
 // 세이브 폴더는 호출하는 쪽이 넘긴다(게임에서는 SaveProfile.SaveDirectory라 에디터의 검증용 프로필 분리가 유지된다).
 // 형식은 세이브 파일과 같다(PlayerSaveData JSON). 쓸 때와 읽을 때 모두 PlayerSaveFormat(버전, 검사)을 지난다.
@@ -12,6 +13,7 @@ using System.IO;
 public sealed class DevBackupStore
 {
     public const string FolderName = "dev_backups";
+    public const string ServerFolderName = "server";
 
     public DevBackupStore(string saveDirectory)
     {
@@ -19,6 +21,11 @@ public sealed class DevBackupStore
     }
 
     public string Directory { get; }
+    public string ServerDirectory => Path.Combine(Directory, ServerFolderName);
+
+    // 가짜 서버 DB를 복사해 둘 새 경로(아직 없는 이름). 복사는 서버가 한다(FakeGameServer.TryResetAccount).
+    public string NewServerBackupPath(string reason) =>
+        UniquePath(ServerDirectory, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}_{Sanitize(reason)}");
 
     // 검사를 통과하지 못하는 값이면 쓰지 않는다. 같은 이름이 있으면 덮어쓰지 않고 번호를 붙인다.
     public bool TryWrite(PlayerSaveData data, string reason, out string path, out string error)
@@ -35,7 +42,7 @@ public sealed class DevBackupStore
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
-            path = UniquePath($"{DateTime.Now:yyyyMMdd-HHmmss-fff}_{Sanitize(reason)}");
+            path = UniquePath(Directory, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}_{Sanitize(reason)}");
 
             // 쓰는 도중 끊겨도 잘린 백업이 목록에 남지 않는다(임시 파일에 다 쓴 뒤 이름을 바꾼다. 목록은 *.json만 본다).
             // 새 이름이라 .bak은 생기지 않는다.
@@ -89,11 +96,11 @@ public sealed class DevBackupStore
         }
     }
 
-    private string UniquePath(string stem)
+    private static string UniquePath(string folder, string stem)
     {
-        string path = Path.Combine(Directory, stem + ".json");
+        string path = Path.Combine(folder, stem + ".json");
         for (int n = 2; File.Exists(path); n++)
-            path = Path.Combine(Directory, $"{stem}-{n}.json");
+            path = Path.Combine(folder, $"{stem}-{n}.json");
         return path;
     }
 

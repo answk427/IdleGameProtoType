@@ -46,7 +46,7 @@ public sealed class DevTools : MonoBehaviour
     {
         target.Initialized -= HandleInitialized;
 
-        Commands = new DevCommands(target.Game, new DevBackupStore(SaveProfile.SaveDirectory));
+        Commands = new DevCommands(target.Game, new DevBackupStore(SaveProfile.SaveDirectory), target.ServerCommands, target.FakeServer);
         overlay = new HitboxOverlay(target.Game.World, target.BattleView.Views, target.PlayArea);
         uiOverlay = new UIStateOverlay(target.UIRoot);
         panel = new DevPanel(Commands, overlay, uiOverlay);

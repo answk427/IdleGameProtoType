@@ -1,7 +1,7 @@
 # 서버 판정 대비 설계
 
 서버가 일부 결과를 판정하게 될 때를 대비한 구조. UI 쪽 설계는 [UI_DESIGN.md](UI_DESIGN.md)를 따른다.
-**상태: 설계 확정. 대부분은 "첫 서버 기능이 들어올 때 붙일 자리와 규칙"이며, 지금 구현할 것은 6장의 일부뿐이다.** 첫 서버 기능(4차 가챠)의 상세 설계는 8장(2026-11-27 승인, 구현 전).
+**상태: 설계 확정. 대부분은 "첫 서버 기능이 들어올 때 붙일 자리와 규칙"이며, 지금 구현할 것은 6장의 일부뿐이다.** 첫 서버 기능(4차 가챠)의 상세 설계는 8장(2026-11-27 승인. 1~3단계(저장, 데이터, 서버) 구현 2026-11-28, 4단계(UI)부터 남음).
 
 ## 0. 전제 (현재 코드 기준)
 
@@ -105,7 +105,7 @@ ISaveStorage                        IGameServer       ServerOwnedState (서버 �
 - (4차, 8장) 릴리스 빌드도 기기 안의 가짜 서버를 쓴다. 서버 소유 데이터가 기기의 파일에 있어 변조를 막지 못한다. 서버 상태 캐시(S4)를 고치면 오프라인 동안 보유 효과가 부풀고, 연결되면 서버 값으로 돌아온다.
 - (4차, S8) 뽑기 응답을 기다리는 중에 앱이 꺼지면 그 결과 창은 다시 볼 수 없다. 보석·장비는 다음 시작의 조회로 서버와 맞는다.
 
-## 8. 4차 상세 설계: 가챠와 서버 대비 부품 (2026-11-27 승인, 결정 8-13. 구현 전)
+## 8. 4차 상세 설계: 가챠와 서버 대비 부품 (2026-11-27 승인, 결정 8-13. 3단계까지 구현, 8-14)
 
 서버가 판정하는 첫 기능(가챠)과 그 기능이 쓰는 서버 대비 부품의 상세 설계다. 둘을 같이 만드는 이유는 [UI_DESIGN.md](UI_DESIGN.md) 9장 "4차 가챠를 따로 두는 이유"(부르는 코드가 없는 가짜 서버는 검증할 수 없다)다. 1~6장의 규칙은 그대로이고, 이 장은 그 규칙을 지금 코드(5-C 뒤, `8dd3b19`)에 어떻게 놓을지 정한다.
 
@@ -189,8 +189,9 @@ public interface IGameServer
     // 같은 요청 ID를 다시 보내면 서버는 다시 처리하지 않고 처음 응답을 그대로 돌려준다.
     void Send(ServerRequest request, Action<ServerResponse> onResponse, Action onFailed);
 
-    // 도착한 결과를 콜백으로 낸다. 실행기가 프레임마다 부른다. Send 안에서는 콜백을 부르지 않는다(재진입 없음).
-    void Pump(double realtimeSeconds);
+    // 도착한 결과를 콜백으로 낸다. 명령 서비스의 Tick이 첫 단계로 부른다. Send 안에서는 콜백을 부르지 않는다(재진입 없음).
+    // (처음 설계는 Pump(double 실제 시간)이었다. 3단계에서 인자를 뺐다: 보낸 시각이 필요한 가짜 서버가 실제 시간 원천을 생성자로 받는다, 8-14)
+    void Pump();
 }
 ```
 
@@ -208,7 +209,7 @@ public interface IGameServer
 | 요청 ID 기록 | 처리한 요청의 ID → 응답과 요청 내용. 최근 128개. **불변식: 클라이언트가 같은 ID를 다시 보내는 동안(한 명령의 재시도, 몇 초) 서버가 그 ID를 기억한다** |
 | 서버 시각 | `IClock`(Core, 실제 시각의 유일한 입구). 앱은 UTC 시계, 테스트는 가짜 시계 |
 | 저장(서버 DB) | 세이브 폴더(`SaveProfile`을 따른다)의 `fake_server.json`. 상태를 바꿀 때마다 원자적으로 쓴다. **읽지 못하면 새 계정으로 대신하지 않는다:** 고장 상태로 모든 요청을 `ServerError`로 거절하고 파일을 건드리지 않는다(세이브 원칙을 서버 DB에도) |
-| 관리 명령 | 보석 지급, 서버 초기화(백업 뒤), 흉내 설정. 개발자 도구만 쓴다(서버 접점을 지나지 않는 서버 쪽 일이다). 바꾼 뒤 도구가 상태 조회를 부른다 |
+| 관리 명령 | 보석 지급, 서버 초기화(백업 뒤), 흉내 설정. 개발자 도구만 쓴다(서버 접점을 지나지 않는 서버 쪽 일이다). 바꾼 뒤 도구가 상태 조회를 부른다. **초기화도 리비전을 이어서 +1 한다**(3단계에 정함: 0으로 돌리면 8-4 순서 규칙 때문에 클라이언트가 이번 실행의 응답을 계속 버린다) |
 
 ### 8-6. 명령 서비스 (`ServerCommandService`)
 
@@ -226,16 +227,17 @@ public interface IGameServer
 | 서버 시각 추정 | `ServerClock`: 마지막 응답의 서버 시각 + 그 뒤 흐른 실제 시간. 무료 보석의 남은 시간과 "받을 수 있음"(레드닷)이 쓴다. 기기 시계를 쓰지 않는다(규칙 3) |
 | `Tick` 순서 | 전송 `Pump`(도착한 결과를 콜백으로) → 도착한 응답 처리 → 시간 초과 판정 → 재시도 보내기. **같은 `Tick`이면 도착이 시간 초과보다 먼저다**(제한 시각에 딱 맞춰 온 응답은 받는다) |
 | 기다리는 모양 | 명령은 `ServerCall<T>`을 돌려주고, `await call.Completed`로 결과를 받는다. 창의 `Closed`처럼 읽을 때마다 새 `Awaitable`을 준다(UI_DESIGN 6-3) |
+| 결과를 모르는 명령 (3단계에 정함) | `NetworkError`/`Timeout`으로 끝난 명령은 서비스가 하나 기억한다. 사용자의 "다시 시도"는 `Retry(call)`(같은 요청 ID, 자동 재시도도 다시 센다), "취소"는 `Abandon(call)`(상태 조회). 둘 다 하지 않고 새 명령을 부르면 앞 명령은 포기한 것으로 보고(상태 조회) 새 명령을 받는다: 화면이 사라져도 서비스가 `Busy`에 갇히지 않는다 |
 
 ### 8-7. 지금 구조와의 연결
 
 | | 연결 |
 |---|---|
 | 조립(`GameInitializer.Start`) | 세이브 로드 → **캐시 로드**(S4. 읽지 못하면 경고만 남기고 빈 상태: 캐시라서) → `Game.TryCreate(데이터, 세이브, 캐시, 옵션)` → 뷰·UI → `GameRunner.Run` → `game.Begin()` → **상태 조회**. 가짜 서버와 명령 서비스도 여기서 만들어 넘긴다(정적 스위치 없음). 시작에 실패하면(세이브 오류 창) 서버 부품도 만들지 않는다 |
-| 실행(`GameRunner.Update`) | 게임을 진행하기 전에 `server.Pump` → `commands.Tick`. 응답은 고정 단계 처리 밖에서 적용된다(D48, 업그레이드 명령과 같은 자리) |
+| 실행(`GameRunner.Update`) | 게임을 진행하기 전에 `commands.Tick`(첫 단계가 `server.Pump`라 8-6의 순서가 서비스 한 곳에 있다, 8-14). 응답은 고정 단계 처리 밖에서 적용된다(D48, 업그레이드 명령과 같은 자리) |
 | `Game` | `ServerOwnedState`를 갖고 읽기 전용으로 낸다(`Game.Server`). 씬 없는 실행과 테스트는 서버 없이 상태를 값으로 넣는다 |
 | 보유 효과 → 전투 | `PlayerStats.ComputeCombatStats`의 원천에 `EquipmentBonus`를 더한다: 최대 HP = 레벨 기본 + 업그레이드 + 보유 효과, 공격력도 같다. 현재 능력치와 미리보기(캐릭터 탭)가 이 한 함수라 따로 틀리지 않는다. `PlayerCombat`은 이미 `CombatStats`를 구독하므로 고칠 것이 없다. 보유 효과가 0이면 계산이 비트 단위로 같으므로(x + 0.0 = x) 전투 기준선(`cb06dd14e3a4ad7f`)이 그대로여야 한다 |
-| 저장 계기(`SaveRequested`) | 서버 소유 상태가 바뀌어도 내지 않는다(클라이언트 진행도는 그대로). 캐시는 앱이 리비전 변화를 구독해 쓴다 |
+| 저장 계기(`SaveRequested`) | 서버 소유 상태가 바뀌어도 내지 않는다(클라이언트 진행도는 그대로). 캐시는 앱이 서버 소유 상태의 변화(`ServerOwnedState.Changed`: 적용으로 내용이 바뀜, 리비전만이 아니다, 8-14)를 구독해 쓴다 |
 | 진행도 교체(`LoadSnapshot`) | 클라이언트 소유만 바꾼다. 개발자 도구의 "새로 시작"·"복원"은 보석·장비를 남긴다. 서버 쪽은 도구의 "서버 초기화"(백업 뒤)가 따로 한다 |
 | 세이브 원칙 | 서버 소유 진행도의 원본은 서버(가짜 서버 DB)다. 캐시는 잃어도 잃는 것이 없다(다음 조회가 채운다). 서버 DB는 진짜 서버 DB처럼 다룬다: 원자적 쓰기, 읽지 못하면 고장 상태로 멈춤 |
 | 해금 | `GameContent`에 Shop(3), Equipment(4). 조건은 엑셀(10-6의 규칙 그대로) |
@@ -335,7 +337,7 @@ Android S24: 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 
 |---|---|---|
 | 1 저장 (**완료 2026-11-28**, 8-8 "구현") | 세이브 버전, 원자적 쓰기(동작이 바뀌지 않음) | 테스트, 기존 세이브가 그대로 읽힘, 기준선 |
 | 2 데이터 (**완료 2026-11-28**, 8-3 "구현") | 엑셀 시트 둘·콘텐츠 행, 행·표·Syncer, 데이터 검사 | 변환 한 바퀴, 검사 에러 0 |
-| 3 서버 | 계약, `ServerOwnedState`, 보유 효과 → 능력치, 명령 서비스, FakeServer 어셈블리, App 조립(캐시, `Pump`/`Tick`, 시작 조회), 개발자 도구 | 위 테스트, 기준선(보유 효과 0) |
+| 3 서버 (**완료 2026-11-28**, 8-14) | 계약, `ServerOwnedState`, 보유 효과 → 능력치, 명령 서비스, FakeServer 어셈블리, App 조립(캐시, `Pump`/`Tick`, 시작 조회), 개발자 도구 | 위 테스트, 기준선(보유 효과 0) |
 | 4 UI | `ServerCommandFlow`, 상점 탭·결과 창·장비 탭, 탭 연결·레드닷, 프리팹·`WindowRegistry` | Presenter 테스트, 사본 플레이 |
 | 5 검증·문서 | S24, 릴리스 빌드(FakeServer 있음, DevTools 없음), CLAUDE.md·README·TODO·UI_DESIGN·DEV_TOOLS | |
 
@@ -367,6 +369,26 @@ Android S24: 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 
 | 요청 ID 기록 | 서버가 최근 128개 | 8-5의 불변식 |
 | 흉내·시간 기본값 | 릴리스: 지연 0.5초, 유실 0. 클라이언트: 시도 제한 3초, 자동 재시도 1번, 간격 0.5초(대기 상한 6.5초 < 경고 10초) | 값은 설정이다. 지금 밸런스 수치처럼 기준이 아니다 |
 
+### 8-14. 3단계 구현 (2026-11-28)
+
+8-1~8-10 설계 그대로 만들었다. 설계와 다르게(또는 설계가 정하지 않아서 새로) 정한 것은 9장 이력에도 적었다. 지금 코드의 설명은 [CODEBASE.md](CODEBASE.md) "서버".
+
+| 자리 | 파일 |
+|---|---|
+| Core | `Time/IClock.cs` |
+| Game/Save | `ServerStateData.cs`(+ `OwnedEquipmentData`), `ServerStateFormat.cs`(버전 필수, 더 새 버전 거부, 모양 → 값 검사. FakeServer도 쓰므로 공개) |
+| Game/Server | `ServerProtocol.cs`(요청·응답·거절 이유·`ServerMessage.Copy`), `IGameServer.cs`, `CommandResult.cs`(+ `GachaPull`, `GachaReward`), `ServerCall.cs`, `ServerCommandSettings.cs`, `ServerCommandService.cs`(+ `IServerCommands`, `ServerConnection`), `ServerClock.cs`, `ServerOwnedState.cs`(+ `OwnedEquipment`, `FreeGemState`, `EquipmentBonus`) |
+| Game | `AwaitableSignal.cs`(UI의 `WindowSignal`을 옮김, 창과 서버 명령이 같이 쓴다), `Game.TryCreate(데이터, 세이브, 서버 상태, 옵션)`·`Game.Server`, `GameData.Equipment`·`Gacha`, `GameSession`·`PlayerStats`(보유 효과 원천) |
+| FakeServer(새 어셈블리, 자동 참조 끔) | `FakeGameServer.cs`(+ `FakeServerCommit`), `FakeServerSettings.cs`(에셋 + `FakeServerRules`, `NetworkSimulation`), `FakeServerDatabase.cs` |
+| App | `Server/SystemClock.cs`, `Server/ServerStateCache.cs`, `GameInitializer`(설정 두 필드, 조립, 구성 검사), `GameRunner`(`Tick`, 캐시 쓰기) |
+| DevTools | `DevCommands`·`DevPanel`의 서버 묶음, `DevBackupStore.NewServerBackupPath`(`dev_backups/server/`) |
+| 에셋·씬 | `Assets/Data/Server/FakeServerSettings.asset`, MainScene의 `GameInitializer`에 그 참조와 클라이언트 설정 기본값 |
+
+- **정한 것(설계에 없던 것):** `IGameServer.Pump()`(인자 없음, 서비스 `Tick`의 첫 단계), 서버 초기화의 리비전은 이어서 +1, 결과를 모르는 명령의 `Retry`/`Abandon`과 "새 명령 = 앞 명령 포기", 캐시는 `ServerOwnedState.Changed`(내용 변화)로 쓴다, 명령 서비스를 만드는 곳·서버 접점의 구현을 구조 테스트로 묶는다, 클라이언트 설정은 조립 지점의 직렬화 필드(구성 검사가 "최대 대기 < 입력 차단 경고"를 본다), 응답의 `hasState`(고장 난 서버), DB는 `ServerStateData` 하나이고 요청 ID 기록은 메모리, 뽑기 시드는 실행마다 무작위, 쓰지 못한 DB 변경은 확정하지 않는다(`ServerError`, 기록하지 않아 같은 ID로 다시 해 볼 수 있다).
+- **개발자 도구:** 서버 묶음(보석 +3000, 서버 초기화, 지연·유실·오프라인, 상태 조회). 뽑기·무료 보석 버튼은 상점 탭(4단계) 몫이라 넣지 않았다(코드에서는 `DevTools.Commands.ServerCommands`). 도구가 쓰는 Game internal은 여전히 `GrantReward` 하나다(구조 테스트).
+- **관찰(고치지 않음):** `DevBackupStore`의 파일 이름이 `DateTime.Now`다(1장 규칙 3 "실제 시각은 `IClock`"에서 벗어나지만 게임 규칙이 아니라 파일 이름이다). 서버 DB 백업도 그 이름을 쓴다.
+- **검증:** 사본 지문 `6f7856b28590`. 사용자 에디터 컴파일 오류 0. 사본 테스트 559개 통과(새 78개: `ServerStateFormatTests` 18, `ServerOwnedStateTests` 10, `FakeGameServerTests` 23, `ServerCommandServiceTests` 22(무작위 장시간 시드 6개: 서버 보석 장부, 같은 요청 ID는 한 번만 처리, 클라이언트 리비전이 줄지 않음, 모든 명령이 상한 시간 안에 끝남, 끝에 클라이언트 = 서버), `EquipmentBonusStatsTests` 4, `ArchitectureTests` 1). 일부러 넣은 위반이 걸림: 리비전 순서 규칙을 빼면 순서·변화 알림·무작위 시험이, 요청 ID 기록을 끄면 같은 ID·재시도·기록 상한·무작위 시험이 실패. 기준선(보유 효과 0): 씬 없는 실행과 사본 플레이 30fps / 120fps / 렉 섞기 150초가 모두 268줄 `cb06dd14e3a4ad7f`, 플레이 콘솔 에러 0(가짜 서버가 새 계정을 만들고 캐시를 씀). 사본 플레이(`claude` 프로필, 개발자 도구 명령과 서버 명령을 코드로, 화면은 4단계): 지연 2초·응답 유실 100%에서 뽑기 → 배속 x10이어도 실제 6.50초에 `Timeout`(서버는 처리함, 클라이언트 보석 그대로) → 유실 0으로 같은 요청 ID 다시 시도 → 성공, 차감 300 한 번, 보유 효과가 능력치에 들어감(HP 1200 → 1250) → 오프라인 → `NetworkError` → 보석 지급 → 상태 조회로 클라이언트 = 서버 → 서버 초기화 → 보석·장비만 처음으로(리비전 2 → 3, 레벨 그대로, HP 1200, 서버 DB 백업은 `dev_backups/server/`) → 캐시 = 서버 DB. 빌드 직전 검사 두 가지(데이터 검사, 씬 구성 검사)를 직접 돌려 오류 0, 서버 설정 연결을 빼거나 최대 대기를 10.5초로 하면 씬 구성 검사가 걸림. 사용자 세이브 MD5 그대로, 검증으로 생긴 서버 DB·캐시·프로필은 지움. Windows 릴리스 빌드 성공(데이터 검사·씬 구성 검사 통과, 에러 0, 경고 1개는 전부터 있던 `EncounterDirector.stallReportedFor`), 빌드에 `IdleGameProtoType.FakeServer.dll`과 `FakeServerSettings.asset`이 있고 `DevTools.dll`은 없다. Android 확인(일시정지 중 실제 시간, 실제 터치)은 5단계다.
+
 ## 9. 결정 변경 이력
 
 | 이전 생각 | 변경 | 이유 |
@@ -376,3 +398,8 @@ Android S24: 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 
 | 오프라인이면 서버 명령 버튼을 비활성화(3장) | 모양만 불가 + "연결 필요", 누르면 그대로 보낸다(8-9) | UI 2차의 규칙(꺼 두면 이유를 보일 길이 없다, UI_DESIGN 10-6). 보내는 것이 곧 연결 확인이라 다시 연결해 볼 수단을 따로 만들지 않는다 |
 | `NetworkError`·`Timeout`이면 바로 재시도 대화(3장 예시) | 같은 요청 ID로 자동 재시도 1번 → 확인창 → 취소면 상태 조회. 둘은 "결과를 모른다"로 같은 처리(8-6, S5) | 짧은 끊김은 사용자가 모르게 넘긴다. 취소 뒤 조회가 "처리됐는데 응답만 사라짐"을 맞춘다 |
 | 첫 서버 기능과 함께 `ServerSaveStorage`(업로드 묶기, 이상치 검사)도(6장) | 4차에서 뺀다(S7) | 가챠가 쓰지 않는다. 따로 설계할 크기다 |
+| `IGameServer.Pump(double 실제 시간)`, 실행기가 `server.Pump` → `commands.Tick`(8-5, 8-7) | `Pump()`(인자 없음), 서비스의 `Tick`이 첫 단계로 부른다(3단계) | 가짜 서버는 요청을 "보낸 시각 + 지연/2"에 처리하므로 보낸 시각이 필요해서 실제 시간 원천을 생성자로 받는다. 순서(Pump → 응답 → 시간 초과 → 재시도)가 서비스 한 곳에 있다 |
+| (정하지 않음) 서버 초기화의 리비전 | 이어서 +1(3단계) | 8-4 순서 규칙(이번 실행에서 받은 것보다 작으면 버림) 때문에 0으로 돌리면 실행 중의 응답을 계속 버린다 |
+| (정하지 않음) 결과를 모르는 명령의 뒤처리 | 서비스의 `Retry`/`Abandon`, 둘 다 없이 새 명령 = 포기(3단계, 8-6) | 4단계의 흐름(`ServerCommandFlow`)이 쓸 명령. 화면이 사라져도 서비스가 `Busy`에 갇히지 않는다 |
+| (정하지 않음) 명령 서비스의 생성자 | 공개 그대로 + 구조 테스트(만드는 것은 App뿐, `IGameServer` 구현은 FakeServer뿐, 3단계) | 적용 함수가 internal이어도 화면 쪽이 자기 서버로 서비스를 만들면 서버 상태를 바꿀 수 있다. 서버를 고르는 것은 조립 지점의 일이라 컴파일러로는 막을 수 없다 |
+| 캐시는 앱이 리비전 변화를 구독해 쓴다(8-7) | 내용 변화(`ServerOwnedState.Changed`)를 구독(3단계) | 가짜 서버 DB를 지우면 같은 리비전(0)의 다른 내용(새 계정)이 와서 리비전만 보면 캐시가 낡은 채 남는다 |

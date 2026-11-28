@@ -37,6 +37,9 @@ public sealed class GameData
     public PlayerUpgradeDatabase Upgrades => tables.Upgrades;
     public ContentUnlockDatabase Unlocks => tables.Unlocks;
     public BalanceDatabase Balance => tables.Balance;
+    // 장비 표(보유 효과, 장비 탭)와 뽑기 상품 표(상점). 판정은 서버가 하고, 클라이언트는 표시와 미리 판정에 쓴다(docs/SERVER_DESIGN.md 8-3).
+    public EquipmentDatabase Equipment => tables.Equipment;
+    public GachaDatabase Gacha => tables.Gacha;
 
     // 스킬 표의 데이터 행 전부(학습 조건, 배울 스킬 있음)
     public IReadOnlyList<SkillData> SkillRows => skillRows;

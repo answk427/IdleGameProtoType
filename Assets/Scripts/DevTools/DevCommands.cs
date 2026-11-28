@@ -11,6 +11,8 @@ using UnityEngine;
 //     그것 하나다(ArchitectureTests가 이 어셈블리의 IL로 확인한다).
 //   - 값을 통째로 바꾸는 명령(새로 시작, 복원, 레벨 지정)은 모두 Game.LoadSnapshot 하나를 지난다.
 //   - 덮어쓰기 전에는 지금 진행도를 백업한다. 백업이 실패하면 덮어쓰지 않는다.
+//   - 서버 쪽 일(보석 지급, 서버 초기화, 통신 흉내)은 가짜 서버의 관리 명령이다(docs/SERVER_DESIGN.md 8-5, 8-10). 서버 소유 상태의
+//     internal 적용 함수는 부르지 않는다: 바꾼 뒤 상태 조회(공개 서버 명령)를 보내 클라이언트가 응답으로 받게 한다.
 public sealed class DevCommands
 {
     public static readonly float[] TimeScales = { 1f, 2f, 5f, 10f };
@@ -19,13 +21,18 @@ public sealed class DevCommands
     private readonly GameSession session;
     private readonly IEncounterFlow flow;
     private readonly DevBackupStore backups;
+    private readonly IServerCommands serverCommands;
+    private readonly FakeGameServer fakeServer;
 
-    public DevCommands(Game game, DevBackupStore backups)
+    // serverCommands·fakeServer: 서버 명령과 가짜 서버(없으면 서버 명령을 하지 않는다. 진짜 서버로 바꾸면 fakeServer가 없다).
+    public DevCommands(Game game, DevBackupStore backups, IServerCommands serverCommands = null, FakeGameServer fakeServer = null)
     {
         this.game = game ?? throw new ArgumentNullException(nameof(game));
         session = game.Session;
         flow = game.Flow;
         this.backups = backups ?? throw new ArgumentNullException(nameof(backups));
+        this.serverCommands = serverCommands;
+        this.fakeServer = fakeServer;
     }
 
     // 마지막 명령의 결과. 패널이 보여 주고, 콘솔에도 남긴다.
@@ -134,6 +141,64 @@ public sealed class DevCommands
     {
         if (!TryBackupBeforeReplace("before-reset")) return false;
         return Replace(new PlayerSaveData(), "새로 시작함(레벨 1, 스테이지 1)");
+    }
+
+    // ── 서버(가짜 서버의 관리 명령) ─────────────────────────
+
+    public bool HasFakeServer => fakeServer != null && serverCommands != null;
+    public IServerCommands ServerCommands => serverCommands;
+    public NetworkSimulation Network => fakeServer != null ? fakeServer.Network : default;
+
+    // 보석을 서버에서 더하고 상태를 조회한다(처음 지급, 무료 보석 말고 보석을 얻는 세 번째 길, 8-13 S2).
+    public bool GrantGems(long amount)
+    {
+        if (!HasFakeServer) return Report(false, "", "가짜 서버가 없습니다.");
+        if (!fakeServer.TryGrantGems(amount, out string error)) return Report(false, "", $"보석을 더하지 못했습니다: {error}");
+        serverCommands.RefreshState();
+        return Report(true, $"보석 +{amount} (서버). 상태를 조회합니다", "");
+    }
+
+    // 서버의 계정을 처음으로(보석·장비·무료 보석만, 진행도는 그대로). 먼저 서버 DB를 dev_backups/server/에 복사한다.
+    public bool ResetServer()
+    {
+        if (!HasFakeServer) return Report(false, "", "가짜 서버가 없습니다.");
+        string backupPath = backups.NewServerBackupPath("before-server-reset");
+        if (!fakeServer.TryResetAccount(backupPath, out string error)) return Report(false, "", $"서버를 초기화하지 않았습니다: {error}");
+        serverCommands.RefreshState();
+        return Report(true, $"서버 초기화함(백업 {System.IO.Path.GetFileName(backupPath)}). 상태를 조회합니다", "");
+    }
+
+    // 통신 흉내(지연, 요청·응답 유실, 오프라인). 그 뒤에 보내는 요청부터 따른다.
+    public bool SetNetwork(NetworkSimulation network)
+    {
+        if (!HasFakeServer) return Report(false, "", "가짜 서버가 없습니다.");
+        try
+        {
+            fakeServer.Network = network;
+        }
+        catch (ArgumentException e)
+        {
+            return Report(false, "", e.Message);
+        }
+        return Report(true, $"통신 흉내: {network}", "");
+    }
+
+    public bool RefreshServerState()
+    {
+        if (serverCommands == null) return Report(false, "", "서버 명령이 없습니다.");
+        serverCommands.RefreshState();
+        return Report(true, "서버 상태를 조회합니다", "");
+    }
+
+    // 패널의 서버 상태 한 줄.
+    public string ServerStatus()
+    {
+        if (!HasFakeServer) return "서버 없음";
+        ServerOwnedState server = game.Server;
+        string gems = server.HasData.Value ? server.Gems.Value.ToString() : "-";
+        string broken = fakeServer.IsBroken ? " · 서버 고장" : "";
+        string busy = serverCommands.IsBusy ? " · 명령 중" : "";
+        return $"보석 {gems} · 장비 {server.Equipment.Value.Count}종 · 리비전 {server.Revision.Value} · {serverCommands.Connection.Value}{busy}{broken}";
     }
 
     // ── 시간 ──────────────────────────────────────────────

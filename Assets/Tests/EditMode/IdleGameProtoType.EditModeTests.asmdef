@@ -11,6 +11,7 @@
         "IdleGameProtoType.UI",
         "IdleGameProtoType.App",
         "IdleGameProtoType.DevTools",
+        "IdleGameProtoType.FakeServer",
         "IdleGameProtoType.TestSupport"
     ],
     "includePlatforms": [

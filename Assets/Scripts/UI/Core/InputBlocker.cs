@@ -13,7 +13,8 @@ using UnityEngine.UI;
 public sealed class InputBlocker
 {
     private const float SpinnerDelay = 0.3f;
-    private const float WarningAfter = 10f;
+    // 이 시간(초) 넘게 풀리지 않으면 경고한다. 서버 명령 하나의 최대 대기는 이것보다 짧아야 한다(ServerCommandSettings, 조립 지점의 구성 검사).
+    public const float WarningAfter = 10f;
     private const float SpinnerSize = 80f;
     private const float SpinnerDegreesPerSecond = 180f;
 

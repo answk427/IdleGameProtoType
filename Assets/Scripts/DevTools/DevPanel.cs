@@ -11,6 +11,9 @@ public sealed class DevPanel
 {
     private const float ConfirmSeconds = 3f;
     private const int BackupsShown = 4;
+    private const long GemsPerGrant = 3000;
+    private static readonly double[] Latencies = { 0d, 0.5d, 2d };
+    private static readonly double[] LossRates = { 0d, 0.5d, 1d };
 
     private readonly DevCommands commands;
     private readonly HitboxOverlay overlay;
@@ -86,6 +89,7 @@ public sealed class DevPanel
         scroll = GUILayout.BeginScrollView(scroll);
         DrawStage();
         DrawProgress();
+        DrawServer();
         DrawTimeAndView();
         DrawSave(); // 백업 목록은 길이가 바뀌므로 맨 아래(위의 버튼 자리를 밀지 않게)
         GUILayout.EndScrollView();
@@ -128,6 +132,51 @@ public sealed class DevPanel
         if (GUILayout.Button(">", button)) targetLevel = Mathf.Min(commands.MaxLevel, targetLevel + 1);
         if (ConfirmButton("level", "레벨 지정") && commands.SetLevel(targetLevel)) RefreshBackups();
         GUILayout.EndHorizontal();
+    }
+
+    // 가짜 서버의 관리 명령(docs/SERVER_DESIGN.md 8-5). 뽑기·무료 보석 버튼은 상점 탭(4단계)에 있다.
+    private void DrawServer()
+    {
+        GUILayout.Label("서버 (가짜 서버)", section);
+        GUILayout.Label(commands.ServerStatus(), lineLabel);
+        if (!commands.HasFakeServer) return;
+
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button($"보석 +{GemsPerGrant}", button)) commands.GrantGems(GemsPerGrant);
+        if (GUILayout.Button("상태 조회", button)) commands.RefreshServerState();
+        if (ConfirmButton("server-reset", "서버 초기화")) commands.ResetServer();
+        GUILayout.EndHorizontal();
+
+        NetworkSimulation network = commands.Network;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("지연", rowLabelLeft, GUILayout.Width(88f * Unit));
+        foreach (double latency in Latencies)
+        {
+            if (GUILayout.Button($"{latency:0.#}초", network.LatencySeconds == latency ? selectedButton : button))
+                commands.SetNetwork(network.WithLatency(latency));
+        }
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("요청 유실", rowLabelLeft, GUILayout.Width(88f * Unit));
+        foreach (double rate in LossRates)
+        {
+            if (GUILayout.Button($"{rate:P0}", network.RequestLossRate == rate ? selectedButton : button))
+                commands.SetNetwork(network.WithRequestLoss(rate));
+        }
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("응답 유실", rowLabelLeft, GUILayout.Width(88f * Unit));
+        foreach (double rate in LossRates)
+        {
+            if (GUILayout.Button($"{rate:P0}", network.ResponseLossRate == rate ? selectedButton : button))
+                commands.SetNetwork(network.WithResponseLoss(rate));
+        }
+        GUILayout.EndHorizontal();
+
+        if (GUILayout.Button(network.Offline ? "오프라인: 켬" : "오프라인: 끔", network.Offline ? warnButton : button))
+            commands.SetNetwork(network.WithOffline(!network.Offline));
     }
 
     private void DrawSave()

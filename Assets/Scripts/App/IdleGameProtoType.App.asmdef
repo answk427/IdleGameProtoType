@@ -6,7 +6,8 @@
         "IdleGameProtoType.Simulation",
         "IdleGameProtoType.Game",
         "IdleGameProtoType.View",
-        "IdleGameProtoType.UI"
+        "IdleGameProtoType.UI",
+        "IdleGameProtoType.FakeServer"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

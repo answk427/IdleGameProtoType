@@ -13,18 +13,18 @@ Unity 2D 방치형(idle) 액션 게임 프로토타입. Unity 6000.4.9f1.
 
 ## 핵심 게임 루프
 
-`GameInitializer.Start()`(창 시스템 준비 → 데이터 한 벌(`GameDataAssets` → `GameData` + `Presentation`) → 세이브 로드 → `Game.TryCreate`(진행도 + 전투 + 흐름) → 뷰·UI가 게임을 구독 → `GameRunner`가 프레임마다 진행. 세이브를 지키려고 멈추면 세이브 오류 창) → `game.Begin()`. 흐름은 `EncounterDirector`가 갖는다: 인카운터 반복 → `encountersToComplete`번 깨면 보스 도전 가능 → 도전 → 보스 처치 → 전환(가운데에서 다음 스테이지 입장). 스테이지를 처음부터 시작하는 길은 `EncounterDirector.RestartAt(스테이지)`(전환) 하나다: 아군 전멸·보스 제한 시간 초과 = 같은 스테이지, 클리어 = 다음(마지막이면 그 스테이지), 개발자 도구의 이동과 진행도 교체(`Game.LoadSnapshot`)도 이 길. 플레이어는 자동 전투만 하며 조작 입력은 없음 — 스탯 업그레이드와 스킬 장착, 보스 도전만 플레이어가 직접 함.
+`GameInitializer.Start()`(창 시스템 준비 → 데이터 한 벌(`GameDataAssets` → `GameData` + `Presentation`) → 세이브 로드 → 서버 상태 캐시 → `Game.TryCreate`(진행도 + 서버 소유 상태 + 전투 + 흐름) → 서버·명령 서비스 → 뷰·UI가 게임을 구독 → `GameRunner`가 프레임마다 진행. 세이브를 지키려고 멈추면 세이브 오류 창) → `game.Begin()` → 서버 상태 조회. 흐름은 `EncounterDirector`가 갖는다: 인카운터 반복 → `encountersToComplete`번 깨면 보스 도전 가능 → 도전 → 보스 처치 → 전환(가운데에서 다음 스테이지 입장). 스테이지를 처음부터 시작하는 길은 `EncounterDirector.RestartAt(스테이지)`(전환) 하나다: 아군 전멸·보스 제한 시간 초과 = 같은 스테이지, 클리어 = 다음(마지막이면 그 스테이지), 개발자 도구의 이동과 진행도 교체(`Game.LoadSnapshot`)도 이 길. 플레이어는 자동 전투만 하며 조작 입력은 없음 — 스탯 업그레이드와 스킬 장착, 보스 도전만 플레이어가 직접 함.
 
 ## 게임 계층 (→ CODEBASE, `docs/COMBAT_ARCHITECTURE.md` 12·13절)
 
-- **`Game`(순수 C#, `Assets/Scripts/Game/`)이 게임 한 판이다**: 진행도(`GameSession`) + 전투(`CombatWorld`, `EncounterDirector`, `SimulationLoop`, `EnemyRoster`) + 둘을 잇는 규칙(처치 보상, 플레이어 전투 `PlayerCombat`, 저장 계기 `SaveRequested`, 진행도 교체 `LoadSnapshot`). 저장 I/O는 하지 않는다. **만드는 길은 `Game.TryCreate(GameData, 세이브, GameOptions)` 하나.** 게임과 씬 없는 실행(`HeadlessGame`, 테스트)이 같은 객체를 쓴다.
+- **`Game`(순수 C#, `Assets/Scripts/Game/`)이 게임 한 판이다**: 진행도(`GameSession`) + 전투(`CombatWorld`, `EncounterDirector`, `SimulationLoop`, `EnemyRoster`) + 둘을 잇는 규칙(처치 보상, 플레이어 전투 `PlayerCombat`, 저장 계기 `SaveRequested`, 진행도 교체 `LoadSnapshot`). 저장 I/O는 하지 않는다. **만드는 길은 `Game.TryCreate(GameData, 세이브, 서버 상태, GameOptions)` 하나**(서버 상태 = 캐시, 없으면 null). 게임과 씬 없는 실행(`HeadlessGame`, 테스트)이 같은 객체를 쓴다.
 - **전투원의 주인은 시뮬레이션이다**(D44): 적은 `EnemyRoster`, 플레이어는 `PlayerCombat`이 만든다. 뷰(`BattleView`)는 월드의 `Joined`/`Left`에 그림을 붙이고 뗄 뿐, 전투원을 만들거나 월드를 바꾸지 않는다.
 - **데이터 한 벌**(D46): `Assets/Data/GameDataAssets.asset` → `GameDataAssets.Prepare` → `GameData`(데이터 행 + 시뮬레이션 입력) + `Presentation`(그림 자산). **정적 조회와 `Instance` 싱글턴은 없다**: 필요한 쪽에는 조립 지점(`GameInitializer`)이 넘긴다. 시뮬레이션·진행도는 그림 자산을 쥐지 않는다(D47).
 - **시뮬레이션 입력은 `GameData` 한 곳에서 값으로 만든다**(D37: `SkillSpec`, `StageSpec`, `ActionTiming`/`ActionTimingSet`, `CombatantSpec`, `FlowTimings`. 능력치·보상 공식도 여기). 시뮬레이션은 데이터 행과 에셋을 모른다. **시뮬레이션이 쓰는 데이터 필드를 더하면 사양과 `GameData`도 같이 고친다.** 튜닝 덮어쓰기가 데이터를 바꾸면 `Game.RecomputeFromData`.
 - **바깥(뷰, UI, 앱, 개발자 도구)은 읽기 전용 접점만 본다**(D52): `Game.World`(`IReadOnlyCombatWorld`), `Game.Flow`(`IEncounterFlow`), `IReadOnlyCombatant`, `Game.RenderAlpha`. 구체 전투 객체는 `Game` 안에만 있다(테스트만 `InternalsVisibleTo`).
 - **진행도(`Game.Session`)도 바깥에는 읽기 전용 상태와 검사된 명령뿐이다**(C2): 명령은 `GameSession` 한 곳(`TryUpgrade`, `TryLevelUp`, `LearnSkill`, `EquipSkill`, `UnequipSkill`, 결과를 돌려준다). 검사 없는 쓰기(`Apply`, `ToSaveData`, `GrantReward`, `AddExp` …)와 `GoldWallet`·`IUpgradeStat`은 `internal`이라 UI·뷰·앱에서 컴파일되지 않는다. 통째로 바꾸는 바깥 길은 `Game.LoadSnapshot`, 저장할 사본은 `Game.CreateSaveData`. **진행도를 바꾸는 새 기능은 `GameSession`에 결과를 돌려주는 명령으로 만든다**(공개 void 쓰기를 만들면 구조 테스트가 실패한다).
 - 엔진 없는 코드의 로그는 `GameLog`(앱의 `UnityLogSink`가 `Debug.Log*`로 넘긴다).
-- **어셈블리는 한 방향이다**(13절): `Core ← Simulation ← Game ← View ← UI ← App`, 폴더 = 어셈블리(`Assets/Scripts/<이름>/`, `IdleGameProtoType.<이름>`). Core·Simulation은 `UnityEngine`을 쓰면 컴파일되지 않는다(`noEngineReferences`). Game은 화면(뷰·UI·앱)을 모른다. **새 파일은 주인 층의 폴더에 둔다.** `ArchitectureTests`가 방향, 엔진 참조, 공개 면, 친구 접근을 본다. 에디터 스크립트(`Assets/Editor/`)는 어셈블리 정의 없이 여섯을 자동 참조한다(그래서 테스트 어셈블리가 참조할 수 없다: 테스트는 리플렉션으로 부른다, 예 `DataCellTests`).
+- **어셈블리는 한 방향이다**(13절): `Core ← Simulation ← Game ← View ← UI ← App`, 가짜 서버 `FakeServer`는 Game까지만 참조하고 App·DevTools만 그것을 참조한다(SERVER_DESIGN 8-10). 폴더 = 어셈블리(`Assets/Scripts/<이름>/`, `IdleGameProtoType.<이름>`). Core·Simulation은 `UnityEngine`을 쓰면 컴파일되지 않는다(`noEngineReferences`). Game은 화면(뷰·UI·앱)을 모른다. **새 파일은 주인 층의 폴더에 둔다.** `ArchitectureTests`가 방향, 엔진 참조, 공개 면, 친구 접근을 본다. 에디터 스크립트(`Assets/Editor/`)는 어셈블리 정의 없이 여섯을 자동 참조한다(그래서 테스트 어셈블리가 참조할 수 없다: 테스트는 리플렉션으로 부른다, 예 `DataCellTests`).
 - **바깥 코드는 처리 밖에서만 돈다**(D48): 전투 사건은 ⑥, 흐름의 상태·사건은 ①이 끝난 뒤.
 - 앱(`Assets/Scripts/App/`) = `GameInitializer`(조립), `GameRunner`(프레임 진행, 저장 실행), 저장소. UI는 `UIRoot.BindGame(game, presentation)`으로 `Game`과 `Presentation`만 본다(뷰 객체가 아니라).
 
@@ -103,6 +103,14 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **탭 창 프리팹의 루트는 HUD의 탭 내용 영역**(화면 아래 10.5~35%)**에 맞춰 놓는다.** **하단 UI 비율이 세 곳에 있다**(`BottomUIRoot`, 탭 창 프리팹 루트, `PlayAreaBounds.bottomUiScreenRatio`, `docs/TODO.md` "UI"). 하단 비율을 바꾸면 셋 다 고칠 것.
 - **업그레이드 스탯을 더하려면** `UpgradeStatType` 값과 `IUpgradeStat` 구현(단계 = 세이브의 어느 칸)과 `PlayerStats` 등록만으로는 안 된다: 엑셀 `PlayerUpgradeDatabase`의 행(효과·비용·최대 단계, 없으면 데이터 검사가 막는다), 세이브 필드(형식 변경, 아래 "저장 시스템" ⚠️), `PlayerStats.ComputeCombatStats`(효과), 필요하면 `PlayerCombatStats` 필드, `CharacterTabPresenter.FormatStat`(표시), 캐릭터 탭 프리팹의 `upgrades` 목록까지 같이 고친다.
 
+## 서버 (→ CODEBASE, `docs/SERVER_DESIGN.md` 8장)
+
+- **서버 소유 상태(`Game.Server` = `ServerOwnedState`: 보석, 가진 장비, 무료 보석, 보유 효과)는 바깥에 읽기 전용이고 바꾸는 길은 서버 응답 하나다**(적용 함수 internal, 진행도와 같은 모양). 저장 계기가 아니고 `LoadSnapshot`도 건드리지 않는다. 서버 소유 데이터를 바꾸는 명령은 서버 소유 재화(보석)만 쓴다.
+- **서버 명령은 `ServerCommandService`(`IServerCommands`) 한 곳**: 요청 ID(재시도 = 같은 ID), 시간 제한·자동 재시도, 리비전 순서 규칙, `Retry`/`Abandon`. 결과는 `ServerCall<T>` + `CommandResult<T>`(예외로 끊지 않는다). **서비스를 만드는 것은 조립 지점뿐, `IGameServer` 구현은 FakeServer뿐**(구조 테스트). 응답은 `GameRunner`가 게임을 진행하기 전에 `Tick`으로 처리한다(고정 단계 밖).
+- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). 서버 설정은 엑셀 밖이다(`FakeServerSettings` 에셋, `GameInitializer`의 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사).
+- 가짜 서버 DB(`fake_server.json`)는 진짜 DB처럼 다룬다(원자적, 읽지 못하면 고장 상태로 멈춤, 리비전은 줄지 않음). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
+- 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
+
 ## 이벤트 버스 (→ CODEBASE)
 
 전투 → 연출·보상은 월드의 사건(`CombatWorld.Events`), 흐름의 상태와 사건은 `EncounterDirector`의 반응형 값이다(옛 정적 버스 `GlobalCombatEvents`·`GlobalGameEvents`는 지웠다). 남은 정적 사건은 버튼 클릭 → 소리의 `UIButtonEvents` 하나다(플레이 시작 때 구독자를 비운다). **밖으로 내는 사건만 정적으로 두고, 정적으로 서비스를 찾는 길은 만들지 않는다.**
@@ -117,13 +125,13 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - 형식의 입구는 `PlayerSaveFormat` 한 곳(버전 `saveVersion`, 없으면 1, 더 새 버전은 `TooNew`), 모양 검사는 `SaveDataValidator`(버전마다), 쓰기는 `AtomicFile`(`.tmp` → 디스크까지 → 원본을 `.bak`으로 복사 → 교체).
 - ⚠️ **`PlayerSaveData`/`PlayerStatsSaveData`의 필드나 슬롯 수를 바꾸려면 형식 버전을 올린다** — 그냥 바꾸면 기존 세이브가 손상으로 차단되거나 새 필드가 조용히 기본값으로 채워진다(`JsonUtility`도 필드 이름으로 매칭). 순서: `PlayerSaveFormat.CurrentVersion`을 올리고, `Upgrade`에 (이전 → 새) 변환(순수 함수, 옛 세이브 원문 → 결과 테스트)을, `SaveDataValidator.FindError`에 새 버전의 검사를 더한다. 새 필드는 그 버전부터 필수다. **손으로 세이브 파일을 고치지 않는다.**
 - 재화는 `GameNumber`(`Assets/Scripts/Core/Economy/`, 내부 double). 저장 DTO는 double, 데이터 테이블은 int — 구조체를 직렬화 대상에 넣지 않는다(직렬화 함정).
-- **생성 순서는 `GameInitializer.Start()` 한 곳**(참조 검사 → `UIRoot.Prepare` → 데이터 한 벌 → 세이브 로드 → `Game.TryCreate` → 뷰·UI 구독 → `GameRunner.Run` → `game.Begin()`). 참조·데이터 누락은 개발 오류라 콘솔 에러만. **빌드는 같은 검사로 미리 막는다**(씬 구성 검사 `SceneCompositionCheck` = `GameInitializer.CollectCompositionErrors`, 데이터 한 벌 = `GameDataValidator`). "Awake = 자기 자신, Start = 다른 객체와 연결".
+- **생성 순서는 `GameInitializer.Start()` 한 곳**(참조 검사 → `UIRoot.Prepare` → 데이터 한 벌 → 세이브 로드 → 서버 상태 캐시 → `Game.TryCreate` → 서버·명령 서비스 → 뷰·UI 구독 → `GameRunner.Run` → `game.Begin()` → 서버 상태 조회). 참조·데이터 누락은 개발 오류라 콘솔 에러만. **빌드는 같은 검사로 미리 막는다**(씬 구성 검사 `SceneCompositionCheck` = `GameInitializer.CollectCompositionErrors`, 데이터 한 벌 = `GameDataValidator`). "Awake = 자기 자신, Start = 다른 객체와 연결".
 - 세이브 파일 경로: `C:\Users\<user>\AppData\LocalLow\DefaultCompany\IdleGameProtoType\player_save.json`. **에디터 검증용 세이브 프로필**(`SaveProfile`): 에디터에서만, 켜면 `persistentDataPath/profiles/<이름>/`(메뉴 `IdleGame/Save Profile/...`, `IdleGame/Reset Save Data`는 켜진 프로필의 세이브를 지운다).
 
 ## 개발자 도구 (→ CODEBASE, `docs/DEV_TOOLS.md`)
 
 - **에디터와 개발 빌드에만 있다**(어셈블리 `IdleGameProtoType.DevTools`, `UNITY_EDITOR || DEVELOPMENT_BUILD`). 게임 코드는 도구를 모른다(도구가 `GameInitializer.Initialized`에 붙는다). **게임 어셈블리에서 DevTools를 참조하지 말 것**(릴리스 빌드가 깨진다).
-- **개발 도구 전용 게임 API를 만들지 않는다.** 더하는 명령은 보상 경로(`GameSession.GrantReward`), 통째로 바꾸는 명령은 `Game.LoadSnapshot` 하나를 지난다. **도구가 쓰는 Game internal은 `GrantReward` 하나다**(`ArchitectureTests`가 IL로 본다). 다른 internal이 필요해지면 먼저 정식 공개 명령이 될 수 있는지 본다. 덮어쓰기 전에는 자동 백업하고, 백업이 실패하면 덮어쓰지 않는다.
+- **개발 도구 전용 게임 API를 만들지 않는다.** 더하는 명령은 보상 경로(`GameSession.GrantReward`), 통째로 바꾸는 명령은 `Game.LoadSnapshot` 하나를 지난다. **도구가 쓰는 Game internal은 `GrantReward` 하나다**(`ArchitectureTests`가 IL로 본다). 서버 쪽 일(보석 지급, 서버 초기화(백업 뒤), 통신 흉내)은 FakeServer의 관리 명령 + 상태 조회다. 다른 internal이 필요해지면 먼저 정식 공개 명령이 될 수 있는지 본다. 덮어쓰기 전에는 자동 백업하고, 백업이 실패하면 덮어쓰지 않는다.
 - 화면 오른쪽 위 `DEV` 버튼 또는 에디터의 `` ` `` 키로 연다. 코드에서는 `DevTools.Commands`(Claude가 플레이 중 `script eval`로 쓸 수 있다).
 
 ## 작업 시 주의사항

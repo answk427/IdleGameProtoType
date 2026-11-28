@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 public enum WindowStatus
@@ -28,7 +27,7 @@ public readonly struct WindowResult<T>
 // Open이 즉시 돌려주는 손잡이. 실패도 예외가 아니라 Closed의 결과로 온다.
 public sealed class WindowHandle
 {
-    private readonly WindowSignal<WindowStatus> closed = new WindowSignal<WindowStatus>();
+    private readonly AwaitableSignal<WindowStatus> closed = new AwaitableSignal<WindowStatus>();
 
     internal Action RequestClose;
 
@@ -48,7 +47,7 @@ public sealed class WindowHandle
 
 public sealed class WindowHandle<T>
 {
-    private readonly WindowSignal<WindowResult<T>> closed = new WindowSignal<WindowResult<T>>();
+    private readonly AwaitableSignal<WindowResult<T>> closed = new AwaitableSignal<WindowResult<T>>();
 
     internal Action RequestClose;
 
@@ -62,37 +61,5 @@ public sealed class WindowHandle<T>
     {
         RequestClose = null;
         closed.Set(result);
-    }
-}
-
-// 여러 번, 여러 곳에서 기다릴 수 있는 1회성 완료 신호.
-// Awaitable은 풀에서 재사용돼 같은 인스턴스를 두 번 await하면 예외가 나므로, 기다리는 쪽마다 따로 만든다.
-internal sealed class WindowSignal<T>
-{
-    private readonly List<AwaitableCompletionSource<T>> waiters = new List<AwaitableCompletionSource<T>>();
-    private bool isSet;
-    private T value;
-
-    public Awaitable<T> Wait()
-    {
-        var source = new AwaitableCompletionSource<T>();
-        Awaitable<T> awaitable = source.Awaitable;
-
-        if (isSet) source.SetResult(value);
-        else waiters.Add(source);
-
-        return awaitable;
-    }
-
-    public void Set(T result)
-    {
-        if (isSet) return;
-        isSet = true;
-        value = result;
-
-        // 이어지는 코드가 다시 기다릴 수 있으므로 복사본을 순회한다.
-        AwaitableCompletionSource<T>[] current = waiters.ToArray();
-        waiters.Clear();
-        foreach (AwaitableCompletionSource<T> waiter in current) waiter.SetResult(value);
     }
 }

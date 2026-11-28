@@ -7,9 +7,12 @@ using UnityEngine.Serialization;
 //   0. 창 시스템 준비(UIRoot.Prepare). 시작에 실패해도 안내창을 띄울 수 있게 항상 먼저 한다.
 //   1. 데이터 한 벌(GameDataAssets → GameData + Presentation, docs/COMBAT_ARCHITECTURE.md 12절 D46)
 //   2. 저장소를 만들고 세이브 로드 (읽지 못하면 세이브 오류 창을 띄우고 중단). 저장소를 고르는 곳은 여기 한 곳이다(정적 스위치 없음)
-//   3. 게임 생성(Game.TryCreate: 진행도 + 전투 + 흐름). 저장된 스테이지가 데이터에 없으면 같은 창을 띄우고 중단
-//   4. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다
-//   5. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
+//      이어서 서버 상태 캐시 로드(docs/SERVER_DESIGN.md 8-7 S4. 읽지 못하면 경고만 남기고 빈 상태: 캐시라서)
+//   3. 게임 생성(Game.TryCreate: 진행도 + 서버 소유 상태 + 전투 + 흐름). 저장된 스테이지가 데이터에 없으면 같은 창을 띄우고 중단
+//   4. 서버(지금은 가짜 서버)와 명령 서비스. 서버를 고르는 곳도 여기 한 곳이다. 시작에 실패하면 만들지 않는다
+//   5. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다(명령 서비스의 Tick도)
+//   6. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
+//   7. 서버 상태 조회(뒤에서. 캐시로 바로 시작하고 응답이 오면 서버 값으로 맞춘다)
 //
 // 실패는 게임을 만들기 전에 판정한다. 세이브를 지키려고 멈추는 경우(2, 3)는 사용자에게 안내하고, 참조·데이터 누락은
 // 개발 오류라 콘솔 에러만 낸다. 어느 쪽이든 게임이 없으므로 저장 경로(종료·일시정지 저장 포함)가 아무것도 쓰지 않아
@@ -41,12 +44,22 @@ public class GameInitializer : MonoBehaviour
     [Tooltip("대열의 앞장을 따라가는 카메라(Main Camera)")]
     [SerializeField] private CameraRig cameraRig;
 
+    [Header("서버 (docs/SERVER_DESIGN.md 8장)")]
+    [Tooltip("가짜 서버의 설정(계정 규칙, 통신 흉내의 기본값). 진짜 서버라면 서버의 설정이다")]
+    [SerializeField] private FakeServerSettings fakeServerSettings;
+    [Tooltip("서버 명령의 시간 규칙(시도 제한, 자동 재시도, 간격). 최대 대기는 입력 차단 경고보다 짧아야 한다")]
+    [SerializeField] private ServerCommandSettings serverCommandSettings = ServerCommandSettings.Default;
+
     // 조립이 끝난 뒤에만 있다(시작에 실패하면 null). 조립 지점이 모르는 쪽(개발 도구, docs/DEV_TOOLS.md T2)이 읽는다.
     public Game Game { get; private set; }
     public bool IsInitialized => Game != null;
     public BattleView BattleView => runner != null ? runner.View : null;
     public UIRoot UIRoot => uiRoot;
     public PlayAreaBounds PlayArea => playArea;
+    // 서버 명령(뽑기, 무료 보석, 상태 조회). 시작에 성공해야 생긴다.
+    public IServerCommands ServerCommands { get; private set; }
+    // 가짜 서버(관리 명령: 개발자 도구가 쓴다). 진짜 서버로 바꾸면 null이다.
+    public FakeGameServer FakeServer { get; private set; }
 
     // 조립이 끝났을 때 한 번 알린다. 시작에 실패하면 알리지 않는다.
     public event System.Action<GameInitializer> Initialized;
@@ -93,8 +106,12 @@ public class GameInitializer : MonoBehaviour
             return;
         }
 
+        // 서버 상태 캐시: 지난 실행의 마지막 서버 상태로 바로 시작한다(보유 효과가 오프라인에서도 같다). 서버 응답이 오면 서버 값으로 바뀐다.
+        var serverCache = new ServerStateCache();
+        ServerStateData cachedServerState = serverCache.Load();
+
         var options = new GameOptions(characterId, SimClock.StepLengthFromSetting(Time.fixedDeltaTime), Time.maximumDeltaTime); // 한 프레임 상한 = Maximum Allowed Timestep
-        GameStart start = Game.TryCreate(data, saveData, options);
+        GameStart start = Game.TryCreate(data, saveData, cachedServerState, options);
         switch (start.Error)
         {
             case GameStartError.StageMissing:
@@ -112,17 +129,29 @@ public class GameInitializer : MonoBehaviour
         DataTuning.Changed += game.RecomputeFromData;
 #endif
 
+        // 서버. 진짜 서버로 바꿀 때 이 한 줄(IGameServer 구현)만 바뀐다. 가짜 서버의 DB는 세이브 폴더(검증용 프로필을 따른다)에 있고,
+        // 서버의 표는 클라이언트와 같은 데이터 한 벌이다(진짜 서버라면 서버의 표). 뽑기 시드는 실행마다 다르다.
+        // 통신의 시간은 실제 시간(단조)이다: 배속·게임 정지와 무관하게 명령의 시간 제한이 흐른다.
+        System.Func<double> realtime = () => Time.realtimeSinceStartupAsDouble;
+        var fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
+            fakeServerSettings.Rules, fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
+        var serverCommands = new ServerCommandService(fakeServer, game.Server, serverCommandSettings, realtime);
+
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
         runner.View.Bind(game, presentation, pools, playArea);
         effects.Bind(game.World, runner.View.Views, presentation, pools);
         cameraRig.Bind(game.World, runner.View.Views);
         background.Bind(game.Flow.CurrentStageNumber, presentation);
         uiRoot.BindGame(game, presentation);
-        runner.Run(game, storage);
+        runner.Run(game, storage, serverCommands, serverCache);
 
         game.Begin();
+        // 서버 소유 상태를 다시 받는다(3장 복구 규칙: 앱이 꺼졌거나 응답이 사라졌어도 서버가 기준이라 이것으로 맞는다, S8).
+        serverCommands.RefreshState();
 
         Game = game;
+        ServerCommands = serverCommands;
+        FakeServer = fakeServer;
         Initialized?.Invoke(this);
     }
 
@@ -142,10 +171,13 @@ public class GameInitializer : MonoBehaviour
         if (uiRoot != null) uiRoot.CollectReferenceErrors(errors);
     }
 
-    // 이 조립 지점, 실행기, 전투 연출의 씬 참조.
+    // 이 조립 지점, 실행기, 전투 연출의 씬 참조와 서버 설정.
     public void CollectReferenceErrors(List<string> errors)
     {
         if (gameData == null) errors.Add("[GameInitializer] gameData(GameDataAssets)가 연결되지 않았습니다.");
+        if (fakeServerSettings == null) errors.Add("[GameInitializer] fakeServerSettings(FakeServerSettings)가 연결되지 않았습니다.");
+        else fakeServerSettings.CollectErrors(errors);
+        serverCommandSettings.CollectErrors(errors, InputBlocker.WarningAfter);
         if (background == null) errors.Add("[GameInitializer] background(BackgroundScroller)가 연결되지 않았습니다.");
         if (uiRoot == null) errors.Add("[GameInitializer] uiRoot가 연결되지 않았습니다.");
         if (effects == null) errors.Add("[GameInitializer] effects(CombatEffectManager)가 연결되지 않았습니다.");
