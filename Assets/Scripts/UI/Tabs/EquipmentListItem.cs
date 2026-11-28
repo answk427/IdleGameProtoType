@@ -1,0 +1,29 @@
+using TMPro;
+using UnityEngine;
+
+// 장비 탭의 줄 하나(이름·등급 색, 개수, 장비 하나의 효과). 0개면 흐리게 보인다.
+[RequireComponent(typeof(CanvasGroup))]
+public sealed class EquipmentListItem : MonoBehaviour
+{
+    private const float NotOwnedAlpha = 0.4f;
+
+    [SerializeField] private TextMeshProUGUI nameText;
+    [SerializeField] private TextMeshProUGUI countText;
+    [SerializeField] private TextMeshProUGUI effectText;
+
+    private CanvasGroup group;
+
+    public void Show(EquipmentRow row)
+    {
+        if (group == null) group = GetComponent<CanvasGroup>();
+
+        if (nameText != null)
+        {
+            nameText.text = row.Name;
+            nameText.color = EquipmentText.GradeColor(row.Grade);
+        }
+        if (countText != null) countText.text = row.Count;
+        if (effectText != null) effectText.text = row.Effect;
+        group.alpha = row.Owned ? 1f : NotOwnedAlpha;
+    }
+}

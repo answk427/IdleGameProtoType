@@ -26,7 +26,7 @@ Unity 2D 방치형(idle) 액션 게임 프로토타입. Unity 6000.4.9f1.
 - 엔진 없는 코드의 로그는 `GameLog`(앱의 `UnityLogSink`가 `Debug.Log*`로 넘긴다).
 - **어셈블리는 한 방향이다**(13절): `Core ← Simulation ← Game ← View ← UI ← App`, 가짜 서버 `FakeServer`는 Game까지만 참조하고 App·DevTools만 그것을 참조한다(SERVER_DESIGN 8-10). 폴더 = 어셈블리(`Assets/Scripts/<이름>/`, `IdleGameProtoType.<이름>`). Core·Simulation은 `UnityEngine`을 쓰면 컴파일되지 않는다(`noEngineReferences`). Game은 화면(뷰·UI·앱)을 모른다. **새 파일은 주인 층의 폴더에 둔다.** `ArchitectureTests`가 방향, 엔진 참조, 공개 면, 친구 접근을 본다. 에디터 스크립트(`Assets/Editor/`)는 어셈블리 정의 없이 여섯을 자동 참조한다(그래서 테스트 어셈블리가 참조할 수 없다: 테스트는 리플렉션으로 부른다, 예 `DataCellTests`).
 - **바깥 코드는 처리 밖에서만 돈다**(D48): 전투 사건은 ⑥, 흐름의 상태·사건은 ①이 끝난 뒤.
-- 앱(`Assets/Scripts/App/`) = `GameInitializer`(조립), `GameRunner`(프레임 진행, 저장 실행), 저장소. UI는 `UIRoot.BindGame(game, presentation)`으로 `Game`과 `Presentation`만 본다(뷰 객체가 아니라).
+- 앱(`Assets/Scripts/App/`) = `GameInitializer`(조립), `GameRunner`(프레임 진행, 저장 실행), 저장소. UI는 `UIRoot.BindGame(game, presentation, serverCommands)`로 `Game`, `Presentation`, 서버 명령(`IServerCommands`)만 본다(뷰 객체가 아니라).
 
 ## 데이터 아키텍처 (Excel → JSON → ScriptableObject, → CODEBASE)
 
@@ -94,7 +94,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 ## UI 구조 (→ CODEBASE, 설계는 `docs/UI_DESIGN.md`가 기준)
 
 - **창(탭 내용, 팝업, 치명 오류)은 전부 `WindowManager`(`Assets/Scripts/UI/Core/`)가 열고 닫는다.** 씬에 배치된 것은 HUD 위젯(View + Presenter, `UIRoot.BindHudWidgets`가 만든다)뿐이다. **위젯이 스스로 숨거나 게임 쪽을 직접 부르지 않는다**(값을 보이는 위젯은 Presenter가 켜기 전에는 `Awake`에서 숨는다). **새 창은 전부 이 구조로 만든다**(예외: 개발자 도구 패널은 IMGUI). 창 추가 순서: ① `UIWindow<TArgs>` View(구조는 `Options`로 코드에) + `TArgs : IWindowArgs<그 창>` ② View 인터페이스 + 순수 C# Presenter(구독은 `CompositeDisposable`) ③ 프리팹(Canvas 넣지 않음)을 `Assets/Data/UI/WindowRegistry.asset`에 등록 ④ `UIRoot`에 `Bind`(세션이 필요 없는 창은 `Prepare` 쪽).
-- `UIRoot` 준비는 두 단계: `Prepare()`(창 시스템, 항상), `BindGame(game, presentation)`(시작에 성공했을 때만, 실패하면 대신 `ShowSaveError`). 뒤로가기는 `BackNavigator` 하나.
+- `UIRoot` 준비는 두 단계: `Prepare()`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만, 실패하면 대신 `ShowSaveError`). 뒤로가기는 `BackNavigator` 하나.
 - **창은 `Update`를 쓰지 않는다**(숨겨도 돈다). 매 프레임 값은 Presenter의 `Tick()`이고, Tick 예외는 창마다·프레임 할 일마다 격리된다(C4).
 - `InputBlocker`는 참조 카운트 입력 차단. **코루틴 지역변수로 `using`하지 말 것**(끊기면 안 풀림, `FadeController` 참고).
 - **화면 UI의 모든 버튼은 `UIButton`이다**(그냥 `Button`을 쓰지 않는다, 코드로 만드는 버튼도. `UIButtonTests`가 UI 프리팹과 씬을 훑는다). `Available = false`는 모양만 불가(클릭은 전달 → 실패 이유 토스트). 정말 눌리면 안 될 때만 `interactable`을 끈다.
@@ -110,6 +110,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). 서버 설정은 엑셀 밖이다(`FakeServerSettings` 에셋, `GameInitializer`의 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사).
 - 가짜 서버 DB(`fake_server.json`)는 진짜 DB처럼 다룬다(원자적, 읽지 못하면 고장 상태로 멈춤, 리비전은 줄지 않음). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
 - 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
+- **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김은 모양만 불가 + 그대로 보냄, 데이터 없음은 "-".
 
 ## 이벤트 버스 (→ CODEBASE)
 

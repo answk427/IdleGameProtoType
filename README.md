@@ -44,6 +44,7 @@ https://answk427.itch.io/unityidlegame
 4. **흐름과 진행도는 한 주인, 바깥에는 반응형 값**: 인카운터·보스·스테이지 전환은 `EncounterDirector` 하나가, 저장되는 진행도는 `GameSession` 하나가 갖습니다. 바깥에는 상태(`ReactiveProperty`)·파생 상태·사건(`Subject`)으로 내보내서, 진행도를 통째로 바꿔도(세이브 로드, 서버 롤백 자리) 화면과 캐릭터가 따라옵니다.
 5. **창 관리자 + View/Presenter UI**: 창은 전부 `WindowManager`가 열고 닫습니다(정렬 구분, 스택, 뒤로가기, 입력 차단). 화면 로직은 uGUI를 모르는 순수 C# Presenter에 있어서 가짜 View로 테스트합니다.
 6. **진행도를 잃지 않는다**: 세이브는 변환 전에 검사하고, 읽을 수 없으면 새 데이터로 덮어쓰는 대신 시작을 멈추고 "세이브 파일은 바꾸지 않았다"를 알립니다.
+7. **서버가 판정하는 기능을 위한 구조(가챠)**: 보석·장비는 서버 소유 상태라 클라이언트가 직접 바꾸지 못하고(쓰기는 `internal`, 서버 응답 하나로만), 뽑기는 비동기 명령입니다. 요청 ID로 재시도가 안전하고(응답이 사라져도 보석이 두 번 빠지지 않음), 시간 초과·연결 실패·거절이 결과 값으로 와서 UI 규칙 한 곳(`ServerCommandFlow`)이 안내합니다. 진짜 서버는 범위 밖이라 기기 안의 가짜 서버(별도 어셈블리, 지연·유실 흉내)를 쓰고, 바꿀 때는 조립 지점 한 줄만 바뀝니다.
 
 ## 핵심 게임플레이
 
@@ -51,6 +52,7 @@ https://answk427.itch.io/unityidlegame
 - 몬스터 무리를 일정 횟수 처치하면 보스 도전 버튼이 열리고, 보스를 처치하면 다음 스테이지로 전환. 아군이 전멸하면 같은 스테이지를 처음부터
 - 경험치가 차면 레벨업 버튼, 골드로 체력 / 공격력 / 공격속도 업그레이드
 - 스킬 학습 → 슬롯 배치 → 쿨다운이 차면 자동 사용(피해 / 광역 피해 / 회복), 슬롯을 누르면 다음 기회에 사용
+- 보석으로 장비 뽑기(1회 / 10회, 확률 공개) → 가진 장비는 장착 없이 최대 HP·공격력에 더해짐(보유 효과). 보석은 처음 지급 + 무료 보석(서버 시각 기준 1시간마다)
 - 골드·상자 드랍, 데미지·힐 숫자, 히트 파티클 등 전투 피드백
 
 ## 아키텍처
@@ -61,11 +63,14 @@ https://answk427.itch.io/unityidlegame
 flowchart TB
     GI["GameInitializer.Start()<br/>생성 순서를 한 곳에서"] --> UIP["UIRoot.Prepare()<br/>창 시스템(항상)"]
     GI --> DATA["GameDataAssets → GameData + Presentation<br/>데이터 한 벌(정적 조회 없음)"]
-    GI --> LOAD["ISaveStorage.Load()<br/>+ PlayerSaveFormat(버전·검사)"]
+    GI --> LOAD["ISaveStorage.Load()<br/>+ PlayerSaveFormat(버전·검사)<br/>+ 서버 상태 캐시"]
     LOAD -->|"손상 · 더 새 버전 · 백업만 남음"| ERR["세이브 오류 창<br/>시작 중단, 원본 보존"]
     DATA --> GAME
-    LOAD --> GAME["Game (순수 C#)<br/>진행도 + 전투 + 잇는 규칙"]
+    LOAD --> GAME["Game (순수 C#)<br/>진행도 + 서버 소유 상태 + 전투 + 잇는 규칙"]
     GAME --> GS["GameSession<br/>진행도의 단일 소유자"]
+    GAME --> SOS["ServerOwnedState<br/>보석·장비(읽기 전용, 응답으로만)"]
+    GI --> SRV["ServerCommandService + IGameServer<br/>(지금은 FakeGameServer)"]
+    SRV -->|"응답"| SOS
     GAME --> SIM["SimulationLoop<br/>게임 시간을 고정 단계로"]
     SIM --> ED["EncounterDirector<br/>흐름"]
     SIM --> CW["CombatWorld<br/>전투원 전체와 규칙"]
@@ -73,7 +78,8 @@ flowchart TB
     CW -->|"사건 Joined · Left · …"| BV["BattleView<br/>전투원에 그림을 붙이고 뗌(뷰 풀)"]
     GI --> RUN["GameRunner<br/>프레임마다 진행 · 저장 실행"]
     RUN --> GAME
-    GAME --> UIB["UIRoot.BindGame(game, presentation)<br/>HUD·탭바 Presenter, 창 Bind"]
+    RUN -->|"Tick"| SRV
+    GAME --> UIB["UIRoot.BindGame(game, presentation, serverCommands)<br/>HUD·탭바 Presenter, 창 Bind"]
 ```
 > 게임 규칙은 전부 `Game`(순수 C#) 안에 있고, Unity 쪽은 조립(`GameInitializer`), 실행(`GameRunner`), 그림(`BattleView`, 이펙트, UI)만 합니다. 그래서 씬 없이 `Game` 하나를 돌린 기록이 에디터 플레이 기록과 비트 단위로 같습니다. 모든 구독을 연결한 뒤 흐름을 시작하므로 처음 값도 그대로 전달됩니다.
 
@@ -88,8 +94,10 @@ flowchart LR
     GAMEA --> VIEWA["View<br/>전투원 그림, 이펙트, 카메라, 배경"]
     VIEWA --> UIA["UI<br/>창, Presenter, HUD"]
     UIA --> APPA["App<br/>조립, 실행, 저장소"]
+    GAMEA --> FAKE["FakeServer<br/>가짜 서버(다른 기계)"]
+    FAKE --> APPA
 ```
-> 화살표 방향으로만 참조합니다(오른쪽이 왼쪽을 안다). Core와 Simulation은 Unity를 참조하지 않아서 `Debug`·`Mathf`·`Time`이나 데이터 행·에셋을 쓰면 컴파일되지 않습니다. 시뮬레이션은 값만 받고(`SkillSpec`, `StageSpec`, `ActionTiming`, `CombatantSpec`, 만드는 곳은 `GameData` 한 곳), 바깥(뷰, UI, 앱)은 `Game`에서 읽기 전용 접점(`IReadOnlyCombatWorld`, `IEncounterFlow`)만 받습니다. 컴파일된 참조 방향과 "바깥이 전투를 진행하는 형식을 쥐지 않는다"는 테스트(`ArchitectureTests`)가 다시 확인합니다. 개발자 도구는 그 위의 별도 어셈블리이고 릴리스 빌드에는 없습니다.
+> 화살표 방향으로만 참조합니다(오른쪽이 왼쪽을 안다). Core와 Simulation은 Unity를 참조하지 않아서 `Debug`·`Mathf`·`Time`이나 데이터 행·에셋을 쓰면 컴파일되지 않습니다. 시뮬레이션은 값만 받고(`SkillSpec`, `StageSpec`, `ActionTiming`, `CombatantSpec`, 만드는 곳은 `GameData` 한 곳), 바깥(뷰, UI, 앱)은 `Game`에서 읽기 전용 접점(`IReadOnlyCombatWorld`, `IEncounterFlow`)만 받습니다. 컴파일된 참조 방향과 "바깥이 전투를 진행하는 형식을 쥐지 않는다"는 테스트(`ArchitectureTests`)가 다시 확인합니다. 가짜 서버(FakeServer)는 "다른 기계"라 게임 규칙까지만 알고 App과 개발자 도구만 그것을 압니다(릴리스에도 들어갑니다). 개발자 도구는 그 위의 별도 어셈블리이고 릴리스 빌드에는 없습니다.
 
 ([ArchitectureTests.cs](Assets/Tests/EditMode/ArchitectureTests.cs), [ReadOnlyCombat.cs](Assets/Scripts/Simulation/Combat/ReadOnlyCombat.cs), [IEncounterFlow.cs](Assets/Scripts/Simulation/Flow/IEncounterFlow.cs))
 
@@ -268,17 +276,40 @@ flowchart LR
 
 ### 10. 개발자 도구
 
-에디터와 개발 빌드에만 있는 패널입니다(스테이지 이동, 보스 도전, 골드·경험치, 레벨 지정, 백업·복원·새로 시작, 배속, 판정 몸 표시). 어셈블리의 define constraint가 `UNITY_EDITOR || DEVELOPMENT_BUILD`라 릴리스 빌드에는 통째로 없고, 게임 코드는 도구를 모릅니다. 도구 전용 게임 API를 만들지 않아서, 더하는 명령은 보상 경로를, 바꾸는 명령은 진행도 교체(`LoadSnapshot`) 하나를 지납니다. 덮어쓰기 전에는 자동으로 백업합니다.
+에디터와 개발 빌드에만 있는 패널입니다(스테이지 이동, 보스 도전, 골드·경험치, 레벨 지정, 백업·복원·새로 시작, 배속, 판정 몸 표시, 가짜 서버의 보석 지급·초기화·통신 흉내). 어셈블리의 define constraint가 `UNITY_EDITOR || DEVELOPMENT_BUILD`라 릴리스 빌드에는 통째로 없고, 게임 코드는 도구를 모릅니다. 도구 전용 게임 API를 만들지 않아서, 더하는 명령은 보상 경로를, 바꾸는 명령은 진행도 교체(`LoadSnapshot`) 하나를 지납니다. 덮어쓰기 전에는 자동으로 백업합니다.
 
 ([DevCommands.cs](Assets/Scripts/DevTools/DevCommands.cs), [docs/DEV_TOOLS.md](docs/DEV_TOOLS.md))
 
 ---
 
+### 11. 서버 판정 대비: 가챠
+
+```mermaid
+flowchart LR
+    BTN["상점 탭의 뽑기 버튼<br/>ShopTabPresenter"] --> FLOW["ServerCommandFlow<br/>입력 차단 · 거절 토스트 · 응답 없음 확인창"]
+    FLOW --> SVC["ServerCommandService<br/>요청 ID · 시간 제한 · 같은 ID 재시도 · 리비전 순서"]
+    SVC -->|"Send / Pump"| SRV["IGameServer<br/>FakeGameServer: 지연·유실 흉내, 정수 굴림 뽑기, 원자적 DB"]
+    SRV -->|"응답(바뀐 뒤의 전체 상태)"| SVC
+    SVC -->|"internal 적용"| SOS["ServerOwnedState<br/>보석 · 장비 → 보유 효과"]
+    SOS --> STATS["PlayerStats.CombatStats<br/>레벨 + 업그레이드 + 보유 효과"]
+    SOS --> CACHE["server_cache.json<br/>오프라인에서도 같은 능력치"]
+```
+
+- **두 구역.** 골드·레벨·업그레이드처럼 전투로 버는 것은 클라이언트가 판정하고(UI가 기다리지 않는다), 보석·뽑기는 서버가 판정합니다. 서버 소유 상태는 바깥에 읽기 전용이고 적용 함수가 `internal`이라 화면 코드에서는 컴파일되지 않습니다. 명령 서비스를 만드는 곳(조립 지점)과 서버 접점을 구현하는 곳(가짜 서버)은 구조 테스트가 묶습니다.
+- **명령은 결과 값입니다.** `Success` / `Rejected(이유)` / `NetworkError` / `Timeout` / `Busy`. 시도마다 제한 시간(실제 시간, 배속 무관)이 있고 넘으면 같은 요청 ID로 한 번 더 보냅니다. 서버는 처리한 ID를 기억해서 다시 처리하지 않으므로, 응답이 사라진 뒤의 재시도에도 보석이 한 번만 빠집니다. 늦게 온 옛 응답은 리비전으로 걸러져 새 상태를 되돌리지 않습니다.
+- **화면 규칙은 한 곳.** 결과까지 입력을 막고, 거절은 이유를 토스트로, 결과를 모르면 확인창("다시 시도" = 같은 ID, "취소" = 상태 다시 조회)입니다. 보석이 모자라면 서버에 보내지 않고 알리며(클라이언트 미리 판정), 연결이 끊겼으면 "연결 필요"를 보이되 누르면 그대로 보냅니다(보내는 것이 곧 연결 확인).
+- **보유 효과는 능력치 계산 한 곳의 맨 끝에 더합니다.** 효과가 0이면 비트 단위로 같아서 전투 기준선이 그대로입니다. 확률 표시와 실제 뽑기는 같은 함수(`GachaOdds`, 정수 굴림)라 어긋나지 않습니다.
+- 시험: 무작위 장시간(지연·유실·오프라인·포기·재시도를 섞어 6개 시드)에서 "서버 보석 = 처음 지급 + 무료 보석 − 처리된 요청마다 비용", "같은 요청 ID는 한 번만 처리", "모든 명령이 상한 시간 안에 끝남", "끝에 클라이언트 = 서버"를 봅니다.
+
+([ServerOwnedState.cs](Assets/Scripts/Game/Server/ServerOwnedState.cs), [ServerCommandService.cs](Assets/Scripts/Game/Server/ServerCommandService.cs), [FakeGameServer.cs](Assets/Scripts/FakeServer/FakeGameServer.cs), [ServerCommandFlow.cs](Assets/Scripts/UI/Server/ServerCommandFlow.cs), [ShopTabPresenter.cs](Assets/Scripts/UI/Tabs/ShopTabPresenter.cs), [docs/SERVER_DESIGN.md](docs/SERVER_DESIGN.md) 8장)
+
+---
+
 ## 테스트와 검증
 
-- **EditMode 테스트 323개**(`Assets/Tests/EditMode/`): 지금 수치에서 통과하는지가 아니라 불변식과 극단값을 봅니다. 예: 기대 시각을 오차 0으로 비교, 단계보다 짧은 공격 간격, 이동 속도 1e6에서도 몸을 통과하지 않음, HP·데미지 1e30, 전투 중 할당 0, 흐름의 정확한 대기와 무작위 데이터 장시간 진행, 창 스택의 로드 순서 뒤바뀜, 진행도 교체 뒤 화면 일치.
+- **EditMode 테스트 587개**(`Assets/Tests/EditMode/`): 지금 수치에서 통과하는지가 아니라 불변식과 극단값을 봅니다. 예: 기대 시각을 오차 0으로 비교, 단계보다 짧은 공격 간격, 이동 속도 1e6에서도 몸을 통과하지 않음, HP·데미지 1e30, 전투 중 할당 0, 흐름의 정확한 대기와 무작위 데이터 장시간 진행, 창 스택의 로드 순서 뒤바뀜, 진행도 교체 뒤 화면 일치, 서버 명령의 무작위 장시간(지연·유실·재시도), 어셈블리 경계(참조 방향, 공개 면, 개발자 도구가 쓰는 internal을 IL로).
 - **프레임률 무관**: 같은 세이브로 30fps, 120fps, 렉을 섞은 실행, 애니메이터를 끈 실행의 처치·타격 시각과 스테이지 입장 시각이 같습니다. 전투 루프(`SimulationLoop`)가 Unity를 모르는 순수 C#이라, 씬·뷰 없이 실제 게임 데이터로 같은 전투를 돌리는 헤드리스 실행이 이것을 테스트로 확인합니다(정지를 처음 재현한 세이브와 시드로 1500초 진행 포함). 헤드리스 기록은 에디터 플레이 기록과 비트 단위로 같습니다.
-- **실기기**: Android(Galaxy S24 Ultra) 개발 빌드에 adb로 설치해 화면 캡처, 실제 터치·뒤로가기 키, logcat으로 확인합니다.
+- **실기기**: Android(Galaxy S24 Ultra) 개발 빌드에 adb로 설치해 화면 캡처, 실제 터치·뒤로가기 키, logcat으로 확인합니다. 가챠(4차)는 아직 실기기에서 확인하지 않았습니다(사본 에디터 플레이와 Windows·Android 릴리스 빌드까지).
 
 ## 트러블슈팅
 
@@ -313,7 +344,8 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 
 숨기지 않기 위해 적어 둡니다. 전체 목록은 [docs/TODO.md](docs/TODO.md)입니다.
 
-- **저장**: 손상을 막기만 하고 복구 수단(백업으로 되돌리기, 확인 후 새로 시작)이 아직 없습니다. 저장이 원자적이지 않고(쓰는 도중 종료되면 파일이 잘릴 수 있음) 세이브 버전·마이그레이션이 없습니다. WebGL 데모는 새로고침하면 세이브가 사라집니다(템플릿 설정).
+- **저장**: 손상을 막기만 하고 복구 수단(백업으로 되돌리기, 확인 후 새로 시작)이 아직 없습니다. 쓰기는 원자적이고 형식에 버전이 있지만 Android에서 교체가 원자적인지는 기기에서 확인하지 않았고, 변환 함수는 아직 하나도 없습니다(v1뿐). WebGL 데모는 새로고침하면 세이브가 사라집니다(템플릿 설정).
+- **서버**: 진짜 서버가 없어 릴리스도 기기 안의 가짜 서버를 씁니다. 보석·장비가 기기의 파일에 있어 변조를 막지 못합니다(보이는 것은 구조이지 보안이 아닙니다). 서버 DB를 읽지 못하면 서버 명령이 멈추고, 벗어나는 길은 개발자 도구의 서버 초기화뿐입니다. 기다리는 중에 앱이 꺼지면 그 뽑기의 결과 창은 다시 볼 수 없습니다(보석·장비는 다음 시작의 조회로 맞음).
 - **게임 기능**: 오프라인 보상이 없습니다. 스킬 쿨다운은 저장하지 않습니다.
 - **구조**: Game 어셈블리는 데이터 행·표 에셋 때문에 Unity를 참조합니다(그래서 "게임 규칙에 MonoBehaviour 없음"은 컴파일러가 아니라 테스트가 봅니다). 바깥이 전투를 진행하는 구체 형식을 쥐지 않는지는 필드·인자·반환형만 보고, 메서드 안의 형 변환은 보지 못합니다. 하단 UI 비율 값이 세 곳에 있습니다.
 - **밸런스 수치는 기준이 아닙니다.** 구조를 먼저 만들고 있어서 지금 값(예: 슬라임 처치 보상)은 시험용입니다.
@@ -327,7 +359,7 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 | [docs/COMBAT_ARCHITECTURE.md](docs/COMBAT_ARCHITECTURE.md) | 전투 구조 재설계: 요구사항, 단계별 설계와 결정, 검증 결과 |
 | [docs/COMBAT_DESIGN.md](docs/COMBAT_DESIGN.md) | 고정 타임스텝 + 보간 + CCD 설계와 측정 |
 | [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | UI 시스템 설계(정렬 구분, 창, 반응형, View/Presenter)와 결정 변경 이력 |
-| [docs/SERVER_DESIGN.md](docs/SERVER_DESIGN.md) | 서버가 판정하게 될 때를 대비한 규칙(데이터 소유권, 스냅샷 롤백) |
+| [docs/SERVER_DESIGN.md](docs/SERVER_DESIGN.md) | 서버 판정 대비 규칙(데이터 소유권, 비동기 명령, 요청 ID)과 4차 가챠의 설계·결정·구현 기록 |
 | [docs/DEV_TOOLS.md](docs/DEV_TOOLS.md) | 개발자 도구 |
 | [docs/TODO.md](docs/TODO.md) | 다음 작업과 알려진 한계 |
 
@@ -340,10 +372,11 @@ Assets/
 ├─ Scripts/
 │  ├─ Core/          # GameNumber, 반응형(ReactiveProperty, Subject, DerivedProperty), GameLog — 엔진 없음
 │  ├─ Simulation/    # 엔진 없음: Combat(Combatant, CombatWorld, 사건, 시계·스케줄러, 행동, 입력 구조, 읽기 접점), Skill, Flow(EncounterDirector, SimulationLoop)
-│  ├─ Game/          # Game(게임 한 판), GameData(데이터 → 시뮬레이션 입력), EnemyRoster, PlayerCombat, Data/(데이터 행·표·튜닝), Progress/(진행도), Save/(저장 형식·검사)
+│  ├─ Game/          # Game(게임 한 판), GameData(데이터 → 시뮬레이션 입력), EnemyRoster, PlayerCombat, Data/(데이터 행·표·튜닝), Progress/(진행도), Save/(저장 형식·검사), Server/(서버 소유 상태, 명령 서비스, 계약)
 │  ├─ View/          # BattleView, Presentation(그림 자산), Combatants/(호스트·애니메이션·HP 바), Effects/, Stage/(카메라·배경), 풀, 바닥 높이
 │  ├─ UI/            # Core(UIRoot, WindowManager, 창 베이스), 탭·HUD·창별 View와 Presenter
-│  ├─ App/           # GameInitializer(조립), GameRunner(실행), UnityLogSink, Save/(저장소·프로필)
+│  ├─ App/           # GameInitializer(조립), GameRunner(실행), UnityLogSink, Save/(저장소·프로필), Server/(서버 상태 캐시, 시계)
+│  ├─ FakeServer/    # 가짜 서버(다른 기계를 어셈블리로): 판정, 통신 흉내, DB
 │  └─ DevTools/      # 개발자 도구(에디터·개발 빌드 전용 어셈블리)
 ├─ Editor/           # Excel → JSON → ScriptableObject 변환, 행동 시간표 굽기, 데이터 검사
 ├─ Data/             # 데이터베이스·시간표·창 레지스트리 에셋

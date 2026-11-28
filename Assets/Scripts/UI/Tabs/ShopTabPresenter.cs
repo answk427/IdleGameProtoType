@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+// 상점 탭의 로직(docs/SERVER_DESIGN.md 8-9). uGUI를 모른다. 서버 소유 상태와 명령 서비스의 상태를 구독해서 그리고,
+// 버튼은 서버 명령으로 바꾼다. 명령의 UI 규칙(입력 차단, 거절 토스트, 응답 없음 확인창)은 ServerCommandFlow 한 곳이다.
+//
+// 버튼 모양(10-6 UIButton.Available, 모양만 불가):
+// - 보석 부족 → 모양만 불가. 누르면 서버에 보내지 않고 토스트(클라이언트 미리 판정, 서버와 같은 규칙. 최종 판정은 서버).
+//   무료 보석도 같다: 서버 시각 추정으로 아직이면 보내지 않고 토스트.
+// - 연결 끊김(Offline) → 모양만 불가 + "연결 필요". 누르면 그대로 보낸다(보내는 것이 곧 연결 확인).
+// - 데이터 없음(캐시 없음, 첫 응답 전) → 보석 수 "-", 버튼은 누를 수 있다(서버가 판정).
+// 뽑기에 성공하면 결과 창을 연다(성공은 토스트로 알리지 않는다). 무료 보석은 보석 수가 바뀌는 것으로 끝난다.
+public sealed class ShopTabPresenter : IWindowPresenter
+{
+    public const string OfflineNote = "연결 필요";
+
+    private readonly IShopTabView view;
+    private readonly IServerCommands commands;
+    private readonly ServerOwnedState server;
+    private readonly GachaDatabase products;
+    private readonly ServerCommandFlow flow;
+    private readonly IToastService toasts;
+    private readonly Action<IReadOnlyList<GachaPull>> showResult;
+    private readonly CompositeDisposable disposables = new CompositeDisposable();
+
+    private long shownSeconds = long.MinValue; // 무료 보석 남은 시간을 마지막으로 그린 값(초가 바뀔 때만 다시 그린다)
+    private bool disposed;
+
+    // flow: 이 Presenter의 서버 명령 흐름(Dispose를 같이 한다). showResult: 뽑은 장비로 결과 창을 연다.
+    public ShopTabPresenter(IShopTabView view, IServerCommands commands, ServerOwnedState server, GachaDatabase products,
+        EquipmentDatabase equipment, ServerCommandFlow flow, IToastService toasts, Action<IReadOnlyList<GachaPull>> showResult)
+    {
+        this.view = view ?? throw new ArgumentNullException(nameof(view));
+        this.commands = commands ?? throw new ArgumentNullException(nameof(commands));
+        this.server = server ?? throw new ArgumentNullException(nameof(server));
+        this.products = products ?? throw new ArgumentNullException(nameof(products));
+        this.flow = flow ?? throw new ArgumentNullException(nameof(flow));
+        this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+        this.showResult = showResult ?? throw new ArgumentNullException(nameof(showResult));
+
+        var rows = new List<ShopProductRow>();
+        foreach (GachaData product in products.Entries)
+        {
+            if (product != null) rows.Add(new ShopProductRow(product.Id, product.ProductName, FormatCost(product.GemCost)));
+        }
+        view.SetProducts(rows);
+        view.SetOdds(BuildOdds(equipment));
+
+        server.HasData.Subscribe(_ => RenderGems()).AddTo(disposables);
+        server.Gems.Subscribe(_ => RenderGems()).AddTo(disposables);
+        commands.Connection.Subscribe(_ => RenderConnection()).AddTo(disposables);
+        server.FreeGem.Subscribe(_ => RenderFreeGem()).AddTo(disposables);
+        commands.FreeGemReady.Subscribe(_ => RenderFreeGem()).AddTo(disposables);
+
+        view.FreeGemTapped += HandleFreeGemTapped;
+        view.ProductTapped += HandleProductTapped;
+    }
+
+    // 무료 보석의 남은 시간(초가 바뀔 때만 다시 그린다).
+    public void Tick()
+    {
+        if (RemainingSeconds() != shownSeconds) RenderFreeGem();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        view.FreeGemTapped -= HandleFreeGemTapped;
+        view.ProductTapped -= HandleProductTapped;
+        disposables.Dispose();
+        flow.Dispose();
+    }
+
+    // ── 표시 문자열(현지화가 붙을 자리) ──
+
+    public static string FormatCost(int gemCost) => $"보석 {EquipmentText.Gems(gemCost)}";
+
+    public static string FormatPercent(double probability) => (probability * 100d).ToString("0.00", CultureInfo.InvariantCulture) + "%";
+
+    public static string FormatFreeGemReady(long amount) => $"무료 보석 +{EquipmentText.Gems(amount)}";
+
+    // 남은 시간(올림한 초). 한 시간이 넘으면 시:분:초.
+    public static string FormatFreeGemWaiting(long seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        string clock = time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes}:{time.Seconds:00}";
+        return $"무료 보석 {clock}";
+    }
+
+    public const string FreeGemUnknownLabel = "무료 보석";
+
+    // ── 그리기 ──
+
+    private void RenderGems()
+    {
+        view.SetGems(server.HasData.Value ? EquipmentText.Gems(server.Gems.Value) : EquipmentText.NoDataGems);
+        RenderProducts();
+    }
+
+    private void RenderConnection()
+    {
+        view.SetConnection(commands.Connection.Value == ServerConnection.Offline ? OfflineNote : "");
+        RenderProducts();
+        RenderFreeGem();
+    }
+
+    private void RenderProducts()
+    {
+        bool offline = commands.Connection.Value == ServerConnection.Offline;
+        foreach (GachaData product in products.Entries)
+        {
+            if (product == null) continue;
+            view.SetProductAvailable(product.Id, !offline && !KnownShortOf(product.GemCost));
+        }
+    }
+
+    private void RenderFreeGem()
+    {
+        shownSeconds = RemainingSeconds();
+        bool offline = commands.Connection.Value == ServerConnection.Offline;
+        if (commands.FreeGemReady.Value)
+            view.SetFreeGem(FormatFreeGemReady(server.FreeGem.Value.Amount), !offline);
+        else if (shownSeconds < 0)
+            view.SetFreeGem(FreeGemUnknownLabel, !offline); // 서버 시각이나 데이터를 모른다: 서버가 판정한다
+        else
+            view.SetFreeGem(FormatFreeGemWaiting(shownSeconds), false);
+    }
+
+    // 무료 보석까지 남은 초(올림). 받을 수 있으면 0, 모르면 -1.
+    private long RemainingSeconds()
+    {
+        if (commands.FreeGemReady.Value) return 0;
+        if (!server.HasData.Value || !commands.Clock.IsKnown) return -1;
+        return (long)Math.Ceiling(commands.Clock.SecondsUntil(server.FreeGem.Value.ReadyAtMilliseconds));
+    }
+
+    // 데이터가 있고 보석이 모자란 것을 안다(데이터가 없으면 모른다: 서버가 판정한다).
+    private bool KnownShortOf(long cost) => server.HasData.Value && server.Gems.Value < cost;
+
+    private static IReadOnlyList<GachaOddsRow> BuildOdds(EquipmentDatabase equipment)
+    {
+        var rows = new List<GachaOddsRow>();
+        if (equipment == null) return rows;
+
+        GachaOdds odds;
+        try
+        {
+            odds = new GachaOdds(equipment.Entries);
+        }
+        catch (ArgumentException)
+        {
+            return rows; // 뽑을 장비가 없다: 데이터 검사가 에디터·빌드에서 막는다
+        }
+
+        foreach (EquipmentData e in odds.Pool)
+            rows.Add(new GachaOddsRow(e.EquipmentName, e.Grade, FormatPercent(odds.Probability(e.Id))));
+        return rows;
+    }
+
+    // ── 입력 ──
+
+    private async void HandleProductTapped(int productId)
+    {
+        GachaData product = products.GetById(productId);
+        if (product == null)
+        {
+            toasts.Show(ServerCommandFlow.FormatRejection(ServerRejectReason.UnknownProduct));
+            return;
+        }
+        if (KnownShortOf(product.GemCost))
+        {
+            toasts.Show(ServerCommandFlow.FormatRejection(ServerRejectReason.NotEnoughGems));
+            return;
+        }
+
+        CommandResult<GachaReward> result = await flow.Run("Gacha", () => commands.Gacha(productId));
+        if (result.IsSuccess && !disposed) showResult(result.Value.Pulls);
+    }
+
+    private async void HandleFreeGemTapped()
+    {
+        if (!commands.FreeGemReady.Value && RemainingSeconds() > 0)
+        {
+            toasts.Show(ServerCommandFlow.FormatRejection(ServerRejectReason.NotReady));
+            return;
+        }
+
+        await flow.Run("FreeGems", commands.ClaimFreeGems);
+    }
+}

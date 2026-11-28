@@ -295,7 +295,7 @@ using (inputBlocker.Acquire("StageTransition"))   // 스코프를 벗어나면 �
 | **1차 (뼈대)** | 반응형 타입과 모델 전환, UIRoot와 `UISortBand`, WindowManager(옵션 기반 창, 스택, 정렬, 뒤로가기, Tick), 창 수명 주기와 타입 있는 인자, WindowRegistry, InputBlocker, View/Presenter와 구독 자동 해제, 기존 패널 이관 |
 | **2차 (서비스)** — 구현 2026-11-26(10-6) | DialogService, ToastService, 공용 버튼(`UIButton`: 사운드, 연타 방지, 차단 인지 → 구현에서 "한 프레임에 클릭 하나"로 정리, 11장), RedDot, 해금(탭 잠금 이관), 디버그 도구(창 스택·입력 차단 이유 오버레이. 치트 메뉴는 개발자 도구로 앞당겨 만들었다, [DEV_TOOLS.md](DEV_TOOLS.md)) |
 | **3차 (품질)** | 전환 애니메이션, SafeArea, 하단 UI 영역을 `PlayAreaBounds`에 전달, 재사용 스크롤, 서브 Canvas, Addressables 로더, 현지화, 어셈블리 분리 |
-| **4차 (서버 판정 기능: 가챠)** | 서버가 판정하는 첫 기능으로 가챠를 붙이고, 그 기능과 함께 서버 대비 부품을 만든다: `FakeGameServer`(지연·실패율·타임아웃 조절), `ServerCommandService`(요청 ID, 재시도, 타임아웃), `ServerOwnedState`와 전용 저장 DTO, 비동기 명령 + InputBlocker + 지연 스피너, 실패/재시도 안내, 오프라인 안내(버튼은 비활성화 대신 모양만 불가로 바뀜, SERVER_DESIGN 8-9). 상세는 [SERVER_DESIGN.md](SERVER_DESIGN.md) 3·5장, **상세 설계는 SERVER_DESIGN 8장**(2026-11-27, UI는 8-9) |
+| **4차 (서버 판정 기능: 가챠)** — 구현 2026-11-28(1~4단계, SERVER_DESIGN 8-14·8-15. S24 확인만 남음) | 서버가 판정하는 첫 기능으로 가챠를 붙이고, 그 기능과 함께 서버 대비 부품을 만든다: `FakeGameServer`(지연·실패율·타임아웃 조절), `ServerCommandService`(요청 ID, 재시도, 타임아웃), `ServerOwnedState`와 전용 저장 DTO, 비동기 명령 + InputBlocker + 지연 스피너, 실패/재시도 안내, 오프라인 안내(버튼은 비활성화 대신 모양만 불가로 바뀜, SERVER_DESIGN 8-9). 상세는 [SERVER_DESIGN.md](SERVER_DESIGN.md) 3·5장, **상세 설계는 SERVER_DESIGN 8장**(2026-11-27, UI는 8-9) |
 
 **1차 진행 방식은 수직 슬라이스.** `SkillManagePopup` 하나를 Registry 로드 → WindowManager → Presenter → 반응형 구독/자동 해제 → InputBlocker까지 처음부터 끝까지 새 구조로 통과시켜 인터페이스를 확정한 뒤, 나머지 창을 옮긴다.
 
@@ -303,7 +303,8 @@ using (inputBlocker.Acquire("StageTransition"))   // 스코프를 벗어나면 �
 - **SafeArea:** 보정은 창의 콘텐츠 루트와 HUD/탭바의 콘텐츠에 적용한다. Canvas 루트, 딤, 전체 화면 배경은 보정 밖에 둔다. 루트에 걸면 노치와 홈 인디케이터 쪽에 어두워지지 않은 띠가 남기 때문이다.
 - **현지화:** 지금은 `"Stage {n}"`, `"Lv."` 같은 문자열이 코드에 박혀 있다. 표시 문자열은 Presenter의 포맷팅에서만 만든다는 규칙을 1차부터 지키면, 나중에 Unity Localization을 그 한 곳에 연결하면 된다.
 - **부트 씬:** 지금은 씬이 하나라 GameInitializer가 씬 수명이어도 된다. 타이틀/로그인 씬이 생기면 앱 수명(세이브 저장소, 설정)과 게임 수명(세션, UI)으로 나눈다.
-- **4차 가챠를 따로 두는 이유:** 가짜 서버만 먼저 만들면 부르는 코드가 없어 검증할 수 없는 죽은 코드가 된다. 서버가 판정하는 기능 하나와 함께 만들어야 비동기 명령, 입력 차단, 요청 ID, 실패와 재시도가 실제로 돌아간다. 4차 시작 시 정할 것: 가챠 결과물(스킬, 동료, 장비 중 무엇), 가챠에 쓸 서버 소유 재화(예: 보석 — 골드로 돌리면 판정 주체가 섞임, SERVER_DESIGN 1장 규칙 2)와 그 재화의 지급 경로.
+- **4차 가챠를 따로 두는 이유:** 가짜 서버만 먼저 만들면 부르는 코드가 없어 검증할 수 없는 죽은 코드가 된다. 서버가 판정하는 기능 하나와 함께 만들어야 비동기 명령, 입력 차단, 요청 ID, 실패와 재시도가 실제로 돌아간다. 정한 것(SERVER_DESIGN 8-13): 결과물은 장비(보유 효과), 재화는 보석(서버 소유), 지급은 처음 지급 + 무료 보석 + 개발자 도구.
+- **4차의 UI(SERVER_DESIGN 8-9, 8-15):** 서버 명령은 이 문서의 원칙(10-1 "UI가 결과를 기다려야 하는 명령만 비동기", 7장 입력 차단, 10-6 토스트·확인창·`UIButton.Available`)을 그대로 쓴다. 명령마다 Presenter가 따로 짜지 않고 `ServerCommandFlow` 한 곳(결과까지 입력 차단 → 성공은 알리지 않음, 거절은 이유 토스트, 결과를 모르면 확인창: 다시 시도 = 같은 요청 ID, 취소 = 상태 조회)이 규칙이다. 기다리는 모양은 창의 `Closed`와 같은 `Awaitable`(신호는 게임 층 `AwaitableSignal<T>`로 옮겨 창과 서버 명령이 같이 쓴다). 상점·장비 탭은 Tab, 결과 창은 ModalPopup이고, 상점 탭 레드닷은 무료 보석(서버 시각 추정)이다.
 - **어셈블리 분리:** 끝났다(2026-11-27, 전투 5-C, [COMBAT_ARCHITECTURE.md](COMBAT_ARCHITECTURE.md) 13절). `Core ← Simulation ← Game ← View ← UI ← App` 한 방향이라 "모델은 UI를 모른다"를 컴파일러가 강제한다. 반응형은 Core에 있다.
 
 ## 10. 게임 쪽 선행 결정
@@ -489,7 +490,7 @@ GameInitializer.Start()  — 씬에 하나, [DefaultExecutionOrder(-1000)]로 �
 | **해금은 저장하지 않는다**(이미 저장되는 레벨·스테이지 번호에서 계산) | 세이브 형식이 바뀌지 않아 기존 세이브가 깨지지 않고(CLAUDE.md "저장 시스템" ⚠️), 진행도 교체·롤백(`Apply`)에 저절로 맞는다. 대가: 진행도가 내려가면 다시 잠긴다. "한 번 열리면 계속"인 조건(구매, 튜토리얼 완료)이 생기면 그때 저장된 사실로 더한다(세이브 버전이 먼저) |
 | 이를 위해 `GameSession.CurrentStageNumber`를 int에서 상태(`IReadOnlyReactiveProperty<int>`)로 | 해금이 구독한다. 진행도의 값은 상태로 둔다(10-10) |
 | **조건 데이터는 엑셀 `ContentUnlockDatabase` 시트**(content, conditionType, conditionValue) → JSON → `Assets/Data/Progress/ContentUnlockDatabase.asset`. 모든 콘텐츠에 행이 있어야 한다: 없으면 잠기고 에러 한 번, 데이터 검사(에디터가 열릴 때, 빌드 직전)가 행 없음·레벨 표 밖·없는 스테이지를 잡는다. 지금 값: 캐릭터 None, 스킬 `PlayerLevel` 2 | 데이터 원칙(엑셀이 원본, 튜닝 덮어쓰기가 그대로 된다). 행이 빠졌을 때 조용히 열리는 것보다 잠기는 것이 바로 보인다 |
-| 게임의 콘텐츠 목록(`GameContent`: Character, Skill)은 게임에 있는 것만. 탭(`UITabType`) → 콘텐츠의 짝은 UIRoot가 맺는다. 장비·동료·모험·상점은 "준비 중" | UI → 게임 한 방향. 게임에 없는 콘텐츠를 게임 쪽에 미리 두지 않는다 |
+| 게임의 콘텐츠 목록(`GameContent`: Character, Skill)은 게임에 있는 것만. 탭(`UITabType`) → 콘텐츠의 짝은 UIRoot가 맺는다. 장비·동료·모험·상점은 "준비 중"(4차에 Shop·Equipment가 콘텐츠와 탭 창을 얻었다. 동료·모험은 여전히 "준비 중") | UI → 게임 한 방향. 게임에 없는 콘텐츠를 게임 쪽에 미리 두지 않는다 |
 | **탭바**: 열림 = 창이 연결됨(`TabEntry`) 그리고 해금. 열려 있던 탭이 잠기면 화면을 비운다. 잠긴 탭에는 레드닷을 그리지 않는다 | 잠긴 탭의 창이 열려 있는 상태가 없다. 10-5의 "여는 함수는 탭바 Presenter만 받는다"는 그대로라 우회도 없다 |
 | **레드닷 조건은 게임 쪽 파생 상태**: `PlayerStats.CanLevelUp`(있던 것), `GameSession.CanBuyUpgrade`(업그레이드 판정 `CheckUpgrade`와 같은 규칙, `TryUpgrade`도 이것을 쓴다), `PlayerStats.HasLearnableSkill`(학습 조건과 같은 규칙, 저장 데이터에서 계산). **어느 버튼에 어느 조건을 묶을지는 UI 조립(UIRoot)**: 캐릭터 탭 = 레벨업 가능 또는 살 수 있는 업그레이드, 스킬 탭 = 배울 스킬 | 조건 하나하나는 게임 규칙(5-8), 화면의 어느 입구에 모을지는 화면 구성이다. 캐릭터 탭 줄의 "살 수 있음"도 같은 `CheckUpgrade`로 바꿨다(예전에는 Presenter가 `!최대 && 골드 ≥ 비용`을 따로 계산했다) |
 | 점은 View의 켜기/끄기 하나(`SetBadge`). 따라가면 원인에 닿게: 스킬 탭 → "스킬 설정" 버튼 → 관리 창의 배울 수 있는 줄. 캐릭터 탭 안은 버튼의 "가능" 모양이 그 역할 | 경로 문자열 트리(`"Character/Upgrade"`, 업계에 흔함)는 기각: 점이 몇 개인 지금 얻는 것이 없고 문자열 키는 4-3에서 Sorting Layer를 기각한 이유와 같다. 점이 많아지면 같은 파생 상태 위에 얹는다. "확인하면 꺼지는 점(새 것)"은 본 기록을 저장해야 해서 쓰는 곳이 생길 때 |

@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+
+// 상점 탭 Presenter(docs/SERVER_DESIGN.md 8-9, 8-11): 진짜 명령 서비스 + 가짜 서버(가짜 시계) + 가짜 View.
+// 버튼 모양(보석 부족·연결 끊김·데이터 없음), 미리 판정(보내지 않음), 뽑기 성공 → 결과 창, 무료 보석의 남은 시간, 확률, 버린 뒤.
+[TestFixture]
+public class ShopTabPresenterTests
+{
+    private sealed class FakeView : IShopTabView
+    {
+        public string Gems, Connection, FreeGemLabel;
+        public bool FreeGemAvailable;
+        public List<ShopProductRow> Products = new List<ShopProductRow>();
+        public readonly Dictionary<int, bool> ProductAvailable = new Dictionary<int, bool>();
+        public List<GachaOddsRow> Odds = new List<GachaOddsRow>();
+
+        public event Action FreeGemTapped;
+        public event Action<int> ProductTapped;
+
+        public void SetGems(string text) => Gems = text;
+        public void SetConnection(string text) => Connection = text;
+        public void SetFreeGem(string label, bool available) { FreeGemLabel = label; FreeGemAvailable = available; }
+        public void SetProducts(IReadOnlyList<ShopProductRow> products) => Products = products.ToList();
+        public void SetProductAvailable(int productId, bool available) => ProductAvailable[productId] = available;
+        public void SetOdds(IReadOnlyList<GachaOddsRow> odds) => Odds = odds.ToList();
+
+        public void TapProduct(int id) => ProductTapped?.Invoke(id);
+        public void TapFreeGem() => FreeGemTapped?.Invoke();
+        public bool HasListeners => FreeGemTapped != null || ProductTapped != null;
+    }
+
+    private TestServer kit;
+    private FakeGameServer fake;
+    private CountingServer sent;
+    private ServerOwnedState state;
+    private ServerCommandService service;
+    private FakeView view;
+    private FakeToasts toasts;
+    private FakeDialogs dialogs;
+    private FakeInputBlock block;
+    private ShopTabPresenter presenter;
+    private readonly List<IReadOnlyList<GachaPull>> results = new List<IReadOnlyList<GachaPull>>();
+
+    [SetUp]
+    public void SetUp()
+    {
+        kit = new TestServer();
+        results.Clear();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        presenter?.Dispose();
+        kit.Dispose();
+    }
+
+    private void Create(long initialGems = 3000, bool refresh = true)
+    {
+        kit.Rules = new FakeServerRules(initialGems, 300, 3_600_000);
+        fake = kit.NewServer(TestServer.Instant);
+        sent = new CountingServer(fake);
+        state = kit.NewState();
+        service = kit.NewService(sent, state);
+        view = new FakeView();
+        toasts = new FakeToasts();
+        dialogs = new FakeDialogs();
+        block = new FakeInputBlock();
+        presenter = new ShopTabPresenter(view, service, state, kit.Products, kit.Equipment,
+            new ServerCommandFlow(service, block.Acquire, dialogs, toasts), toasts, results.Add);
+        if (refresh)
+        {
+            service.RefreshState();
+            service.Tick();
+        }
+    }
+
+    [Test]
+    public void WithoutData_GemsAreADash_AndEverythingCanBePressed()
+    {
+        Create(refresh: false);
+        Assert.AreEqual(EquipmentText.NoDataGems, view.Gems);
+        Assert.IsTrue(view.ProductAvailable[1]);
+        Assert.IsTrue(view.ProductAvailable[2]);
+        Assert.AreEqual(ShopTabPresenter.FreeGemUnknownLabel, view.FreeGemLabel);
+        Assert.IsTrue(view.FreeGemAvailable, "서버가 판정한다");
+
+        view.TapProduct(2); // 데이터가 없으면 모른다: 보낸다
+        Assert.AreEqual(1, sent.Sent.Count(r => r.kind == ServerRequestKind.Gacha));
+    }
+
+    [Test]
+    public void Products_AreBuiltFromTheTable_AndOddsFromTheWeights()
+    {
+        Create();
+        CollectionAssert.AreEqual(new[] { 1, 2 }, view.Products.Select(p => p.ProductId));
+        Assert.AreEqual(ShopTabPresenter.FormatCost(2700), view.Products[1].Cost);
+
+        CollectionAssert.AreEqual(new[] { "장비1", "장비2", "장비3" }, view.Odds.Select(o => o.Name), "가중치 0인 장비 4는 없다");
+        CollectionAssert.AreEqual(new[] { "60.00%", "30.00%", "10.00%" }, view.Odds.Select(o => o.Percent));
+    }
+
+    [Test]
+    public void NotEnoughGems_LooksUnavailable_AndTapIsJudgedHere_WithoutSending()
+    {
+        Create(initialGems: 1000);
+        Assert.AreEqual("1,000", view.Gems);
+        Assert.IsTrue(view.ProductAvailable[1]);
+        Assert.IsFalse(view.ProductAvailable[2], "2700 > 1000");
+
+        int before = sent.Sent.Count;
+        view.TapProduct(2);
+        Assert.AreEqual(before, sent.Sent.Count, "보내지 않는다");
+        CollectionAssert.AreEqual(new[] { "보석이 부족합니다" }, toasts.Shown);
+        Assert.AreEqual(0, block.Active);
+    }
+
+    [Test]
+    public void Gacha_Success_OpensTheResult_GemsFollow_NoToast()
+    {
+        Create();
+        view.TapProduct(2);
+        Assert.AreEqual(1, block.Active, "응답까지 막는다");
+        CollectionAssert.IsEmpty(results);
+
+        service.Tick();
+
+        Assert.AreEqual(0, block.Active);
+        Assert.AreEqual(1, results.Count);
+        Assert.AreEqual(10, results[0].Count);
+        Assert.AreEqual("300", view.Gems);
+        Assert.IsFalse(view.ProductAvailable[2]);
+        CollectionAssert.IsEmpty(toasts.Shown);
+    }
+
+    [Test]
+    public void Offline_LooksUnavailable_WithANote_ButTapStillSends()
+    {
+        Create();
+        fake.Network = new NetworkSimulation(0d, 0d, 0d, true);
+        service.RefreshState();
+        kit.RunUntil(service, 1.0); // 조회가 두 번 다 연결 실패 → Offline
+        Assert.AreEqual(ShopTabPresenter.OfflineNote, view.Connection);
+        Assert.IsFalse(view.ProductAvailable[1]);
+        Assert.IsFalse(view.FreeGemAvailable);
+
+        int before = sent.Sent.Count;
+        view.TapProduct(1);
+        Assert.Greater(sent.Sent.Count, before, "보내는 것이 곧 연결 확인이다");
+        kit.RunUntil(service, 2.0);
+        Assert.IsTrue(dialogs.IsOpen, "결과를 모른다 → 확인창");
+        Assert.AreEqual("서버에 연결할 수 없습니다", dialogs.Asked[0].Title);
+
+        fake.Network = TestServer.Instant;
+        dialogs.Answer(true); // 다시 시도
+        service.Tick();
+        Assert.AreEqual(1, results.Count);
+        Assert.AreEqual("", view.Connection);
+        Assert.IsTrue(view.ProductAvailable[1]);
+    }
+
+    [Test]
+    public void FreeGem_Ready_Claim_ThenCountsDown()
+    {
+        Create();
+        Assert.IsTrue(view.FreeGemAvailable);
+        Assert.AreEqual(ShopTabPresenter.FormatFreeGemReady(300), view.FreeGemLabel);
+
+        view.TapFreeGem();
+        service.Tick();
+        Assert.AreEqual("3,300", view.Gems);
+        Assert.IsFalse(view.FreeGemAvailable);
+        Assert.AreEqual("무료 보석 1:00:00", view.FreeGemLabel);
+
+        kit.Advance(1.0);
+        presenter.Tick();
+        Assert.AreEqual("무료 보석 59:59", view.FreeGemLabel, "초가 바뀌면 다시 그린다");
+
+        int before = sent.Sent.Count;
+        view.TapFreeGem();
+        Assert.AreEqual(before, sent.Sent.Count, "아직이면 보내지 않는다");
+        CollectionAssert.AreEqual(new[] { "아직 받을 수 없습니다" }, toasts.Shown);
+
+        kit.RunUntil(service, 3600.0, step: 10);
+        presenter.Tick();
+        Assert.IsTrue(view.FreeGemAvailable, "그 시각을 지나면 받을 수 있다");
+    }
+
+    [Test]
+    public void Disposed_WhileWaiting_ReleasesTheBlock_AndOpensNothing()
+    {
+        Create();
+        view.TapProduct(1);
+        presenter.Dispose();
+        Assert.AreEqual(0, block.Active);
+        Assert.IsFalse(view.HasListeners);
+
+        service.Tick();
+        CollectionAssert.IsEmpty(results, "버린 뒤에는 결과 창을 열지 않는다");
+        Assert.AreEqual(2700, state.Gems.Value, "상태는 서버 응답으로 맞는다");
+        presenter = null;
+    }
+
+    [Test]
+    public void Formats()
+    {
+        Assert.AreEqual("무료 보석 0:05", ShopTabPresenter.FormatFreeGemWaiting(5));
+        Assert.AreEqual("무료 보석 2:00:00", ShopTabPresenter.FormatFreeGemWaiting(7200));
+        Assert.AreEqual("무료 보석 0:00", ShopTabPresenter.FormatFreeGemWaiting(-3));
+        Assert.AreEqual("12.35%", ShopTabPresenter.FormatPercent(0.123456));
+        Assert.AreEqual("보석 2,700", ShopTabPresenter.FormatCost(2700));
+    }
+}

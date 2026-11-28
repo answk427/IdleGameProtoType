@@ -1,7 +1,7 @@
 # 서버 판정 대비 설계
 
 서버가 일부 결과를 판정하게 될 때를 대비한 구조. UI 쪽 설계는 [UI_DESIGN.md](UI_DESIGN.md)를 따른다.
-**상태: 설계 확정. 대부분은 "첫 서버 기능이 들어올 때 붙일 자리와 규칙"이며, 지금 구현할 것은 6장의 일부뿐이다.** 첫 서버 기능(4차 가챠)의 상세 설계는 8장(2026-11-27 승인. 1~3단계(저장, 데이터, 서버) 구현 2026-11-28, 4단계(UI)부터 남음).
+**상태: 설계 확정. 대부분은 "첫 서버 기능이 들어올 때 붙일 자리와 규칙"이며, 지금 구현할 것은 6장의 일부뿐이다.** 첫 서버 기능(4차 가챠)의 상세 설계는 8장(2026-11-27 승인. 1~5단계 구현·검증 2026-11-28, S24 실기기 확인만 남음).
 
 ## 0. 전제 (현재 코드 기준)
 
@@ -105,7 +105,7 @@ ISaveStorage                        IGameServer       ServerOwnedState (서버 �
 - (4차, 8장) 릴리스 빌드도 기기 안의 가짜 서버를 쓴다. 서버 소유 데이터가 기기의 파일에 있어 변조를 막지 못한다. 서버 상태 캐시(S4)를 고치면 오프라인 동안 보유 효과가 부풀고, 연결되면 서버 값으로 돌아온다.
 - (4차, S8) 뽑기 응답을 기다리는 중에 앱이 꺼지면 그 결과 창은 다시 볼 수 없다. 보석·장비는 다음 시작의 조회로 서버와 맞는다.
 
-## 8. 4차 상세 설계: 가챠와 서버 대비 부품 (2026-11-27 승인, 결정 8-13. 3단계까지 구현, 8-14)
+## 8. 4차 상세 설계: 가챠와 서버 대비 부품 (2026-11-27 승인, 결정 8-13. 4단계까지 구현, 8-14·8-15)
 
 서버가 판정하는 첫 기능(가챠)과 그 기능이 쓰는 서버 대비 부품의 상세 설계다. 둘을 같이 만드는 이유는 [UI_DESIGN.md](UI_DESIGN.md) 9장 "4차 가챠를 따로 두는 이유"(부르는 코드가 없는 가짜 서버는 검증할 수 없다)다. 1~6장의 규칙은 그대로이고, 이 장은 그 규칙을 지금 코드(5-C 뒤, `8dd3b19`)에 어떻게 놓을지 정한다.
 
@@ -338,8 +338,8 @@ Android S24: 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 
 | 1 저장 (**완료 2026-11-28**, 8-8 "구현") | 세이브 버전, 원자적 쓰기(동작이 바뀌지 않음) | 테스트, 기존 세이브가 그대로 읽힘, 기준선 |
 | 2 데이터 (**완료 2026-11-28**, 8-3 "구현") | 엑셀 시트 둘·콘텐츠 행, 행·표·Syncer, 데이터 검사 | 변환 한 바퀴, 검사 에러 0 |
 | 3 서버 (**완료 2026-11-28**, 8-14) | 계약, `ServerOwnedState`, 보유 효과 → 능력치, 명령 서비스, FakeServer 어셈블리, App 조립(캐시, `Pump`/`Tick`, 시작 조회), 개발자 도구 | 위 테스트, 기준선(보유 효과 0) |
-| 4 UI | `ServerCommandFlow`, 상점 탭·결과 창·장비 탭, 탭 연결·레드닷, 프리팹·`WindowRegistry` | Presenter 테스트, 사본 플레이 |
-| 5 검증·문서 | S24, 릴리스 빌드(FakeServer 있음, DevTools 없음), CLAUDE.md·README·TODO·UI_DESIGN·DEV_TOOLS | |
+| 4 UI (**완료 2026-11-28**, 8-15) | `ServerCommandFlow`, 상점 탭·결과 창·장비 탭, 탭 연결·레드닷, 프리팹·`WindowRegistry` | Presenter 테스트, 사본 플레이 |
+| 5 검증·문서 (**S24 빼고 완료 2026-11-28**, 8-15 끝) | S24, 릴리스 빌드(FakeServer 있음, DevTools 없음), CLAUDE.md·README·TODO·UI_DESIGN·DEV_TOOLS | S24는 테스트 기기가 없어 사용자 결정으로 건너뜀(남은 일, TODO) |
 
 1, 3, 4 단계 뒤에 멈춰 커밋할지 묻는다(커밋은 지시가 있을 때만).
 
@@ -388,6 +388,22 @@ Android S24: 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 
 - **개발자 도구:** 서버 묶음(보석 +3000, 서버 초기화, 지연·유실·오프라인, 상태 조회). 뽑기·무료 보석 버튼은 상점 탭(4단계) 몫이라 넣지 않았다(코드에서는 `DevTools.Commands.ServerCommands`). 도구가 쓰는 Game internal은 여전히 `GrantReward` 하나다(구조 테스트).
 - **관찰(고치지 않음):** `DevBackupStore`의 파일 이름이 `DateTime.Now`다(1장 규칙 3 "실제 시각은 `IClock`"에서 벗어나지만 게임 규칙이 아니라 파일 이름이다). 서버 DB 백업도 그 이름을 쓴다.
 - **검증:** 사본 지문 `6f7856b28590`. 사용자 에디터 컴파일 오류 0. 사본 테스트 559개 통과(새 78개: `ServerStateFormatTests` 18, `ServerOwnedStateTests` 10, `FakeGameServerTests` 23, `ServerCommandServiceTests` 22(무작위 장시간 시드 6개: 서버 보석 장부, 같은 요청 ID는 한 번만 처리, 클라이언트 리비전이 줄지 않음, 모든 명령이 상한 시간 안에 끝남, 끝에 클라이언트 = 서버), `EquipmentBonusStatsTests` 4, `ArchitectureTests` 1). 일부러 넣은 위반이 걸림: 리비전 순서 규칙을 빼면 순서·변화 알림·무작위 시험이, 요청 ID 기록을 끄면 같은 ID·재시도·기록 상한·무작위 시험이 실패. 기준선(보유 효과 0): 씬 없는 실행과 사본 플레이 30fps / 120fps / 렉 섞기 150초가 모두 268줄 `cb06dd14e3a4ad7f`, 플레이 콘솔 에러 0(가짜 서버가 새 계정을 만들고 캐시를 씀). 사본 플레이(`claude` 프로필, 개발자 도구 명령과 서버 명령을 코드로, 화면은 4단계): 지연 2초·응답 유실 100%에서 뽑기 → 배속 x10이어도 실제 6.50초에 `Timeout`(서버는 처리함, 클라이언트 보석 그대로) → 유실 0으로 같은 요청 ID 다시 시도 → 성공, 차감 300 한 번, 보유 효과가 능력치에 들어감(HP 1200 → 1250) → 오프라인 → `NetworkError` → 보석 지급 → 상태 조회로 클라이언트 = 서버 → 서버 초기화 → 보석·장비만 처음으로(리비전 2 → 3, 레벨 그대로, HP 1200, 서버 DB 백업은 `dev_backups/server/`) → 캐시 = 서버 DB. 빌드 직전 검사 두 가지(데이터 검사, 씬 구성 검사)를 직접 돌려 오류 0, 서버 설정 연결을 빼거나 최대 대기를 10.5초로 하면 씬 구성 검사가 걸림. 사용자 세이브 MD5 그대로, 검증으로 생긴 서버 DB·캐시·프로필은 지움. Windows 릴리스 빌드 성공(데이터 검사·씬 구성 검사 통과, 에러 0, 경고 1개는 전부터 있던 `EncounterDirector.stallReportedFor`), 빌드에 `IdleGameProtoType.FakeServer.dll`과 `FakeServerSettings.asset`이 있고 `DevTools.dll`은 없다. Android 확인(일시정지 중 실제 시간, 실제 터치)은 5단계다.
+
+### 8-15. 4단계 구현 (2026-11-28)
+
+8-9 설계 그대로다(어긋난 곳 없음). 지금 코드의 설명은 [CODEBASE.md](CODEBASE.md) "서버"의 "화면".
+
+| 자리 | 파일 |
+|---|---|
+| UI/Server | `ServerCommandFlow.cs`(서버 명령의 UI 규칙 한 곳), `EquipmentText.cs`(장비 이름·효과 문장, 등급 색) |
+| UI/Tabs | `ShopTabWindow`·`IShopTabView`·`ShopTabPresenter`·`ShopProductItem`, `EquipmentTabWindow`·`EquipmentTabPresenter`(+ `IEquipmentTabView`)·`EquipmentListItem` |
+| UI/Gacha | `GachaResultWindow`, `GachaResultPresenter`(+ `GachaResultArgs`, `IGachaResultView`) |
+| UI/Core | `UIRoot.BindGame(game, presentation, serverCommands)`: 세 창의 Bind(Presenter마다 `ServerCommandFlow` 하나), 탭 짝(상점 ↔ Shop, 레드닷 = `FreeGemReady`, 장비 ↔ Equipment) |
+| 프리팹 | `Assets/UI/Prefabs/Panels/ShopTabWindow`·`EquipmentTabWindow`·`GachaResultWindow`, `Assets/UI/Prefabs/ShopProductItem`·`EquipmentListItem`(사용자 에디터에서 코드로 만들었다: 앵커 배치, 맑은 고딕 SDF, `UIButton`), `WindowRegistry`에 셋 등록 |
+
+- **정한 것(8-9가 정하지 않은 것):** 무료 보석도 보석 부족과 같은 미리 판정을 받는다(서버 시각 추정으로 아직이면 보내지 않고 "아직 받을 수 없습니다"). 흐름이 결과를 모르는 채 버려지면(탭을 닫음) 확인창 없이 포기한다(상태 조회). 확인창에서 "다시 시도"를 눌렀는데 그 사이 다른 명령이 이 명령을 포기시켰으면 "연결되면 결과가 반영됩니다"로 끝낸다. 결과 창의 목록과 상점의 확률은 줄마다 프리팹을 두지 않고 TMP 서식 있는 글 한 칸에 그린다(연출은 최소).
+- **검증:** 사본 지문 `5ede8c6916cd`. 사용자 에디터 컴파일 오류 0, 씬 구성 검사 오류 0(창 목록에 새 창 셋). 사본 테스트 587개 통과(새 28개: `ServerCommandFlowTests` 15(모든 길에서 차단이 풀림, 다시 시도 = 같은 요청 ID, 거절 이유 → 문장, 성공은 토스트 없음, 기다리는 중·확인창 중 버림), `ShopTabPresenterTests` 8(진짜 명령 서비스 + 가짜 서버: 버튼 모양 셋, 보내지 않는 미리 판정, 결과 창, 무료 보석 남은 시간, 버린 뒤), `ServerWindowPresenterTests` 5(결과 창, 장비 탭). `UIButtonTests`가 새 프리팹도 훑는다). 사본 플레이(`claude` 프로필, 탭바·버튼이 내는 사건으로 누르고 화면을 찍음): 상점 탭(보석 3,000, 무료 보석 +300, 레드닷 켜짐, 확률 6줄) → 10회 → 결과 창(등급 색, NEW), 차감 2,700 → 장비 탭(효과 합, 0개 흐림, 전투 능력치에 들어감) → 지연 2초·응답 유실 100%로 1회 → 기다리는 동안 입력 차단 `Server:Gacha` → 6.5초에 확인창 "서버 응답이 없습니다"(상품 버튼 모양만 불가, "연결 필요") → 유실 0으로 "다시 시도" → 결과 창, 차감 300 한 번 → 무료 보석 → 남은 시간 59:59, 레드닷 꺼짐 → 오프라인으로 1회 → 확인창 "서버에 연결할 수 없습니다" → 취소 → 토스트 "연결되면 결과가 반영됩니다", 차감 0, 차단 풀림. 보석이 모자라면 보내지 않고 "보석이 부족합니다"(첫 판에서 우연히 확인). 콘솔 에러 0, 사용자 세이브 MD5 그대로, 검증으로 생긴 서버 DB·캐시·프로필은 지움. Android(S24 실제 터치·뒤로가기, 일시정지 중 실제 시간)는 5단계다.
+- **5단계(2026-11-28, S24 빼고):** 사본에서 릴리스 빌드 둘. Windows(에러 0, 경고 0)와 Android(IL2CPP APK 44MB, 에러 0, 경고 2: 디버그 심볼 안내와 전부터 있던 `EncounterDirector.stallReportedFor`) 모두 성공했고, 데이터 검사·씬 구성 검사(창 8개)를 통과했다. 두 빌드의 스크립트 어셈블리 목록에 `IdleGameProtoType.FakeServer`는 있고 `IdleGameProtoType.DevTools`는 없다(APK는 `ScriptingAssemblies.json`으로 봤다). 문서: README(핵심 설계 7, 게임플레이, 구조도·어셈블리 그림, 11절 "서버 판정 대비: 가챠", 테스트 수, 알려진 한계), UI_DESIGN 9장, CLAUDE.md·CODEBASE·DEV_TOOLS·TODO. **S24 확인은 하지 않았다**(이 PC에 테스트 기기가 없어 사용자 결정으로 건너뜀): 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 앱 내렸다 올리기(`realtimeSinceStartup`이 일시정지 동안 흐르는지), 기다리는 중 앱 종료 → 다시 시작 → 보석·장비가 서버 DB와 같음, 스피너, Android에서 `File.Replace`가 원자적인지.
 
 ## 9. 결정 변경 이력
 

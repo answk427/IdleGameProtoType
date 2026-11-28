@@ -8,7 +8,8 @@ using UnityEngine.InputSystem;
 // - Prepare: 창 시스템(정렬 구분, 입력 차단, WindowManager, 뒤로가기, 토스트, 확인창)과 세션이 필요 없는 창
 //   (세이브 오류 창, 확인창).
 //   GameInitializer가 참조 검사 직후 항상 부른다. 그래서 창 시스템은 시작의 성공과 실패가 같은 코드로 준비된다.
-// - BindGame: 게임이 시작될 때만. 게임(Game)이 필요한 것(HUD Presenter, 탭과 스킬 창, 페이드).
+// - BindGame: 게임이 시작될 때만. 게임(Game)과 서버 명령(IServerCommands)이 필요한 것(HUD Presenter, 탭과 스킬 창, 상점·장비 탭과
+//   뽑기 결과 창, 페이드).
 // 시작에 실패하면(세이브를 읽지 못함 등) BindGame 대신 ShowSaveError를 부른다. HUD 위젯은 Presenter가 없으면 숨어 있거나
 // (값을 보이는 위젯) 아무 일도 하지 않는다(탭바).
 //
@@ -111,10 +112,12 @@ public class UIRoot : MonoBehaviour
         return true;
     }
 
-    // 게임이 시작될 때만 부른다(Prepare 뒤). UI는 게임(Game: 진행도, 흐름, 플레이어 전투 상태와 명령)과 그림 자산(Presentation: 스킬 아이콘)만 본다.
+    // 게임이 시작될 때만 부른다(Prepare 뒤). UI는 게임(Game: 진행도, 서버 소유 상태, 흐름, 플레이어 전투 상태와 명령), 서버 명령
+    // (IServerCommands: 뽑기·무료 보석, docs/SERVER_DESIGN.md 8-9)과 그림 자산(Presentation: 스킬 아이콘)만 본다.
     // 뷰 객체(GameObject)를 거치지 않는다(docs/COMBAT_ARCHITECTURE.md 12절 D45).
-    public void BindGame(Game game, Presentation presentation)
+    public void BindGame(Game game, Presentation presentation, IServerCommands serverCommands)
     {
+        if (serverCommands == null) throw new ArgumentNullException(nameof(serverCommands));
         if (isGameBound) return;
         if (windows == null)
         {
@@ -125,7 +128,8 @@ public class UIRoot : MonoBehaviour
 
         fadeController.Initialize(inputBlocker, game.Flow);
         BindGameWindows(game.Session, presentation.Skills, game.Player);
-        BindHudWidgets(game.Session, game.Player, game.Flow);
+        BindServerWindows(game, serverCommands);
+        BindHudWidgets(game.Session, game.Player, game.Flow, serverCommands);
     }
 
     // 시작을 멈췄다는 안내(System 구분, 닫는 길 없음). 게임 종료 버튼만 있다.
@@ -193,8 +197,25 @@ public class UIRoot : MonoBehaviour
 
     private void OpenSkillManage() => windows.Open<SkillManageWindow>(new SkillManageArgs());
 
+    // 서버가 판정하는 기능의 창(docs/SERVER_DESIGN.md 8-9). 서버 소유 상태는 읽기만 하고, 바꾸는 것은 서버 명령(응답)이다.
+    // 서버 명령의 UI 규칙(입력 차단, 거절 토스트, 응답 없음 확인창)은 Presenter마다 하나씩 갖는 ServerCommandFlow다(Presenter와 함께 버려진다).
+    private void BindServerWindows(Game game, IServerCommands serverCommands)
+    {
+        ServerCommandFlow NewFlow() => new ServerCommandFlow(serverCommands, reason => inputBlocker.Acquire(reason), dialogs, toasts);
+
+        windows.Bind<ShopTabWindow, ShopTabArgs>((view, args, window) =>
+            new ShopTabPresenter(view, serverCommands, game.Server, game.Data.Gacha, game.Data.Equipment, NewFlow(), toasts,
+                pulls => windows.Open<GachaResultWindow>(new GachaResultArgs(pulls))));
+
+        windows.Bind<GachaResultWindow, GachaResultArgs>((view, args, window) =>
+            new GachaResultPresenter(view, args, game.Data.Equipment, window));
+
+        windows.Bind<EquipmentTabWindow, EquipmentTabArgs>((view, args, window) =>
+            new EquipmentTabPresenter(view, game.Server, game.Data.Equipment));
+    }
+
     // 씬에 배치된 HUD 위젯. 창이 아니라 WindowManager를 거치지 않고, Presenter의 수명은 UIRoot와 같다.
-    private void BindHudWidgets(GameSession session, PlayerCombat player, IEncounterFlow flow)
+    private void BindHudWidgets(GameSession session, PlayerCombat player, IEncounterFlow flow, IServerCommands serverCommands)
     {
         // 보스전 남은 시간은 흐름의 제한 시각과 시뮬레이션 시계로 계산한다(매 프레임 값, Tick).
         PlayerHudPresenter hudPresenter = new PlayerHudPresenter(playerHud, session.Stats, session.Gold, player.Hp,
@@ -217,6 +238,9 @@ public class UIRoot : MonoBehaviour
         {
             [UITabType.Character] = Tab(GameContent.Character, () => windows.Open<CharacterTabWindow>(new CharacterTabArgs()), characterBadge),
             [UITabType.Skill] = Tab(GameContent.Skill, () => windows.Open<SkillTabWindow>(new SkillTabArgs()), session.Stats.HasLearnableSkill),
+            // 상점 탭 레드닷 = 무료 보석을 받을 수 있음(서버 시각 추정, 그 시각을 지날 때 명령 서비스의 Tick이 다시 계산한다). 장비 탭은 레드닷이 없다.
+            [UITabType.Shop] = Tab(GameContent.Shop, () => windows.Open<ShopTabWindow>(new ShopTabArgs()), serverCommands.FreeGemReady),
+            [UITabType.Equipment] = Tab(GameContent.Equipment, () => windows.Open<EquipmentTabWindow>(new EquipmentTabArgs()), null),
         };
         new TabBarPresenter(tabBar, tabs, () => windows.CloseBelow(UISortBand.System), toasts).AddTo(disposables);
     }

@@ -142,7 +142,7 @@ public class GameInitializer : MonoBehaviour
         effects.Bind(game.World, runner.View.Views, presentation, pools);
         cameraRig.Bind(game.World, runner.View.Views);
         background.Bind(game.Flow.CurrentStageNumber, presentation);
-        uiRoot.BindGame(game, presentation);
+        uiRoot.BindGame(game, presentation, serverCommands);
         runner.Run(game, storage, serverCommands, serverCache);
 
         game.Begin();
