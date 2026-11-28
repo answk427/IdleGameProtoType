@@ -9,7 +9,8 @@
         "IdleGameProtoType.UI",
         "IdleGameProtoType.App",
         "IdleGameProtoType.FakeServer",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

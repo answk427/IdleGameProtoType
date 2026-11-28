@@ -1,17 +1,24 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.UI;
 
-// 개발자 도구 패널(IMGUI, docs/DEV_TOOLS.md T3). 명령은 DevCommands가 하고 여기는 그리기만 한다.
+// 개발자 도구 패널의 내용(docs/DEV_TOOLS.md T3, T7). 명령은 DevCommands가 하고 여기는 보이기와 누르기만 한다.
 //
-// 게임 UI 규칙("새 팝업은 UIWindow")의 예외다. 릴리스 빌드에서 통째로 빠져야 해서 에셋(프리팹, WindowRegistry 등록)을
-// 가질 수 없다. 크기는 화면 짧은 변 360을 기준(1dp)으로 맞춰 손가락으로 누를 수 있게 한다.
-// 덮어쓰는 명령(레벨 지정, 새로 시작, 복원)은 두 번 눌러야 실행된다.
+// 게임 UI 규칙("새 창은 UIWindow")의 예외다. 릴리스 빌드에서 통째로 빠져야 해서 에셋을 가질 수 없어, 코드로 만든 uGUI다(DevUi).
+// 2026-11-28까지는 IMGUI였는데, IMGUI와 uGUI가 같은 터치를 따로 처리해 패널을 여닫는 터치가 밑의 모달을 닫았다. 입력을 하나(uGUI)로 했다.
+// 덮어쓰는 명령(레벨 지정, 새로 시작, 복원, 서버 초기화)은 두 번 눌러야 실행된다.
+// 보이는 값(상태 줄, 서버 상태, 선택 표시)은 RefreshIntervalSeconds마다와 누른 직후에 다시 쓴다(매 프레임 글을 만들면 할당이 생긴다).
 public sealed class DevPanel
 {
     private const float ConfirmSeconds = 3f;
+    private const float RefreshIntervalSeconds = 0.2f;
     private const int BackupsShown = 4;
     private const long GemsPerGrant = 3000;
+    private const float StepButtonWidth = 44f;
+    private const float RowLabelWidth = 88f;
+    private const string ConfirmAgainLabel = "한 번 더 누르면 실행";
     private static readonly double[] Latencies = { 0d, 0.5d, 2d };
     private static readonly double[] LossRates = { 0d, 0.5d, 1d };
 
@@ -19,25 +26,57 @@ public sealed class DevPanel
     private readonly HitboxOverlay overlay;
     private readonly UIStateOverlay uiOverlay;
 
-    private GUIStyle panelLabel, lineLabel, rowLabel, rowLabelLeft, button, warnButton, selectedButton, title, section;
-    private int stylesForSize = -1;
-    private Vector2 scroll;
+    private readonly Text statusLine;
+    private readonly Text messageLine;
+    private readonly Text stageLabel;
+    private readonly Text levelLabel;
+    private readonly Text serverLine;
+    private readonly Text noBackupsLine;
+    private readonly List<(string Key, DevButton Button, string Label)> confirmButtons = new List<(string, DevButton, string)>();
+    private readonly List<(DevButton Button, Func<bool> Selected)> choiceButtons = new List<(DevButton, Func<bool>)>();
+    private readonly List<(DevButton Button, Func<string> Label, Func<bool> On, Color OnColor)> toggleButtons = new List<(DevButton, Func<string>, Func<bool>, Color)>();
+    private readonly GameObject[] backupRows = new GameObject[BackupsShown];
+    private readonly Text[] backupLabels = new Text[BackupsShown];
 
     private int targetStage;
     private int targetLevel;
     private string pendingConfirm;
     private float pendingUntil;
+    private float nextRefreshAt;
     private IReadOnlyList<string> backupList = new List<string>();
 
-    public DevPanel(DevCommands commands, HitboxOverlay overlay, UIStateOverlay uiOverlay)
+    // area: 패널 자리(DevScreen.PanelArea). close: 닫기 버튼. 오버레이는 없을 수 있다(시험).
+    public DevPanel(DevCommands commands, HitboxOverlay overlay, UIStateOverlay uiOverlay, RectTransform area, Action close)
     {
-        this.commands = commands;
+        this.commands = commands ?? throw new ArgumentNullException(nameof(commands));
         this.overlay = overlay;
         this.uiOverlay = uiOverlay;
-    }
 
-    // 화면 짧은 변 360 기준의 1dp(화면 픽셀).
-    public static float Unit => Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height) / 360f);
+        VerticalLayoutGroup frame = area.gameObject.AddComponent<VerticalLayoutGroup>();
+        frame.padding = new RectOffset(8, 8, 8, 8);
+        frame.spacing = 2f;
+        frame.childControlWidth = true;
+        frame.childControlHeight = true;
+        frame.childForceExpandWidth = true;
+        frame.childForceExpandHeight = false;
+
+        RectTransform header = DevUi.Row(area);
+        Text title = DevUi.RowText(header, "개발자 도구", TextAnchor.MiddleLeft);
+        title.fontSize = DevUi.TitleTextSize;
+        title.fontStyle = FontStyle.Bold;
+        DevUi.Button(header, "닫기", close, RowLabelWidth);
+
+        // 상태와 결과는 한 줄 고정 높이: 글이 길어져도 아래 버튼이 손가락 밑에서 움직이지 않게.
+        statusLine = DevUi.Line(area, "");
+        messageLine = DevUi.Line(area, "");
+
+        RectTransform content = Scroll(area);
+        stageLabel = BuildStage(content);
+        levelLabel = BuildProgress(content);
+        serverLine = BuildServer(content);
+        BuildTimeAndView(content);
+        noBackupsLine = BuildSave(content); // 백업 목록은 길이가 바뀌므로 맨 아래(위의 버튼 자리를 밀지 않게)
+    }
 
     public void OnOpened()
     {
@@ -45,180 +84,187 @@ public sealed class DevPanel
         targetLevel = commands.Session.Stats.Level.Value;
         pendingConfirm = null;
         RefreshBackups();
+        Refresh();
     }
 
-    // 닫혀 있을 때의 DEV 버튼(골드 표시 아래 오른쪽, 게임 UI가 없는 자리). 눌리면 true.
-    public bool DrawToggleButton()
+    // 열려 있는 동안 매 프레임(DevTools.Update). 다시 쓰기는 간격마다만 한다.
+    public void Tick()
     {
-        EnsureStyles();
-        float u = Unit;
-        Rect safe = SafeRect();
-        var rect = new Rect(safe.xMax - 72f * u, Screen.height * 0.16f, 64f * u, 40f * u);
-
-        GUI.color = new Color(1f, 1f, 1f, 0.7f);
-        bool pressed = GUI.Button(rect, "DEV", button);
-        GUI.color = Color.white;
-        return pressed;
-    }
-
-    // 열린 패널. 닫기를 누르면 false.
-    public bool DrawPanel()
-    {
-        EnsureStyles();
-        float u = Unit;
-        Rect safe = SafeRect();
-        var area = new Rect(safe.x + 8f * u, safe.y + 8f * u, safe.width - 16f * u, Mathf.Min(safe.height * 0.8f, 700f * u));
-
-        GUI.color = new Color(0f, 0f, 0f, 0.95f);
-        GUI.DrawTexture(area, Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        bool keepOpen = true;
-        GUILayout.BeginArea(new Rect(area.x + 8f * u, area.y + 8f * u, area.width - 16f * u, area.height - 16f * u));
-
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("개발자 도구", title);
-        GUILayout.FlexibleSpace();
-        if (GUILayout.Button("닫기", button, GUILayout.Width(88f * u))) keepOpen = false;
-        GUILayout.EndHorizontal();
-
-        // 상태와 결과는 한 줄 고정 높이: 글이 길어져도 아래 버튼이 손가락 밑에서 움직이지 않게.
-        GUILayout.Label(Status(), lineLabel);
-        GUILayout.Label(string.IsNullOrEmpty(commands.LastMessage) ? " " : commands.LastMessage, lineLabel);
-
-        scroll = GUILayout.BeginScrollView(scroll);
-        DrawStage();
-        DrawProgress();
-        DrawServer();
-        DrawTimeAndView();
-        DrawSave(); // 백업 목록은 길이가 바뀌므로 맨 아래(위의 버튼 자리를 밀지 않게)
-        GUILayout.EndScrollView();
-
-        GUILayout.EndArea();
-        return keepOpen;
+        if (Time.unscaledTime < nextRefreshAt) return;
+        Refresh();
     }
 
     // ── 묶음 ──
 
-    private void DrawStage()
+    private Text BuildStage(Transform content)
     {
-        GUILayout.Label("스테이지", section);
+        DevUi.Section(content, "스테이지");
+        RectTransform row = DevUi.Row(content);
+        DevUi.Button(row, "<", () => Act(() => { if (commands.HasStage(targetStage - 1)) targetStage--; }), StepButtonWidth);
+        Text label = DevUi.RowText(row, "", TextAnchor.MiddleCenter);
+        DevUi.Button(row, ">", () => Act(() => { if (commands.HasStage(targetStage + 1)) targetStage++; }), StepButtonWidth);
+        DevUi.Button(row, "이동", () => Act(() => commands.GoToStage(targetStage)));
 
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("<", button) && StageExists(targetStage - 1)) targetStage--;
-        GUILayout.Label($"스테이지 {targetStage}", rowLabel, GUILayout.ExpandWidth(true));
-        if (GUILayout.Button(">", button) && StageExists(targetStage + 1)) targetStage++;
-        if (GUILayout.Button("이동", button)) commands.GoToStage(targetStage);
-        GUILayout.EndHorizontal();
-
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("지금 스테이지 처음부터", button)) commands.RestartStage();
-        if (GUILayout.Button("보스 도전", button)) commands.ChallengeBoss();
-        GUILayout.EndHorizontal();
+        row = DevUi.Row(content);
+        DevUi.Button(row, "지금 스테이지 처음부터", () => Act(() => commands.RestartStage()));
+        DevUi.Button(row, "보스 도전", () => Act(() => commands.ChallengeBoss()));
+        return label;
     }
 
-    private void DrawProgress()
+    private Text BuildProgress(Transform content)
     {
-        GUILayout.Label("진행도", section);
+        DevUi.Section(content, "진행도");
+        RectTransform row = DevUi.Row(content);
+        DevUi.Button(row, "골드 x10", () => Act(commands.MultiplyGold));
+        DevUi.Button(row, "경험치 +1레벨분", () => Act(() => commands.AddExpForOneLevel()));
 
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("골드 x10", button)) commands.MultiplyGold();
-        if (GUILayout.Button("경험치 +1레벨분", button)) commands.AddExpForOneLevel();
-        GUILayout.EndHorizontal();
-
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("<", button)) targetLevel = Mathf.Max(1, targetLevel - 1);
-        GUILayout.Label($"레벨 {targetLevel}", rowLabel, GUILayout.ExpandWidth(true));
-        if (GUILayout.Button(">", button)) targetLevel = Mathf.Min(commands.MaxLevel, targetLevel + 1);
-        if (ConfirmButton("level", "레벨 지정") && commands.SetLevel(targetLevel)) RefreshBackups();
-        GUILayout.EndHorizontal();
+        row = DevUi.Row(content);
+        DevUi.Button(row, "<", () => Act(() => targetLevel = Mathf.Max(1, targetLevel - 1)), StepButtonWidth);
+        Text label = DevUi.RowText(row, "", TextAnchor.MiddleCenter);
+        DevUi.Button(row, ">", () => Act(() => targetLevel = Mathf.Min(commands.MaxLevel, targetLevel + 1)), StepButtonWidth);
+        ConfirmButton(row, "level", "레벨 지정", () => { if (commands.SetLevel(targetLevel)) RefreshBackups(); });
+        return label;
     }
 
-    // 가짜 서버의 관리 명령(docs/SERVER_DESIGN.md 8-5). 뽑기·무료 보석 버튼은 상점 탭(4단계)에 있다.
-    private void DrawServer()
+    // 가짜 서버의 관리 명령(docs/SERVER_DESIGN.md 8-5). 뽑기·무료 보석 버튼은 상점 탭에 있다.
+    private Text BuildServer(Transform content)
     {
-        GUILayout.Label("서버 (가짜 서버)", section);
-        GUILayout.Label(commands.ServerStatus(), lineLabel);
-        if (!commands.HasFakeServer) return;
+        DevUi.Section(content, "서버 (가짜 서버)");
+        Text status = DevUi.Line(content, "");
+        if (!commands.HasFakeServer) return status;
 
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button($"보석 +{GemsPerGrant}", button)) commands.GrantGems(GemsPerGrant);
-        if (GUILayout.Button("상태 조회", button)) commands.RefreshServerState();
-        if (ConfirmButton("server-reset", "서버 초기화")) commands.ResetServer();
-        GUILayout.EndHorizontal();
+        RectTransform row = DevUi.Row(content);
+        DevUi.Button(row, $"보석 +{GemsPerGrant}", () => Act(() => commands.GrantGems(GemsPerGrant)));
+        DevUi.Button(row, "상태 조회", () => Act(() => commands.RefreshServerState()));
+        ConfirmButton(row, "server-reset", "서버 초기화", () => commands.ResetServer());
 
-        NetworkSimulation network = commands.Network;
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("지연", rowLabelLeft, GUILayout.Width(88f * Unit));
-        foreach (double latency in Latencies)
-        {
-            if (GUILayout.Button($"{latency:0.#}초", network.LatencySeconds == latency ? selectedButton : button))
-                commands.SetNetwork(network.WithLatency(latency));
-        }
-        GUILayout.EndHorizontal();
+        ChoiceRow(content, "지연", Latencies, v => $"{v:0.#}초",
+            v => commands.Network.LatencySeconds == v, v => commands.SetNetwork(commands.Network.WithLatency(v)));
+        ChoiceRow(content, "요청 유실", LossRates, v => $"{v:P0}",
+            v => commands.Network.RequestLossRate == v, v => commands.SetNetwork(commands.Network.WithRequestLoss(v)));
+        ChoiceRow(content, "응답 유실", LossRates, v => $"{v:P0}",
+            v => commands.Network.ResponseLossRate == v, v => commands.SetNetwork(commands.Network.WithResponseLoss(v)));
 
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("요청 유실", rowLabelLeft, GUILayout.Width(88f * Unit));
-        foreach (double rate in LossRates)
-        {
-            if (GUILayout.Button($"{rate:P0}", network.RequestLossRate == rate ? selectedButton : button))
-                commands.SetNetwork(network.WithRequestLoss(rate));
-        }
-        GUILayout.EndHorizontal();
-
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("응답 유실", rowLabelLeft, GUILayout.Width(88f * Unit));
-        foreach (double rate in LossRates)
-        {
-            if (GUILayout.Button($"{rate:P0}", network.ResponseLossRate == rate ? selectedButton : button))
-                commands.SetNetwork(network.WithResponseLoss(rate));
-        }
-        GUILayout.EndHorizontal();
-
-        if (GUILayout.Button(network.Offline ? "오프라인: 켬" : "오프라인: 끔", network.Offline ? warnButton : button))
-            commands.SetNetwork(network.WithOffline(!network.Offline));
+        row = DevUi.Row(content);
+        ToggleButton(row, () => commands.Network.Offline ? "오프라인: 켬" : "오프라인: 끔", () => commands.Network.Offline,
+            () => commands.SetNetwork(commands.Network.WithOffline(!commands.Network.Offline)), DevUi.WarnTextColor);
+        return status;
     }
 
-    private void DrawSave()
+    private void BuildTimeAndView(Transform content)
     {
-        GUILayout.Label("세이브 (바꾸기 전에 자동 백업)", section);
-
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("지금 백업", button) && commands.Backup()) RefreshBackups();
-        if (ConfirmButton("reset", "새로 시작") && commands.StartOver()) RefreshBackups();
-        GUILayout.EndHorizontal();
-
-        if (backupList.Count == 0) GUILayout.Label("백업 없음", lineLabel);
-        for (int i = 0; i < backupList.Count && i < BackupsShown; i++)
-        {
-            string path = backupList[i];
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(Path.GetFileNameWithoutExtension(path), rowLabelLeft, GUILayout.ExpandWidth(true));
-            if (ConfirmButton("restore:" + path, "복원") && commands.Restore(path)) RefreshBackups();
-            GUILayout.EndHorizontal();
-        }
-    }
-
-    private void DrawTimeAndView()
-    {
-        GUILayout.Label("시간 · 보기", section);
-
-        GUILayout.BeginHorizontal();
+        DevUi.Section(content, "시간 · 보기");
+        RectTransform row = DevUi.Row(content);
         foreach (float scale in DevCommands.TimeScales)
         {
-            bool current = Mathf.Approximately(Time.timeScale, scale);
-            if (GUILayout.Button($"x{scale:0.#}", current ? selectedButton : button)) commands.TimeScale = scale;
+            float value = scale;
+            DevButton button = DevUi.Button(row, $"x{value:0.#}", () => Act(() => commands.TimeScale = value));
+            choiceButtons.Add((button, () => Mathf.Approximately(Time.timeScale, value)));
         }
-        GUILayout.EndHorizontal();
 
-        if (GUILayout.Button(overlay.Enabled ? "판정 몸 표시: 켬" : "판정 몸 표시: 끔", overlay.Enabled ? selectedButton : button))
-            overlay.Enabled = !overlay.Enabled;
+        row = DevUi.Row(content);
+        ToggleButton(row, () => overlay != null && overlay.Enabled ? "판정 몸 표시: 켬" : "판정 몸 표시: 끔", () => overlay != null && overlay.Enabled,
+            () => { if (overlay != null) overlay.Enabled = !overlay.Enabled; }, DevUi.SelectedTextColor);
+        row = DevUi.Row(content);
+        ToggleButton(row, () => uiOverlay != null && uiOverlay.Enabled ? "UI 상태 표시: 켬" : "UI 상태 표시: 끔", () => uiOverlay != null && uiOverlay.Enabled,
+            () => { if (uiOverlay != null) uiOverlay.Enabled = !uiOverlay.Enabled; }, DevUi.SelectedTextColor);
+    }
 
-        if (GUILayout.Button(uiOverlay.Enabled ? "UI 상태 표시: 켬" : "UI 상태 표시: 끔", uiOverlay.Enabled ? selectedButton : button))
-            uiOverlay.Enabled = !uiOverlay.Enabled;
+    private Text BuildSave(Transform content)
+    {
+        DevUi.Section(content, "세이브 (바꾸기 전에 자동 백업)");
+        RectTransform row = DevUi.Row(content);
+        DevUi.Button(row, "지금 백업", () => Act(() => { if (commands.Backup()) RefreshBackups(); }));
+        ConfirmButton(row, "reset", "새로 시작", () => { if (commands.StartOver()) RefreshBackups(); });
+
+        Text none = DevUi.Line(content, "백업 없음");
+        for (int i = 0; i < BackupsShown; i++)
+        {
+            int index = i;
+            RectTransform backupRow = DevUi.Row(content);
+            backupLabels[i] = DevUi.RowText(backupRow, "", TextAnchor.MiddleLeft);
+            ConfirmButton(backupRow, "restore:" + i, "복원", () =>
+            {
+                if (index < backupList.Count && commands.Restore(backupList[index])) RefreshBackups();
+            }, RowLabelWidth);
+            backupRows[i] = backupRow.gameObject;
+        }
+        return none;
     }
 
     // ── 도우미 ──
+
+    // 누른 뒤에는 바로 다시 쓴다(결과 줄, 선택 표시).
+    private void Act(Action action)
+    {
+        action();
+        Refresh();
+    }
+
+    // 첫 번째로 누르면 확인 표시만 하고, ConfirmSeconds 안에 한 번 더 누르면 실행한다.
+    private void ConfirmButton(Transform row, string key, string label, Action action, float? width = null)
+    {
+        DevButton button = DevUi.Button(row, label, () => Act(() =>
+        {
+            if (pendingConfirm == key && Time.unscaledTime < pendingUntil)
+            {
+                pendingConfirm = null;
+                action();
+                return;
+            }
+            pendingConfirm = key;
+            pendingUntil = Time.unscaledTime + ConfirmSeconds;
+        }), width);
+        confirmButtons.Add((key, button, label));
+    }
+
+    private void ChoiceRow(Transform content, string name, double[] values, Func<double, string> label, Func<double, bool> selected, Func<double, bool> choose)
+    {
+        RectTransform row = DevUi.Row(content);
+        DevUi.RowText(row, name, TextAnchor.MiddleLeft, RowLabelWidth);
+        foreach (double value in values)
+        {
+            double v = value;
+            DevButton button = DevUi.Button(row, label(v), () => Act(() => choose(v)));
+            choiceButtons.Add((button, () => selected(v)));
+        }
+    }
+
+    private void ToggleButton(Transform row, Func<string> label, Func<bool> on, Action toggle, Color onColor)
+    {
+        DevButton button = DevUi.Button(row, label(), () => Act(toggle));
+        toggleButtons.Add((button, label, on, onColor));
+    }
+
+    private void Refresh()
+    {
+        nextRefreshAt = Time.unscaledTime + RefreshIntervalSeconds;
+
+        SetText(statusLine, Status());
+        SetText(messageLine, string.IsNullOrEmpty(commands.LastMessage) ? " " : commands.LastMessage);
+        SetText(stageLabel, $"스테이지 {targetStage}");
+        SetText(levelLabel, $"레벨 {targetLevel}");
+        SetText(serverLine, commands.ServerStatus());
+
+        if (pendingConfirm != null && Time.unscaledTime >= pendingUntil) pendingConfirm = null;
+        foreach ((string key, DevButton button, string label) in confirmButtons)
+        {
+            bool pending = pendingConfirm == key;
+            button.Show(pending ? ConfirmAgainLabel : label, pending ? DevUi.WarnTextColor : DevUi.TextColor);
+        }
+        foreach ((DevButton button, Func<bool> selected) in choiceButtons)
+            button.Show(button.Label.text, selected() ? DevUi.SelectedTextColor : DevUi.TextColor);
+        foreach ((DevButton button, Func<string> label, Func<bool> on, Color onColor) in toggleButtons)
+            button.Show(label(), on() ? onColor : DevUi.TextColor);
+
+        noBackupsLine.gameObject.SetActive(backupList.Count == 0);
+        for (int i = 0; i < BackupsShown; i++)
+        {
+            bool shown = i < backupList.Count;
+            backupRows[i].SetActive(shown);
+            if (shown) SetText(backupLabels[i], Path.GetFileNameWithoutExtension(backupList[i]));
+        }
+    }
 
     private string Status()
     {
@@ -227,61 +273,45 @@ public sealed class DevPanel
         return $"스테이지 {commands.CurrentStage} · Lv {stats.Level.Value} · 골드 {NumberFormatUtility.Format(commands.Session.Gold.Value)} · x{Time.timeScale:0.#}{busy}";
     }
 
-    // 첫 번째로 누르면 확인 표시만 하고, ConfirmSeconds 안에 한 번 더 누르면 true.
-    private bool ConfirmButton(string key, string label)
-    {
-        bool pending = pendingConfirm == key && Time.unscaledTime < pendingUntil;
-        if (!GUILayout.Button(pending ? "한 번 더 누르면 실행" : label, pending ? warnButton : button)) return false;
-
-        if (pending)
-        {
-            pendingConfirm = null;
-            return true;
-        }
-
-        pendingConfirm = key;
-        pendingUntil = Time.unscaledTime + ConfirmSeconds;
-        return false;
-    }
-
     private void RefreshBackups() => backupList = commands.ListBackups();
 
-    private bool StageExists(int stageNumber) => commands.HasStage(stageNumber);
-
-    // 노치·상태 표시줄을 피한 영역(GUI 좌표, 왼쪽 위 원점).
-    private static Rect SafeRect()
+    private static void SetText(Text text, string value)
     {
-        Rect s = Screen.safeArea;
-        return new Rect(s.x, Screen.height - s.yMax, s.width, s.height);
+        if (text.text != value) text.text = value;
     }
 
-    // GUI.skin은 OnGUI 안에서만 쓸 수 있어서 여기서 만든다. 화면 크기가 바뀌면 다시 만든다.
-    private void EnsureStyles()
+    // 스크롤 칸: 보이는 창(가려 자름) 안에 세로로 쌓이는 내용. 남은 높이를 모두 쓴다.
+    private static RectTransform Scroll(RectTransform parent)
     {
-        int size = Screen.width * 10000 + Screen.height;
-        if (stylesForSize == size) return;
-        stylesForSize = size;
+        RectTransform scrollRect = DevUi.Rect("Scroll", parent);
+        LayoutElement fill = scrollRect.gameObject.AddComponent<LayoutElement>();
+        fill.flexibleHeight = 1f;
+        ScrollRect scroll = scrollRect.gameObject.AddComponent<ScrollRect>();
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
 
-        float u = Unit;
-        int Font(float dp) => Mathf.RoundToInt(dp * u);
+        // 빈 곳을 끌어도 스크롤되게 보이는 창에 투명한 판을 둔다(끌기는 부모로 올라가 ScrollRect가 받는다).
+        RectTransform viewport = DevUi.Panel(scrollRect, "Viewport", Color.clear).rectTransform;
+        DevUi.Stretch(viewport);
+        viewport.gameObject.AddComponent<RectMask2D>();
 
-        panelLabel = new GUIStyle(GUI.skin.label) { fontSize = Font(14), wordWrap = true, alignment = TextAnchor.MiddleLeft };
-        panelLabel.normal.textColor = Color.white;
+        RectTransform content = DevUi.Rect("Content", viewport);
+        content.anchorMin = new Vector2(0f, 1f);
+        content.anchorMax = new Vector2(1f, 1f);
+        content.pivot = new Vector2(0.5f, 1f);
+        content.offsetMin = Vector2.zero;
+        content.offsetMax = Vector2.zero;
+        VerticalLayoutGroup layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+        layout.spacing = 4f;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = false;
+        ContentSizeFitter fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        // 한 줄 고정 높이(넘치면 자른다)
-        lineLabel = new GUIStyle(panelLabel) { wordWrap = false, clipping = TextClipping.Clip, fixedHeight = 22f * u };
-        // 버튼 줄 안의 글: 버튼과 같은 높이, 가운데
-        rowLabel = new GUIStyle(panelLabel) { wordWrap = false, alignment = TextAnchor.MiddleCenter, fixedHeight = 44f * u };
-        rowLabelLeft = new GUIStyle(rowLabel) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
-
-        title = new GUIStyle(panelLabel) { fontSize = Font(18), fontStyle = FontStyle.Bold, wordWrap = false };
-        section = new GUIStyle(panelLabel) { fontSize = Font(13), fontStyle = FontStyle.Bold, margin = new RectOffset(0, 0, Font(10), Font(2)) };
-        section.normal.textColor = new Color(1f, 0.85f, 0.4f);
-
-        button = new GUIStyle(GUI.skin.button) { fontSize = Font(15), fixedHeight = 44f * u, padding = new RectOffset(Font(8), Font(8), Font(4), Font(4)) };
-        selectedButton = new GUIStyle(button);
-        selectedButton.normal.textColor = selectedButton.hover.textColor = new Color(0.4f, 1f, 0.4f);
-        warnButton = new GUIStyle(button);
-        warnButton.normal.textColor = warnButton.hover.textColor = new Color(1f, 0.5f, 0.3f);
+        scroll.viewport = viewport;
+        scroll.content = content;
+        return content;
     }
 }

@@ -9,16 +9,20 @@ using UnityEngine.InputSystem;
 // 게임 코드는 이 클래스를 모른다. 씬이 열리면 스스로 생기고, GameInitializer가 조립을 끝냈다는 신호(Initialized)에 붙는다(T2).
 //
 // 열기: 화면의 DEV 버튼, 키보드 `(에디터). 닫기: 닫기 버튼, Escape(안드로이드 뒤로가기).
-// 열려 있는 동안 게임 UI 입력은 InputBlocker로 막는다. IMGUI와 uGUI는 같은 터치를 둘 다 받기 때문이다.
+// 화면(DEV 버튼과 패널)은 게임 UI와 같은 uGUI다(DevScreen, T3). 한 터치는 EventSystem이 맨 위의 대상 하나에게만 주고
+// 개발자 도구의 Canvas가 맨 위라서, 패널을 여닫는 터치가 밑의 게임 UI에 닿지 않는다.
+// 열려 있는 동안 InputBlocker를 쥐는 것은 터치 때문이 아니라 뒤로가기·키보드 같은 게임 입력을 멈추기 위해서다.
 public sealed class DevTools : MonoBehaviour
 {
     // 코드에서 같은 명령을 부르는 입구(에디터의 Pipeline script eval 등). 게임이 시작되기 전이나 게임 씬이 아니면 null.
     public static DevCommands Commands { get; private set; }
 
     private GameInitializer initializer;
+    private DevScreen screen;
     private DevPanel panel;
     private HitboxOverlay overlay;
     private UIStateOverlay uiOverlay;
+    private DevOverlayDrawer overlayDrawer;
     private IDisposable inputLease;
     private bool isOpen;
 
@@ -49,12 +53,20 @@ public sealed class DevTools : MonoBehaviour
         Commands = new DevCommands(target.Game, new DevBackupStore(SaveProfile.SaveDirectory), target.ServerCommands, target.FakeServer);
         overlay = new HitboxOverlay(target.Game.World, target.BattleView.Views, target.PlayArea);
         uiOverlay = new UIStateOverlay(target.UIRoot);
-        panel = new DevPanel(Commands, overlay, uiOverlay);
+        overlayDrawer = gameObject.AddComponent<DevOverlayDrawer>();
+        overlayDrawer.Init(overlay, uiOverlay);
+
+        screen = new DevScreen(transform, () => SetOpen(!isOpen));
+        panel = new DevPanel(Commands, overlay, uiOverlay, screen.PanelArea, () => SetOpen(false));
     }
 
     private void Update()
     {
-        if (panel == null) return;
+        if (screen == null) return;
+
+        screen.FitToScreen();
+        if (isOpen) panel.Tick();
+        overlayDrawer.Refresh();
 
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null) return;
@@ -63,27 +75,11 @@ public sealed class DevTools : MonoBehaviour
         else if (isOpen && keyboard.escapeKey.wasPressedThisFrame) SetOpen(false);
     }
 
-    private void OnGUI()
-    {
-        if (panel == null) return;
-
-        overlay.Draw(Camera.main, DevPanel.Unit);
-        uiOverlay.Draw(DevPanel.Unit);
-
-        if (!isOpen)
-        {
-            if (panel.DrawToggleButton()) SetOpen(true);
-        }
-        else if (!panel.DrawPanel())
-        {
-            SetOpen(false);
-        }
-    }
-
     private void SetOpen(bool open)
     {
         if (isOpen == open) return;
         isOpen = open;
+        screen.SetOpen(open);
 
         if (open)
         {
@@ -103,8 +99,15 @@ public sealed class DevTools : MonoBehaviour
         inputLease = null;
     }
 
+    private void OnEnable() => screen?.SetVisible(true);
+
     private void OnDisable()
     {
+        if (screen != null)
+        {
+            if (isOpen) SetOpen(false);
+            screen.SetVisible(false);
+        }
         isOpen = false;
         ReleaseInput();
     }
