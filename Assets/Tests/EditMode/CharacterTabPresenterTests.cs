@@ -91,7 +91,7 @@ public class CharacterTabPresenterTests
         Object.DestroyImmediate(upgradeConfig);
     }
 
-    private void Bind() => presenter = new CharacterTabPresenter(view, session.Stats, session.Wallet.Gold, session.CheckUpgrade, session.TryUpgrade, toasts);
+    private void Bind() => presenter = new CharacterTabPresenter(view, session, toasts);
 
     private UpgradeRowModel Row(UpgradeStatType type) => view.Shown[type];
 

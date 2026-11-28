@@ -101,4 +101,30 @@ public class HeadlessGameTests
         Assert.Greater(game.Kills, 10);
         Assert.Greater(stages.Count, 1, "스테이지를 넘어가 이전 스테이지 풀을 비우는 일까지 들어갔다");
     }
+
+    // 화면은 쿨다운을 스킬 id로 묻는다(구조 점검 C3). 실제 게임에서 스킬을 쓴 뒤 다른 슬롯으로 옮기거나 풀어도 그 id의 쿨다운이
+    // 바뀌지 않는다: 플레이어 전투가 장착을 맞추기 전에 읽어도 뒤에 읽어도 같은 값이라 구독 순서가 상관없다.
+    [Test]
+    public void SkillCooldownById_DoesNotChange_WhenTheSkillMovesOrIsUnequipped()
+    {
+        const int skillId = 1; // StallRepro: 슬롯 2에 스킬 1
+        var game = new HeadlessGame(StallRepro(), challengeBosses: false, record: false);
+        PlayerCombat player = game.Game.Player;
+
+        for (int i = 0; player.GetSkillCooldownRatio(skillId) <= 0f && game.Now < 120.0; i++) game.Game.Advance(1.0 / 30.0);
+        float cooling = player.GetSkillCooldownRatio(skillId);
+        Assert.Greater(cooling, 0f, "스킬을 한 번 썼다");
+
+        float seenDuringNotification = -1f;
+        IDisposable probe = game.Game.Session.Stats.EquippedSlots.Subscribe(_ => seenDuringNotification = player.GetSkillCooldownRatio(skillId));
+        seenDuringNotification = -1f; // 구독하는 순간 지금 값이 한 번 온다
+        Assert.AreEqual(SkillSlotResult.Success, game.Game.Session.EquipSkill(skillId, 4));
+        Assert.AreEqual(cooling, seenDuringNotification, "장착이 바뀌는 알림 안에서 읽어도 같다");
+        probe.Dispose();
+        Assert.AreEqual(cooling, player.GetSkillCooldownRatio(skillId), "옮겨도 같다");
+
+        Assert.AreEqual(SkillSlotResult.Success, game.Game.Session.UnequipSkill(4));
+        Assert.AreEqual(cooling, player.GetSkillCooldownRatio(skillId), "풀어도 같다(시계가 흐르지 않았다)");
+        Assert.AreEqual(0f, player.GetSkillCooldownRatio(6), "장착한 적 없는 스킬은 0");
+    }
 }

@@ -5,33 +5,23 @@ using UnityEngine;
 // 캐릭터 탭의 로직. uGUI를 모른다. 진행도의 상태를 구독해서 그리고, 버튼은 명령으로 바꾼다.
 // - "현재 → 다음" 값은 진행도의 미리보기(PlayerStats.PreviewUpgrade)로 그린다. 실제 능력치와 같은 계산이라
 //   능력치 공식이 바뀌어도 화면이 따로 틀리지 않는다.
-// - 진행도를 통째로 바꿔도(GameSession.Apply) 구독한 상태가 바뀌므로 화면이 따라온다.
+// - 진행도를 통째로 바꿔도(Game.LoadSnapshot → GameSession.Apply) 구독한 상태가 바뀌므로 화면이 따라온다.
+// - 버튼은 진행도의 검사된 명령(GameSession.TryLevelUp, TryUpgrade)을 부르고 실패 이유만 안내한다. 규칙은 진행도에 있다.
 public sealed class CharacterTabPresenter : IWindowPresenter
 {
     private readonly ICharacterTabView view;
+    private readonly GameSession session;
     private readonly PlayerStats stats;
-    private readonly IReadOnlyReactiveProperty<GameNumber> gold;
-    private readonly Func<UpgradeStatType, UpgradeResult> checkUpgrade;
-    private readonly Func<UpgradeStatType, UpgradeResult> tryUpgrade;
     private readonly IToastService toasts;
     private readonly CompositeDisposable disposables = new CompositeDisposable();
 
-    // checkUpgrade: 지금 살 수 있는가(GameSession.CheckUpgrade, 바꾸지 않음). 줄의 "가능" 모양과 탭의 레드닷이 같은 규칙을 쓴다.
-    // tryUpgrade: 골드 차감 + 업그레이드(GameSession.TryUpgrade). 진행도의 규칙이라 Presenter는 결과만 받는다.
+    // session: 진행도(읽기 + 명령). 줄의 "살 수 있음"은 CheckUpgrade(바꾸지 않음)라 탭의 레드닷(CanBuyUpgrade)과 같은 규칙이다.
     // toasts: 명령이 실패한 이유를 알린다.
-    public CharacterTabPresenter(
-        ICharacterTabView view,
-        PlayerStats stats,
-        IReadOnlyReactiveProperty<GameNumber> gold,
-        Func<UpgradeStatType, UpgradeResult> checkUpgrade,
-        Func<UpgradeStatType, UpgradeResult> tryUpgrade,
-        IToastService toasts)
+    public CharacterTabPresenter(ICharacterTabView view, GameSession session, IToastService toasts)
     {
-        this.view = view;
-        this.stats = stats;
-        this.gold = gold;
-        this.checkUpgrade = checkUpgrade ?? throw new ArgumentNullException(nameof(checkUpgrade));
-        this.tryUpgrade = tryUpgrade;
+        this.view = view ?? throw new ArgumentNullException(nameof(view));
+        this.session = session ?? throw new ArgumentNullException(nameof(session));
+        stats = session.Stats;
         this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
 
         stats.Level.Subscribe(_ => RenderHeader()).AddTo(disposables);
@@ -41,7 +31,7 @@ public sealed class CharacterTabPresenter : IWindowPresenter
         // 줄의 값: 능력치(레벨·업그레이드 단계에서 나옴), 비용·최대 여부(업그레이드 단계), 살 수 있는지(골드).
         // 공격 간격이 하한에 닿으면 단계가 올라도 능력치는 그대로라 업그레이드 단계도 따로 구독한다.
         stats.CombatStats.Subscribe(_ => RenderRows()).AddTo(disposables);
-        gold.Subscribe(_ => RenderRows()).AddTo(disposables);
+        session.Gold.Subscribe(_ => RenderRows()).AddTo(disposables);
         foreach (UpgradeStatType type in view.UpgradeRows)
             stats.UpgradeLevel(type).Subscribe(_ => RenderRows()).AddTo(disposables);
 
@@ -117,7 +107,7 @@ public sealed class CharacterTabPresenter : IWindowPresenter
                 FormatUpgradeLevel(stats.UpgradeLevel(type).Value),
                 value,
                 isMaxed ? "MAX" : NumberFormatUtility.Format(cost),
-                checkUpgrade(type) == UpgradeResult.Success));
+                session.CheckUpgrade(type) == UpgradeResult.Success));
         }
     }
 
@@ -147,9 +137,9 @@ public sealed class CharacterTabPresenter : IWindowPresenter
     // ── 입력 ────────────────────────────────────────────────
     // 판정은 진행도가 하고(10-1), 실패하면 이유를 토스트로 알린다. 화면은 바뀐 상태를 구독해 따라온다.
 
-    private void HandleLevelUpTapped() => ShowFailure(FormatLevelUpFailure(stats.TryLevelUp()));
+    private void HandleLevelUpTapped() => ShowFailure(FormatLevelUpFailure(session.TryLevelUp()));
 
-    private void HandleUpgradeTapped(UpgradeStatType type) => ShowFailure(FormatUpgradeFailure(tryUpgrade(type)));
+    private void HandleUpgradeTapped(UpgradeStatType type) => ShowFailure(FormatUpgradeFailure(session.TryUpgrade(type)));
 
     private void ShowFailure(string reason)
     {

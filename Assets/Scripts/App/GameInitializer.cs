@@ -6,7 +6,7 @@ using UnityEngine.Serialization;
 //
 //   0. 창 시스템 준비(UIRoot.Prepare). 시작에 실패해도 안내창을 띄울 수 있게 항상 먼저 한다.
 //   1. 데이터 한 벌(GameDataAssets → GameData + Presentation, docs/COMBAT_ARCHITECTURE.md 12절 D46)
-//   2. 세이브 로드 (읽지 못하면 세이브 오류 창을 띄우고 중단)
+//   2. 저장소를 만들고 세이브 로드 (읽지 못하면 세이브 오류 창을 띄우고 중단). 저장소를 고르는 곳은 여기 한 곳이다(정적 스위치 없음)
 //   3. 게임 생성(Game.TryCreate: 진행도 + 전투 + 흐름). 저장된 스테이지가 데이터에 없으면 같은 창을 띄우고 중단
 //   4. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다
 //   5. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
@@ -77,10 +77,12 @@ public class GameInitializer : MonoBehaviour
         var data = new GameData(tables);
         var presentation = new Presentation(tables);
 
+        // 저장 백엔드를 바꿀 때(서버 저장) 이 한 줄만 바뀐다. 실행기(GameRunner)는 넘겨받은 저장소에 쓴다.
+        ISaveStorage storage = new LocalFileSaveStorage();
         PlayerSaveData saveData;
         try
         {
-            saveData = SaveStorageProvider.Current.Load();
+            saveData = storage.Load();
         }
         catch (System.Exception e)
         {
@@ -116,7 +118,7 @@ public class GameInitializer : MonoBehaviour
         cameraRig.Bind(game.World, runner.View.Views);
         background.Bind(game.Flow.CurrentStageNumber, presentation);
         uiRoot.BindGame(game, presentation);
-        runner.Run(game);
+        runner.Run(game, storage);
 
         game.Begin();
 

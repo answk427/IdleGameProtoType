@@ -6,7 +6,9 @@ using UnityEngine;
 // 에디터에서는 DevTools.Commands로 같은 명령을 코드에서 부를 수 있다(Pipeline script eval 등).
 //
 // 원칙(2장): 개발 도구 전용 게임 API를 만들지 않는다.
-//   - 더하는 명령은 게임의 보상 경로(Wallet.AddGold, PlayerStats.AddExp)를 그대로 쓴다.
+//   - 더하는 명령은 게임의 보상 경로(GameSession.GrantReward, 처치 보상과 같은 함수)를 그대로 쓴다. 그 함수는 internal이라
+//     UI에서는 컴파일되지 않고, 이 도구만 친구 접근으로 부른다(Game의 AssemblyInfo). 도구가 쓰는 게임 층의 internal 멤버는
+//     그것 하나다(ArchitectureTests가 이 어셈블리의 IL로 확인한다).
 //   - 값을 통째로 바꾸는 명령(새로 시작, 복원, 레벨 지정)은 모두 Game.LoadSnapshot 하나를 지난다.
 //   - 덮어쓰기 전에는 지금 진행도를 백업한다. 백업이 실패하면 덮어쓰지 않는다.
 public sealed class DevCommands
@@ -76,10 +78,11 @@ public sealed class DevCommands
     // 지금 골드의 10배가 되게 더한다(최소 1만). 방치형 경제는 지수적으로 커져서 고정량보다 쓸모 있다.
     public void MultiplyGold()
     {
-        double gold = session.Wallet.Gold.Value.ToDouble();
-        double amount = Math.Max(gold * 9d, 10000d);
-        session.Wallet.AddGold(GameNumber.FromDouble(amount));
-        Report(true, $"골드 +{NumberFormatUtility.Format(GameNumber.FromDouble(amount))}", "");
+        double gold = session.Gold.Value.ToDouble();
+        GameNumber amount = GameNumber.FromDouble(Math.Max(gold * 9d, 10000d));
+        // 보상 경로가 값을 검사한다(골드가 표현 범위를 넘으면 주지 않는다).
+        bool ok = session.GrantReward(amount, 0);
+        Report(ok, $"골드 +{NumberFormatUtility.Format(amount)}", "골드가 너무 커서 더할 수 없습니다.");
     }
 
     // 지금 레벨의 필요 경험치만큼 더한다. 레벨업은 게임의 LEVEL UP 버튼으로 한다.
@@ -89,8 +92,8 @@ public sealed class DevCommands
         if (stats.IsMaxLevel.Value) return Report(false, "", "최대 레벨입니다.");
 
         int amount = stats.RequiredExp.Value;
-        stats.AddExp(amount);
-        return Report(true, $"경험치 +{amount} (LEVEL UP 버튼으로 레벨업)", "");
+        bool ok = session.GrantReward(GameNumber.Zero, amount);
+        return Report(ok, $"경험치 +{amount} (LEVEL UP 버튼으로 레벨업)", $"경험치 {amount}를 더하지 못했습니다.");
     }
 
     // ── 진행도(바꾸기: LoadSnapshot) ──────────────────────
@@ -113,7 +116,7 @@ public sealed class DevCommands
 
     public bool Backup()
     {
-        bool ok = backups.TryWrite(session.ToSaveData(), "manual", out string path, out string error);
+        bool ok = backups.TryWrite(game.CreateSaveData(), "manual", out string path, out string error);
         return Report(ok, $"백업함: {System.IO.Path.GetFileName(path)}", error);
     }
 
@@ -153,7 +156,7 @@ public sealed class DevCommands
     {
         if (IsBusy) return Report(false, "", "스테이지 전환 중입니다. 끝난 뒤 다시 하세요.");
 
-        if (backups.TryWrite(session.ToSaveData(), reason, out _, out string error)) return true;
+        if (backups.TryWrite(game.CreateSaveData(), reason, out _, out string error)) return true;
         return Report(false, "", $"백업하지 못해 진행도를 바꾸지 않았습니다: {error}");
     }
 
@@ -163,9 +166,8 @@ public sealed class DevCommands
         return Report(ok, success, error);
     }
 
-    // ToSaveData()는 지금 세션의 데이터를 그대로 돌려준다(복사본이 아님). 고치기 전에 저장 형식으로 한 번 복사한다.
-    private PlayerSaveData CopyOfCurrent() =>
-        JsonUtility.FromJson<PlayerSaveData>(JsonUtility.ToJson(session.ToSaveData()));
+    // CreateSaveData는 사본을 준다(D49). 고쳐도 지금 진행도는 바뀌지 않고, 바꾸는 것은 LoadSnapshot이다.
+    private PlayerSaveData CopyOfCurrent() => game.CreateSaveData();
 
     private bool Report(bool ok, string success, string failure)
     {

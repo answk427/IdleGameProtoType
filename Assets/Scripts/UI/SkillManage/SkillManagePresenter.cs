@@ -5,14 +5,16 @@ using System.Linq;
 // 스킬 관리 창의 로직. uGUI를 모른다(데이터는 주입받은 스킬 표만 안다).
 // - 배운 스킬을 탭(선택) → 슬롯을 탭하면 배치. 선택 없이 슬롯을 탭하면 비움.
 // - 미학습 스킬은 더블탭으로 학습 (조건은 모델이 판정).
-// 슬롯은 캐릭터가 아니라 EquippedSlots 상태로 그린다. 캐릭터가 먼저 갱신돼야 한다는 순서 의존이 없다.
+// 슬롯은 캐릭터가 아니라 EquippedSlots 상태로 그리고, 쿨다운은 그 슬롯의 스킬 id로 묻는다(구독 순서에 기대지 않는다, 구조 점검 C3).
+// 학습·장착은 진행도의 검사된 명령(GameSession)을 부른다.
 public sealed class SkillManagePresenter : IWindowPresenter
 {
     private const int NoSelection = -1;
 
     private readonly ISkillManageView view;
+    private readonly GameSession session;
     private readonly PlayerStats stats;
-    private readonly Func<int, float> cooldownRatio;
+    private readonly Func<int, float> skillCooldownRatio;
     private readonly IWindowContext window;
     private readonly IToastService toasts;
 
@@ -24,15 +26,16 @@ public sealed class SkillManagePresenter : IWindowPresenter
 
     public SkillManagePresenter(
         ISkillManageView view,
-        PlayerStats stats,
+        GameSession session,
         IReadOnlyList<SkillEntry> skills,
-        Func<int, float> cooldownRatio,
+        Func<int, float> skillCooldownRatio,
         IWindowContext window,
         IToastService toasts)
     {
         this.view = view;
-        this.stats = stats;
-        this.cooldownRatio = cooldownRatio;
+        this.session = session ?? throw new ArgumentNullException(nameof(session));
+        stats = session.Stats;
+        this.skillCooldownRatio = skillCooldownRatio;
         this.window = window;
         this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
 
@@ -60,10 +63,12 @@ public sealed class SkillManagePresenter : IWindowPresenter
         view.CloseTapped += HandleCloseTapped;
     }
 
+    // skillCooldownRatio: 스킬 id → 쿨다운 비율(PlayerCombat.GetSkillCooldownRatio). 빈 슬롯은 0.
     public void Tick()
     {
-        int count = stats.EquippedSlots.Value.Count;
-        for (int slot = 0; slot < count; slot++) view.SetSlotCooldown(slot, cooldownRatio(slot));
+        IReadOnlyList<int> slots = stats.EquippedSlots.Value;
+        for (int slot = 0; slot < slots.Count; slot++)
+            view.SetSlotCooldown(slot, slots[slot] == PlayerStatsSaveData.EmptySlot ? 0f : skillCooldownRatio(slots[slot]));
     }
 
     public void Dispose()
@@ -107,7 +112,7 @@ public sealed class SkillManagePresenter : IWindowPresenter
     // 이미 배운 스킬의 더블탭은 선택/해제의 연속이라 알리지 않는다. 없는 스킬은 데이터 오류라 로그만 남긴다.
     private void HandleSkillDoubleTapped(int skillId)
     {
-        switch (stats.LearnSkill(skillId))
+        switch (session.LearnSkill(skillId))
         {
             case LearnSkillResult.LevelTooLow:
                 if (skillsById.TryGetValue(skillId, out SkillEntry entry)) toasts.Show(FormatLevelTooLow(entry.data.RequiredLevel));
@@ -126,11 +131,11 @@ public sealed class SkillManagePresenter : IWindowPresenter
         int selected = selectedSkill.Value;
         if (selected == NoSelection)
         {
-            stats.UnequipSkill(slot);
+            session.UnequipSkill(slot);
             return;
         }
 
-        stats.EquipSkill(selected, slot);
+        session.EquipSkill(selected, slot);
         selectedSkill.Value = NoSelection;
     }
 

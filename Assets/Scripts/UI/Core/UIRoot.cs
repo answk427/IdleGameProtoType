@@ -170,17 +170,18 @@ public class UIRoot : MonoBehaviour
     private void BindGameWindows(GameSession session, IReadOnlyList<SkillEntry> skills, PlayerCombat player)
     {
         // 쿨다운은 저장되지 않는 전투 상태라 세션이 아니라 플레이어 전투(PlayerCombat)가 갖는다. Presenter에는 읽는 함수만 넘긴다.
-        // 쿨다운은 시뮬레이션 시계 기준의 준비 시각이라, 지금 시각을 아는 쪽에 비율을 묻는다.
-        float CooldownRatio(int slot) => player.GetSkillCooldownRatio(slot);
+        // 쿨다운은 시뮬레이션 시계 기준의 준비 시각이라, 지금 시각을 아는 쪽에 비율을 묻는다. 스킬 id로 묻는다(구조 점검 C3).
+        float SkillCooldownRatio(int skillId) => player.GetSkillCooldownRatio(skillId);
 
+        // 진행도를 바꾸는 버튼은 세션의 검사된 명령을 부른다(구조 점검 C2: 검사 없는 쓰기는 UI에서 컴파일되지 않는다).
         windows.Bind<CharacterTabWindow, CharacterTabArgs>((view, args, window) =>
-            new CharacterTabPresenter(view, session.Stats, session.Wallet.Gold, session.CheckUpgrade, session.TryUpgrade, toasts));
+            new CharacterTabPresenter(view, session, toasts));
 
         windows.Bind<SkillTabWindow, SkillTabArgs>((view, args, window) =>
-            new SkillTabPresenter(view, session.Stats, skills, CooldownRatio, player.RequestSkillSlot, OpenSkillManage));
+            new SkillTabPresenter(view, session.Stats, skills, SkillCooldownRatio, player.RequestSkillSlot, OpenSkillManage));
 
         windows.Bind<SkillManageWindow, SkillManageArgs>((view, args, window) =>
-            new SkillManagePresenter(view, session.Stats, skills, CooldownRatio, window, toasts));
+            new SkillManagePresenter(view, session, skills, SkillCooldownRatio, window, toasts));
     }
 
     private void OpenSkillManage() => windows.Open<SkillManageWindow>(new SkillManageArgs());
@@ -189,7 +190,7 @@ public class UIRoot : MonoBehaviour
     private void BindHudWidgets(GameSession session, PlayerCombat player, IEncounterFlow flow)
     {
         // 보스전 남은 시간은 흐름의 제한 시각과 시뮬레이션 시계로 계산한다(매 프레임 값, Tick).
-        hudPresenter = new PlayerHudPresenter(playerHud, session.Stats, session.Wallet, player.Hp,
+        hudPresenter = new PlayerHudPresenter(playerHud, session.Stats, session.Gold, player.Hp,
             () => flow.BossDeadline, () => flow.Now).AddTo(disposables);
         new BossChallengePresenter(bossChallengeButton, flow).AddTo(disposables);
         new StageAnnouncementPresenter(stageAnnouncement, flow.CurrentStageNumber).AddTo(disposables);

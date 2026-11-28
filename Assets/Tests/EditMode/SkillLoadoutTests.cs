@@ -72,6 +72,29 @@ public class SkillLoadoutTests
         Assert.IsTrue(loadout.GetSlot(1).IsReadyAt(10.0));
     }
 
+    // 화면은 쿨다운을 스킬 id로 묻는다(구조 점검 C3). 그 답은 슬롯 배치와 장착 여부에 따라 바뀌지 않는다:
+    // 장착을 맞추기 전(옛 배치)과 뒤(새 배치)가 같고, 풀어 둔 동안에도 같은 시계로 흐른다. 장착한 적 없는 스킬은 0.
+    [Test]
+    public void CooldownRatioById_DoesNotDependOnSlots()
+    {
+        SkillLoadout loadout = NewLoadout();
+        loadout.SetSlots(new[] { 1, Empty, Empty, Empty, Empty });
+        loadout.GetSlot(0).BeginCooldown(0.0); // 쿨다운 10초
+
+        float before = loadout.CooldownRatio(1, 4.0);
+        loadout.SetSlots(new[] { Empty, Empty, Empty, 1, Empty });
+        float moved = loadout.CooldownRatio(1, 4.0);
+        loadout.SetSlots(new[] { Empty, Empty, Empty, Empty, Empty });
+        float unequipped = loadout.CooldownRatio(1, 4.0);
+
+        Assert.AreEqual(0.6f, before, 1e-6f);
+        Assert.AreEqual(before, moved, "슬롯을 옮겨도 같다");
+        Assert.AreEqual(before, unequipped, "풀어 둬도 같다");
+        Assert.AreEqual(0f, loadout.CooldownRatio(1, 10.0), "준비 시각에 0");
+        Assert.AreEqual(0f, loadout.CooldownRatio(2, 4.0), "장착한 적 없는 스킬");
+        Assert.AreEqual(0f, loadout.CooldownRatio(Empty, 4.0), "빈 슬롯 값");
+    }
+
     [Test]
     public void PickReady_UsesSlotOrderAsPriority_AtExactTime()
     {

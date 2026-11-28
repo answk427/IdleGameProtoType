@@ -45,6 +45,11 @@ public sealed class SkillLoadout
     public Skill GetSlot(int slotIndex) =>
         slotIndex >= 0 && slotIndex < slots.Length ? slots[slotIndex] : null;
 
+    // 스킬 id의 쿨다운 비율(0 = 준비됨). 쿨다운이 id에 붙어 있어서 지금 어느 슬롯에 있는지, 장착돼 있는지와 무관하다.
+    // 한 번도 장착하지 않은 스킬은 쓴 적이 없으니 0이다.
+    public float CooldownRatio(int skillId, double now) =>
+        skillsById.TryGetValue(skillId, out Skill skill) ? skill.CooldownRatio(now) : 0f;
+
     // 슬롯 배치를 스킬 id 목록으로 다시 맞춘다. 비어 있거나 모자란 칸은 빈 슬롯.
     public void SetSlots(IReadOnlyList<int> skillIds)
     {

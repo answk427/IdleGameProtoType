@@ -1624,7 +1624,7 @@ Core ← Simulation ← Game ← View ← UI ← App        DevTools → 전부(
 | `Game` | 있음 | Core, Simulation, Newtonsoft | `Game`, `GameData`, `EnemyRoster`, `PlayerCombat`, 진행도, 저장 형식·검사, 데이터 행·표 에셋·튜닝 | 화면을 모른다(뷰·UI·앱 형식 불가). MonoBehaviour 없음은 테스트(13-7) |
 | `View` | 있음 | + Game, TMP, uGUI | `BattleView`, 호스트·애니메이션, 이펙트·데미지 숫자·머리 위 HP 바, 카메라·배경, 풀, 바닥 높이, `Presentation` | UI·조립·저장소를 모른다 |
 | `UI` | 있음 | + View, Input System | 창 시스템, Presenter, HUD 위젯, 탭, 토스트·확인창 | 조립·저장소를 모른다 |
-| `App` | 있음 | 전부 | `GameInitializer`, `GameRunner`, 저장소(`ISaveStorage`, `LocalFileSaveStorage`, `SaveStorageProvider`, `SaveProfile`), Unity 로그 연결 | 조립 지점 |
+| `App` | 있음 | 전부 | `GameInitializer`, `GameRunner`, 저장소(`ISaveStorage`, `LocalFileSaveStorage`, `SaveProfile`. 정적 스위치 `SaveStorageProvider`는 구조 점검 B에서 지웠다: 조립 지점이 만들어 넘긴다), Unity 로그 연결 | 조립 지점 |
 
 - 기존 `DevTools`(define constraint 그대로), `TestSupport`(View, UI), `EditModeTests`(전부)는 참조만 바꾼다. 옛 `IdleGameProtoType.Runtime`은 지운다.
 - 에디터 스크립트(`Assets/Editor/`, 어셈블리 정의 없음)는 그대로다. 여섯 어셈블리를 지금처럼 자동 참조로 두어 에디터가 모두 본다.
@@ -1646,7 +1646,7 @@ Assets/Scripts/
                Effects/(CombatEffectManager, HitEffect, HitParticle, RewardDropEffect, DamageText)
                Stage/(CameraRig, BackgroundScroller, BackgroundFitter)
   UI/          지금 그대로(DamageText, FloatingHpBar만 View로)
-  App/         GameInitializer, GameRunner, UnityLogSink, Save/(ISaveStorage, LocalFileSaveStorage, SaveStorageProvider, SaveProfile)
+  App/         GameInitializer, GameRunner, UnityLogSink, Save/(ISaveStorage, LocalFileSaveStorage, SaveProfile)
   DevTools/    그대로
 ```
 
@@ -1700,6 +1700,7 @@ Assets/Scripts/
 - Simulation에 접점 셋: `IReadOnlyCombatant`(팀, 종류, 단계, 살아 있음, x, 반너비, 사거리, HP, 최대 HP, 보간 x, 시간표 조회), `IReadOnlyCombatWorld`(사건, 전투원 목록, 앞장, `TotalShift`, 시각), `IEncounterFlow`(상태·사건·시각·지금 스테이지·깬 인카운터 수 + 명령 `RequestBossChallenge`, `RestartAt`. `Begin`·`Tick`은 없다).
 - 사건의 `Source`/`Other`는 `IReadOnlyCombatant`다. 받는 쪽(뷰, 이펙트, 게임)은 전투원을 읽기만 한다.
 - `Game`이 내는 것: `World`(`IReadOnlyCombatWorld`), `Flow`(`IEncounterFlow`), 보간 비율, `Data`, `Session`, `Player`(HP 상태, 쿨다운 비율, 스킬 요청). 구체 객체(월드, 디렉터, 루프, 시계, 적 풀, 플레이어 전투원, 장착 `Skill`)는 `Game` 안에만 있다. 테스트가 적 풀 장부를 볼 때만 `InternalsVisibleTo("IdleGameProtoType.EditModeTests")`.
+- **진행도(`Session`)는 이 절에서 다루지 않았다가 구조 점검 C2(2026-11-28, [TODO.md](TODO.md) "구조 점검" 묶음 2)에서 같은 원칙으로 맞췄다:** 공개는 읽기 전용 상태와 검사된 명령(`GameSession`에만)이고, 검사 없는 쓰기는 `internal`이다. 여기 D52가 대안 B(`internal`)를 고르지 않은 이유(주인 Game이 시뮬레이션과 다른 어셈블리라 친구 선언이 필요)가 진행도에는 없다: 주인과 진행도가 같은 Game 어셈블리다. 그래서 진행도는 서명 검사가 아니라 컴파일러가 막고, 구조 테스트는 공개 면(공개 void·setter·필드 없음, 명령은 세션에만)을 지킨다. 같은 모양을 4차 서버 상태가 쓴다(SERVER_DESIGN 8-4).
 - 소유자 API(`Spawn`, `Add`, `Tick`, `DeliverEvents` …)는 public 그대로 둔다(Game과 테스트가 쓴다). 우회는 형 변환뿐이라 **서명 검사 테스트**를 둔다: View·UI·App·DevTools의 형식은 필드·속성·인자·반환형(제네릭 인자 포함)에 시뮬레이션의 구체 형식(`Combatant`, `CombatWorld`, `EncounterDirector`, `SimulationLoop`, `SimClock`, `SkillLoadout`, `Skill`, `CombatActions`, `EnemyRoster`)을 갖지 않는다. 메서드 안의 형 변환은 보지 못한다(리뷰 몫).
 - 대안 B: 소유자 API를 `internal`로 하고 Game·테스트에 `InternalsVisibleTo`. 컴파일러가 막지만 Game이 시뮬레이션의 내부(`StepPhase`, `Emit`, 등록 순번 설정)까지 보게 되고, 경계가 친구 선언 하나에 달린다. 시험 코드가 부르는 단계 함수도 모두 친구 접근이 된다.
 

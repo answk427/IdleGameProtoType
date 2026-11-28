@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using NUnit.Framework;
 
 // 어셈블리 경계의 규칙(docs/COMBAT_ARCHITECTURE.md 13절)을 컴파일된 어셈블리로 확인한다.
@@ -10,6 +12,9 @@ using NUnit.Framework;
 // - 읽기 전용 접점(13-6, D52): 바깥(View, UI, App, DevTools)은 전투를 진행하는 구체 형식을 필드·속성·인자·반환형·사건으로 쥐지 않는다.
 //   메서드 안의 형 변환은 보지 못한다(리뷰 몫).
 // - 화면이 없는 층(Core, Simulation, Game)에는 MonoBehaviour 같은 Unity 컴포넌트가 없다.
+// - 진행도의 경계(구조 점검 C2): 진행도 형식의 공개 면은 읽기 전용 상태와 검사된 명령(GameSession)뿐이다. 검사 없는 쓰기는
+//   internal이라 컴파일러가 막고, 여기서는 그것이 다시 공개되지 않는지와 친구 접근(테스트, 개발자 도구)의 범위를 본다.
+//   개발자 도구가 쓰는 게임 층의 internal 멤버는 보상 경로 하나다(도구 어셈블리의 IL을 읽는다).
 [TestFixture]
 public class ArchitectureTests
 {
@@ -131,5 +136,232 @@ public class ArchitectureTests
             }
         }
         return null;
+    }
+
+    // ── 진행도의 경계 (구조 점검 C2) ──────────────────────────
+
+    // 바깥이 쥐는 진행도 형식. 명령(결과를 돌려주는 메서드)은 주인인 세션에만 있다.
+    private static readonly Type[] ProgressSurfaces = { typeof(GameSession), typeof(PlayerStats), typeof(ContentUnlocks) };
+
+    // 예전에 공개였던 검사 없는 쓰기와 그 짝. 어느 진행도 형식에서도 공개가 아니어야 한다.
+    private static readonly string[] UncheckedWrites =
+    {
+        "Apply", "ToSaveData", "SetCurrentStageNumber", "GrantReward", "RecomputeFromData", "Recompute",
+        "Initialize", "LoadSave", "AddExp", "AddGold", "LoadGold", "TrySpendGold", "Upgrade", "GetSaveData",
+    };
+
+    // 형식째 게임 층 안에만 있는 것: 골드 지갑, 업그레이드 단계 칸(저장 데이터를 직접 올린다).
+    private static readonly Type[] GameLayerOnly =
+    {
+        typeof(GoldWallet), typeof(IUpgradeStat), typeof(HpUpgradeStat), typeof(AttackUpgradeStat), typeof(AttackSpeedUpgradeStat),
+    };
+
+    private const BindingFlags PublicDeclared = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    [Test]
+    public void Progress_PublicSurface_IsReadOnlyState_AndCheckedCommandsOnTheSession()
+    {
+        var violations = new List<string>();
+        foreach (Type type in ProgressSurfaces)
+        {
+            if (type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0)
+                violations.Add($"{type.Name}: 공개 생성자(만드는 길은 Game.TryCreate 하나)");
+
+            foreach (MethodInfo method in type.GetMethods(PublicDeclared))
+            {
+                if (method.IsSpecialName) continue; // 속성 접근자는 아래에서 본다
+                if (method.ReturnType == typeof(void))
+                    violations.Add($"{type.Name}.{method.Name}: 공개 void 메서드(결과 없는 쓰기)");
+                bool isCommand = method.ReturnType.IsEnum && method.ReturnType.Name.EndsWith("Result", StringComparison.Ordinal);
+                if (isCommand && type != typeof(GameSession))
+                    violations.Add($"{type.Name}.{method.Name}: 공개 명령은 GameSession에만 있다");
+                if (Array.IndexOf(UncheckedWrites, method.Name) >= 0)
+                    violations.Add($"{type.Name}.{method.Name}: 검사 없는 쓰기가 공개다");
+            }
+
+            foreach (PropertyInfo property in type.GetProperties(PublicDeclared))
+            {
+                if (property.SetMethod != null && property.SetMethod.IsPublic) violations.Add($"{type.Name}.{property.Name}: 공개 setter");
+                if (FindGameLayerOnly(property.PropertyType) != null) violations.Add($"{type.Name}.{property.Name}: 안에만 있어야 할 형식을 낸다");
+            }
+
+            foreach (FieldInfo field in type.GetFields(PublicDeclared))
+                violations.Add($"{type.Name}.{field.Name}: 공개 필드");
+        }
+
+        foreach (Type hidden in GameLayerOnly)
+        {
+            if (hidden.IsVisible) violations.Add($"{hidden.Name}: 공개 형식(게임 층 안에만 있어야 한다)");
+        }
+
+        CollectionAssert.IsEmpty(violations, "진행도는 바깥에 읽기 전용 상태와 검사된 명령만 낸다:\n" + string.Join("\n", violations));
+    }
+
+    // 친구 접근은 둘뿐이다: 테스트, 개발자 도구(에디터·개발 빌드만). 시뮬레이션과 다른 층에는 없다(D52).
+    [Test]
+    public void FriendAccess_IsOnlyTheGameLayers_ForTestsAndDevTools()
+    {
+        foreach (Assembly assembly in new[] { Core, Simulation, View, UI, App, Tools })
+        {
+            CollectionAssert.IsEmpty(assembly.GetCustomAttributes<InternalsVisibleToAttribute>().Select(a => a.AssemblyName).ToArray(),
+                $"{assembly.GetName().Name}이(가) 친구 접근을 준다");
+        }
+
+        string[] friends = GameLayer.GetCustomAttributes<InternalsVisibleToAttribute>().Select(a => a.AssemblyName)
+            .OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        CollectionAssert.AreEqual(new[] { Prefix + "DevTools", Prefix + "EditModeTests" }, friends);
+    }
+
+    // 개발자 도구가 쓰는 게임 층의 internal 멤버는 보상 경로(처치 보상과 같은 함수) 하나다(docs/DEV_TOOLS.md 2장 원칙 2).
+    // 그래서 진행도를 통째로 바꾸는 것은 Game.LoadSnapshot(공개, 검사 + 재시작)을 지나고, 이후 서버 상태의 internal 적용 함수도
+    // 도구에서 부르지 않는다(docs/SERVER_DESIGN.md 8-10). 메서드 본문(람다·지역 함수의 생성된 형식 포함)의 IL에서 참조하는 멤버를 모두 읽는다.
+    private static readonly string[] DevToolsMayUse = { "GameSession.GrantReward" };
+
+    [Test]
+    public void DevTools_UseOnlyTheRewardPath_OfTheGameLayersInternals()
+    {
+        var used = new SortedSet<string>(StringComparer.Ordinal);
+        var unreadable = new List<string>();
+        foreach (Type type in Tools.GetTypes())
+        {
+            IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+            foreach (MethodBase method in bodies)
+            {
+                foreach (MemberInfo member in ReferencedMembers(method, unreadable))
+                {
+                    string name = GameLayerInternalName(member);
+                    if (name != null) used.Add(name);
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.Contains(used, "GameSession.GrantReward", "도구의 \"더하기\"는 보상 경로를 쓴다(이 검사가 실제로 IL을 읽는지도 본다)");
+        CollectionAssert.IsSubsetOf(used, DevToolsMayUse, "도구가 게임 층의 internal을 더 쓴다: " + string.Join(", ", used));
+    }
+
+    private static Type FindGameLayerOnly(Type type)
+    {
+        if (type == null) return null;
+        if (type.HasElementType) return FindGameLayerOnly(type.GetElementType());
+        if (Array.IndexOf(GameLayerOnly, type) >= 0) return type;
+        if (type.IsGenericType)
+        {
+            foreach (Type argument in type.GetGenericArguments())
+            {
+                Type found = FindGameLayerOnly(argument);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    // 게임 층에서 바깥에 보이지 않는 멤버면 "형식.이름"(속성은 접근자의 get_/set_을 뗀다), 아니면 null. 형식은 제네릭 인자까지 본다.
+    private static string GameLayerInternalName(MemberInfo member)
+    {
+        switch (member)
+        {
+            case Type type:
+                return FindHiddenGameLayerType(type)?.Name;
+            case MethodBase method:
+            {
+                if (method.DeclaringType == null) return null;
+                Type hiddenOwner = FindHiddenGameLayerType(method.DeclaringType);
+                if (hiddenOwner != null) return hiddenOwner.Name;
+                if (method.DeclaringType.Assembly != GameLayer || method.IsPublic) return null;
+                string name = method.IsSpecialName && (method.Name.StartsWith("get_", StringComparison.Ordinal) || method.Name.StartsWith("set_", StringComparison.Ordinal))
+                    ? method.Name.Substring(4) : method.Name;
+                return $"{method.DeclaringType.Name}.{name}";
+            }
+            case FieldInfo field:
+            {
+                if (field.DeclaringType == null) return null;
+                Type hiddenOwner = FindHiddenGameLayerType(field.DeclaringType);
+                if (hiddenOwner != null) return hiddenOwner.Name;
+                return field.DeclaringType.Assembly == GameLayer && !field.IsPublic ? $"{field.DeclaringType.Name}.{field.Name}" : null;
+            }
+            default:
+                return null;
+        }
+    }
+
+    private static Type FindHiddenGameLayerType(Type type)
+    {
+        if (type == null || type.IsGenericParameter) return null;
+        if (type.HasElementType) return FindHiddenGameLayerType(type.GetElementType());
+        if (type.Assembly == GameLayer && !type.IsVisible) return type;
+        if (type.IsGenericType)
+        {
+            foreach (Type argument in type.GetGenericArguments())
+            {
+                Type found = FindHiddenGameLayerType(argument);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    // 한 바이트·두 바이트(0xFE 접두) 연산 코드표.
+    private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)
+        .GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Select(f => (OpCode)f.GetValue(null))
+        .GroupBy(op => op.Value)
+        .ToDictionary(g => g.Key, g => g.First());
+
+    // 메서드 본문이 참조하는 형식·메서드·필드(call, callvirt, newobj, ldfld, ldtoken, box …의 피연산자).
+    private static List<MemberInfo> ReferencedMembers(MethodBase method, List<string> unreadable)
+    {
+        var members = new List<MemberInfo>();
+        byte[] il = method.GetMethodBody()?.GetILAsByteArray();
+        if (il == null) return members;
+
+        Type[] typeArguments = method.DeclaringType != null && method.DeclaringType.IsGenericType ? method.DeclaringType.GetGenericArguments() : null;
+        Type[] methodArguments = method is MethodInfo info && info.IsGenericMethod ? info.GetGenericArguments() : null;
+
+        int position = 0;
+        while (position < il.Length)
+        {
+            bool twoBytes = il[position] == 0xFE;
+            short value = twoBytes ? unchecked((short)(0xFE00 | il[position + 1])) : il[position];
+            position += twoBytes ? 2 : 1;
+            if (!OpCodesByValue.TryGetValue(value, out OpCode op))
+            {
+                unreadable.Add($"{method.DeclaringType?.FullName}.{method.Name}: 모르는 연산 코드 0x{value:X4}");
+                return members;
+            }
+
+            if (op.OperandType == OperandType.InlineMethod || op.OperandType == OperandType.InlineField ||
+                op.OperandType == OperandType.InlineType || op.OperandType == OperandType.InlineTok)
+            {
+                int token = BitConverter.ToInt32(il, position);
+                try
+                {
+                    members.Add(method.Module.ResolveMember(token, typeArguments, methodArguments));
+                }
+                catch (Exception e)
+                {
+                    unreadable.Add($"{method.DeclaringType?.FullName}.{method.Name}: {e.GetType().Name} {e.Message}");
+                }
+            }
+
+            position += OperandSize(op.OperandType, il, position);
+        }
+        return members;
+    }
+
+    private static int OperandSize(OperandType type, byte[] il, int position)
+    {
+        switch (type)
+        {
+            case OperandType.InlineNone: return 0;
+            case OperandType.ShortInlineBrTarget:
+            case OperandType.ShortInlineI:
+            case OperandType.ShortInlineVar: return 1;
+            case OperandType.InlineVar: return 2;
+            case OperandType.InlineI8:
+            case OperandType.InlineR: return 8;
+            case OperandType.InlineSwitch: return 4 + 4 * BitConverter.ToInt32(il, position);
+            default: return 4; // 분기, 필드, 정수, 메서드, 서명, 문자열, 토큰, 형식, ShortInlineR
+        }
     }
 }

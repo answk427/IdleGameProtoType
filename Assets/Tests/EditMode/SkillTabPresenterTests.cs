@@ -7,7 +7,8 @@ using Object = UnityEngine.Object;
 
 // 스킬 탭(장착 슬롯 바) Presenter: 진짜 PlayerStats + 가짜 View.
 // - 슬롯은 장착 슬롯 상태로 그린다(캐릭터를 거치지 않는다). 장착이 바뀌거나 진행도를 바꾸면 따라온다.
-// - 쿨다운은 Tick에서 모든 슬롯을 읽는다. 슬롯 탭은 스킬 사용 요청, 관리 버튼은 스킬 관리 창 열기.
+// - 쿨다운은 Tick에서 슬롯마다 그 슬롯의 스킬 id로 묻는다(아이콘과 같은 상태에서 나온다: 플레이어 전투가 장착을 먼저 맞췄는지와
+//   무관, 구조 점검 C3). 슬롯 탭은 스킬 사용 요청, 관리 버튼은 스킬 관리 창 열기.
 [TestFixture]
 public class SkillTabPresenterTests
 {
@@ -147,15 +148,38 @@ public class SkillTabPresenterTests
         Assert.IsEmpty(view.Icons, "데이터에 없는 스킬은 빈 슬롯으로 보인다");
     }
 
-    [Test]
-    public void Tick_ReadsCooldownOfEverySlot()
+    // 쿨다운 함수는 스킬 id만 안다(플레이어 전투 없음). 빈 슬롯은 묻지 않고 0.
+    private readonly List<int> askedIds = new List<int>();
+    private float CooldownOf(int skillId)
     {
-        Bind(slot => slot * 0.1f);
+        askedIds.Add(skillId);
+        return skillId == 1 ? 0.25f : skillId == 2 ? 0.75f : 0f;
+    }
+
+    [Test]
+    public void Tick_ShowsTheCooldownOfTheSkillInEachSlot()
+    {
+        askedIds.Clear();
+        Bind(CooldownOf);
         presenter.Tick();
 
         Assert.AreEqual(PlayerStatsSaveData.SkillSlotCount, view.Cooldowns.Count);
-        for (int slot = 0; slot < PlayerStatsSaveData.SkillSlotCount; slot++)
-            Assert.AreEqual(slot * 0.1f, view.Cooldowns[slot]);
+        CollectionAssert.AreEqual(new[] { 0.25f, 0f, 0.75f, 0f, 0f }, new[] { view.Cooldowns[0], view.Cooldowns[1], view.Cooldowns[2], view.Cooldowns[3], view.Cooldowns[4] });
+        CollectionAssert.AreEquivalent(new[] { 1, 2 }, askedIds, "빈 슬롯은 묻지 않는다");
+    }
+
+    // C3: 장착이 바뀐 직후의 Tick은 옮겨 간 슬롯에 그 스킬의 쿨다운을 그린다. 장착을 맞추는 쪽(플레이어 전투)이 없어도 맞다:
+    // 화면이 보는 슬롯 → 스킬은 진행도의 상태 하나이고, 쿨다운은 스킬 id에 붙어 있다.
+    [Test]
+    public void Tick_AfterEquipChange_FollowsTheSkill_WithoutAnyCombatSide()
+    {
+        Bind(CooldownOf);
+        stats.EquipSkill(2, 4); // 슬롯 2의 스킬 2를 4로
+        presenter.Tick();
+
+        Assert.AreEqual(0.75f, view.Cooldowns[4], "옮겨 간 슬롯에 같은 스킬의 쿨다운");
+        Assert.AreEqual(0f, view.Cooldowns[2], "비운 슬롯은 0");
+        Assert.AreEqual(0.25f, view.Cooldowns[0]);
     }
 
     [Test]

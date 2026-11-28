@@ -73,7 +73,7 @@ public class PlayerHudPresenterTests
         Object.DestroyImmediate(upgradeConfig);
     }
 
-    private PlayerHudPresenter Bind() => new PlayerHudPresenter(view, stats, wallet, hp, () => deadline, () => now);
+    private PlayerHudPresenter Bind() => new PlayerHudPresenter(view, stats, wallet.Gold, hp, () => deadline, () => now);
 
     [Test]
     public void Bind_DrawsCurrentValues_AndShowsHud()

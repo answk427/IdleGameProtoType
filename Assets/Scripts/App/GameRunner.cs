@@ -17,6 +17,7 @@ public class GameRunner : MonoBehaviour
     [SerializeField] private BattleView battleView;
 
     private readonly CompositeDisposable subscriptions = new CompositeDisposable();
+    private ISaveStorage storage;
 
     // 시작에 성공한 뒤에만 있다.
     public Game Game { get; private set; }
@@ -28,9 +29,10 @@ public class GameRunner : MonoBehaviour
         if (battleView == null) errors.Add("[GameRunner] battleView가 연결되지 않았습니다.");
     }
 
-    // GameInitializer가 게임과 뷰를 이은 뒤 부른다. 이때부터 프레임마다 진행하고 저장한다.
-    public void Run(Game game)
+    // GameInitializer가 게임과 뷰를 이은 뒤 부른다. 이때부터 프레임마다 진행하고, 세이브를 읽은 그 저장소에 저장한다.
+    public void Run(Game game, ISaveStorage saveStorage)
     {
+        storage = saveStorage ?? throw new ArgumentNullException(nameof(saveStorage));
         Game = game ?? throw new ArgumentNullException(nameof(game));
         game.SaveRequested.Subscribe(_ => SaveGame()).AddTo(subscriptions);
         game.Flow.StageEntered.Subscribe(e =>
@@ -85,5 +87,5 @@ public class GameRunner : MonoBehaviour
     }
 
     private IEnumerator BuildSaveRoutine() =>
-        Game != null ? SaveStorageProvider.Current.Save(Game.CreateSaveData()) : null;
+        Game != null ? storage.Save(Game.CreateSaveData()) : null;
 }

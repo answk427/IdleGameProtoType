@@ -7,11 +7,11 @@ public static class SaveDataMenu
     private const string DefaultProfileMenuPath = "IdleGame/Save Profile/Default (내 진행도)";
     private const string VerificationProfileMenuPath = "IdleGame/Save Profile/Verification (claude)";
 
-    // 지우는 대상은 지금 켜진 프로필의 세이브
+    // 지우는 대상은 지금 켜진 프로필의 로컬 세이브(에디터의 일이라 로컬 파일 저장소를 직접 만든다. 게임의 저장소는 조립 지점이 고른다)
     [MenuItem(ResetMenuPath)]
     private static void ResetSaveData()
     {
-        SaveStorageProvider.Current.Delete();
+        new LocalFileSaveStorage().Delete();
         Debug.Log("[SaveDataMenu] 세이브 데이터 초기화 완료 — 다음 Play부터 새로 시작합니다.");
     }
 

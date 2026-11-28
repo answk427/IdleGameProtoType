@@ -17,8 +17,8 @@ public sealed class ContentUnlocks
     private readonly Dictionary<GameContent, DerivedProperty<bool>> unlocked = new Dictionary<GameContent, DerivedProperty<bool>>();
     private readonly HashSet<GameContent> reportedMissing = new HashSet<GameContent>();
 
-    // level: 플레이어 레벨, stageNumber: 저장된 스테이지 번호. 둘 다 진행도의 상태다.
-    public ContentUnlocks(ContentUnlockDatabase table, IReadOnlyReactiveProperty<int> level, IReadOnlyReactiveProperty<int> stageNumber)
+    // level: 플레이어 레벨, stageNumber: 저장된 스테이지 번호. 둘 다 진행도의 상태다. 만드는 쪽은 GameSession이다.
+    internal ContentUnlocks(ContentUnlockDatabase table, IReadOnlyReactiveProperty<int> level, IReadOnlyReactiveProperty<int> stageNumber)
     {
         this.table = table;
         this.level = level;
@@ -44,7 +44,7 @@ public sealed class ContentUnlocks
     }
 
     // 표의 값이 바뀌었을 때(에디터의 튜닝 덮어쓰기).
-    public void Recompute()
+    internal void Recompute()
     {
         foreach (DerivedProperty<bool> state in unlocked.Values) state.Recompute();
     }

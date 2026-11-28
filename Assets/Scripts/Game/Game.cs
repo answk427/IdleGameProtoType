@@ -8,7 +8,8 @@ using System;
 // 저장 I/O는 하지 않는다. 저장할 때가 되면 SaveRequested를 내고, 앱(GameRunner)이 저장소에 쓴다.
 // 게임(GameInitializer + GameRunner)과 씬 없는 실행(테스트, 이후 오프라인 보상)이 같은 객체를 쓴다.
 // 바깥(뷰, UI, 앱, 개발자 도구)에는 읽기 전용 접점(월드, 흐름)과 명령만 낸다. 전투를 만들고 진행하는 객체(월드, 디렉터, 루프, 시계,
-// 적 풀, 플레이어 전투원)는 이 안에만 있다(13-6, D52).
+// 적 풀, 플레이어 전투원)는 이 안에만 있다(13-6, D52). 진행도(Session)도 바깥에 공개된 것은 읽기와 검사된 명령뿐이고,
+// 검사 없는 쓰기(세이브 적용, 보상, 스테이지 번호)는 internal이라 이 어셈블리만 부른다(구조 점검 C2).
 public sealed class Game : IDisposable
 {
     private readonly CompositeDisposable subscriptions = new CompositeDisposable();
@@ -62,6 +63,7 @@ public sealed class Game : IDisposable
     }
 
     public GameData Data { get; }
+    // 진행도: 읽기 전용 상태 + 검사된 명령(업그레이드, 레벨업, 스킬 학습·장착). 통째로 바꾸는 길은 LoadSnapshot이다.
     public GameSession Session { get; }
     // 플레이어의 HP 상태, 쿨다운 비율, 스킬 요청(UI의 입구)
     public PlayerCombat Player { get; }
@@ -138,9 +140,7 @@ public sealed class Game : IDisposable
     private void HandleCombatEvent(CombatEvent e)
     {
         if (e.Type != CombatEventType.Died) return;
-
-        if (e.Gold > GameNumber.Zero) Session.Wallet.AddGold(e.Gold);
-        if (e.Exp > 0) Session.Stats.AddExp(e.Exp);
+        if (e.Gold > GameNumber.Zero || e.Exp > 0) Session.GrantReward(e.Gold, e.Exp);
     }
 
     // 스테이지에 들어갈 때마다 세션의 스테이지 번호에 반영하고 저장한다. 게임 시작은 읽은 세이브 그대로라 저장하지 않는다.

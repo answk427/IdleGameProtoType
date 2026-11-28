@@ -11,6 +11,7 @@ using Object = UnityEngine.Object;
 // - 해금: 저장하지 않는 파생 상태. 조건의 경계에서 열리고, 진행도가 내려가면 다시 잠긴다. 표에 행이 없으면 잠기고 에러.
 // - 레드닷 조건: 업그레이드를 살 수 있음(TryUpgrade와 같은 판정), 배울 스킬이 있음(학습 조건과 같은 규칙).
 // - 데이터 검사: 모든 콘텐츠에 행이 있고, 조건이 닿을 수 있는 값이다.
+// - 보상(GrantReward): 진행도에 더하는 한 길. 0 이상의 유한한 값만 받고, 잘못된 보상은 통째로 주지 않는다(구조 점검 C2).
 [TestFixture]
 public class ProgressRulesTests
 {
@@ -276,5 +277,86 @@ public class ProgressRulesTests
         GameSession session = Session(level: 5);
         Assert.IsFalse(session.Stats.HasLearnableSkill.Value);
         Assert.AreEqual(LearnSkillResult.UnknownSkill, session.Stats.LearnSkill(1));
+    }
+
+    // ── 보상: 처치 보상과 개발자 도구의 "더하기"가 지나는 한 길 ──
+
+    [Test]
+    public void GrantReward_AddsGoldAndExp_AndZeroIsNothing()
+    {
+        GameSession session = Session(gold: 10);
+        var golds = new List<double>();
+        session.Gold.Subscribe(g => golds.Add(g.ToDouble()));
+
+        Assert.IsTrue(session.GrantReward((GameNumber)5, 30));
+        Assert.IsTrue(session.GrantReward(GameNumber.Zero, 0), "0은 잘못된 값이 아니다(아무것도 바뀌지 않음)");
+
+        Assert.AreEqual(15d, session.Gold.Value.ToDouble());
+        Assert.AreEqual(30, session.Stats.Exp.Value);
+        CollectionAssert.AreEqual(new[] { 10d, 15d }, golds, "0 보상은 알리지 않는다");
+    }
+
+    // 음수는 보상이 아니고, NaN·무한대가 골드에 들어가면 저장 검사가 매번 거부해 그 뒤 진행도가 저장되지 않는다.
+    [TestCase(-1d, 0)]
+    [TestCase(double.NaN, 0)]
+    [TestCase(double.PositiveInfinity, 0)]
+    [TestCase(double.NegativeInfinity, 0)]
+    [TestCase(5d, -1)]
+    public void GrantReward_RejectsInvalidValues_AsAWhole(double gold, int exp)
+    {
+        GameSession session = Session(gold: 10);
+        LogAssert.Expect(LogType.Error, new Regex("보상 값이 잘못돼"));
+
+        Assert.IsFalse(session.GrantReward(GameNumber.FromDouble(gold), exp));
+        Assert.AreEqual(10d, session.Gold.Value.ToDouble(), "골드 그대로");
+        Assert.AreEqual(0, session.Stats.Exp.Value, "경험치 그대로");
+        Assert.IsTrue(PlayerSaveFormat.TrySerialize(session.ToSaveData(), false, out _, out string error), error);
+    }
+
+    // 유한한 보상이라도 더한 결과가 표현 범위를 넘으면(골드 무한대) 주지 않는다. 그래서 진행도는 항상 저장할 수 있다.
+    [Test]
+    public void GrantReward_ThatWouldOverflowGold_IsRejected()
+    {
+        GameSession session = Session(gold: 1e308);
+        LogAssert.Expect(LogType.Error, new Regex("표현할 수 있는 범위"));
+
+        Assert.IsFalse(session.GrantReward(GameNumber.FromDouble(1e308), 0), "1e308 + 1e308 = 무한대");
+        Assert.AreEqual(1e308, session.Gold.Value.ToDouble());
+        Assert.IsTrue(PlayerSaveFormat.TrySerialize(session.ToSaveData(), false, out _, out string error), error);
+    }
+
+    // 레벨업이 수동이라 경험치는 계속 쌓일 수 있다. int 끝에서 멈추고 음수로 넘치지 않는다.
+    [Test]
+    public void GrantReward_Exp_SaturatesAtIntMax()
+    {
+        GameSession session = Session();
+        Assert.IsTrue(session.GrantReward(GameNumber.Zero, int.MaxValue - 1));
+        Assert.IsTrue(session.GrantReward(GameNumber.Zero, 100));
+
+        Assert.AreEqual(int.MaxValue, session.Stats.Exp.Value);
+        Assert.IsTrue(session.Stats.CanLevelUp.Value);
+    }
+
+    // 진행도를 바꾸는 바깥의 길은 세션의 명령이다. 명령은 PlayerStats의 규칙을 그대로 지나고 결과를 돌려준다.
+    [Test]
+    public void SessionCommands_ApplyTheRules_AndReturnTheReason()
+    {
+        var skills = new[] { TestSkills.CreateData(id: 1, requiredLevel: 1), TestSkills.CreateData(id: 2, requiredLevel: 2) };
+        GameSession session = Session(skills: skills);
+
+        Assert.AreEqual(LevelUpResult.NotEnoughExp, session.TryLevelUp());
+        Assert.AreEqual(LearnSkillResult.LevelTooLow, session.LearnSkill(2));
+        Assert.AreEqual(SkillSlotResult.NotLearned, session.EquipSkill(1, 0));
+        Assert.AreEqual(LearnSkillResult.Success, session.LearnSkill(1));
+        Assert.AreEqual(SkillSlotResult.InvalidSlot, session.EquipSkill(1, PlayerStatsSaveData.SkillSlotCount));
+        Assert.AreEqual(SkillSlotResult.Success, session.EquipSkill(1, 3));
+        Assert.AreEqual(SkillSlotResult.Unchanged, session.EquipSkill(1, 3));
+        Assert.AreEqual(SkillSlotResult.Success, session.UnequipSkill(3));
+        Assert.AreEqual(SkillSlotResult.Unchanged, session.UnequipSkill(3));
+
+        session.GrantReward(GameNumber.Zero, 100);
+        Assert.AreEqual(LevelUpResult.Success, session.TryLevelUp());
+        Assert.AreEqual(2, session.Stats.Level.Value);
+        Assert.AreEqual(LearnSkillResult.Success, session.LearnSkill(2));
     }
 }

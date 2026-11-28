@@ -1,4 +1,4 @@
-public class AttackUpgradeStat : IUpgradeStat
+internal sealed class AttackUpgradeStat : IUpgradeStat
 {
     private readonly PlayerStats stats;
     private readonly PlayerUpgradeConfig config;

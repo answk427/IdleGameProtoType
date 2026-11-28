@@ -1,4 +1,4 @@
-public class HpUpgradeStat : IUpgradeStat
+internal sealed class HpUpgradeStat : IUpgradeStat
 {
     private readonly PlayerStats stats;
     private readonly PlayerUpgradeConfig config;

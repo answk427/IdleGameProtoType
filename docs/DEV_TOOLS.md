@@ -78,8 +78,8 @@
 |---|---|---|
 | 스테이지 | 번호로 이동, 이전/다음, 지금 스테이지 처음부터 | `RestartAt`(4-A부터 `EncounterDirector.RestartAt`) |
 | | 보스전 바로 시작 → **4-A부터 "보스 도전"**(도전 가능할 때만) | 처음에는 `GameManager.EnterBossBattle`(가능 여부를 건너뜀). 4-A에서 보스 도전 버튼과 같은 명령 `EncounterDirector.RequestBossChallenge`로 바꿨다(D27: 건너뛰려면 개발 도구 전용 입구가 필요해 2장 원칙 2에 걸린다). 빨리 보려면 배속을 올린다 |
-| 진행도 | 골드 더하기 | `Wallet.AddGold`(처치 보상과 같은 길) |
-| | 경험치 더하기(다음 레벨 필요량만큼). 레벨업은 기존 LEVEL UP 버튼으로 | `PlayerStats.AddExp` |
+| 진행도 | 골드 더하기 | 처치 보상과 같은 길. 처음에는 `Wallet.AddGold`, 구조 점검 C2(2026-11-28)부터 `GameSession.GrantReward`(아래) |
+| | 경험치 더하기(다음 레벨 필요량만큼). 레벨업은 기존 LEVEL UP 버튼으로 | 처음에는 `PlayerStats.AddExp`, 지금은 `GameSession.GrantReward` |
 | | 레벨 지정 | 스냅샷의 레벨을 고쳐 `LoadSnapshot` |
 | 세이브 | 백업 만들기, 백업 목록에서 복원, 새로 시작(먼저 자동 백업) | 백업 파일 + `LoadSnapshot` |
 | 시간 | 배속 ×1 / ×2 / ×5 / ×10 | `Time.timeScale` |
@@ -87,6 +87,7 @@
 | | UI 상태 표시(창 스택, 딤, 입력 차단 이유, 토스트) — UI 2차에서 더함(T8) | `UIRoot.Describe`(읽기 전용 사본)만 |
 
 - **더하기와 바꾸기를 구분한다.** 더하는 명령은 게임의 보상 경로를 그대로 쓴다. 값을 통째로 바꾸는 명령은 모두 `LoadSnapshot`을 지난다. 그래서 모델에 치트용 setter가 생기지 않는다.
+- **보상 경로는 internal이다(구조 점검 C2, 2026-11-28).** 진행도의 검사 없는 쓰기를 UI에서 컴파일되지 않게 하면서 보상 경로(`GameSession.GrantReward`: 0 이상의 유한한 값만, 골드가 무한대가 되는 보상은 거부)도 internal이 됐다. 도구는 Game 어셈블리의 친구 접근(`InternalsVisibleTo("IdleGameProtoType.DevTools")`)으로 부르고, **도구가 쓰는 Game internal은 그 하나뿐이다**: `ArchitectureTests.DevTools_UseOnlyTheRewardPath_OfTheGameLayersInternals`가 도구 어셈블리의 IL(람다·지역 함수 포함)을 읽어 확인한다. 고른 이유와 다른 선택지(친구 접근만, 더하기도 `LoadSnapshot`)는 [TODO.md](TODO.md) "구조 점검" 묶음 2. 덕분에 골드 x10이 표현 범위를 넘으면(1e308 × 10) 예전처럼 골드에 무한대가 들어가 그 뒤 저장이 매번 거부되는 대신, 아무것도 바꾸지 않고 "골드가 너무 커서 더할 수 없습니다"를 알린다.
 - **백업:** `<세이브 폴더>/dev_backups/<시각>.json`에 둔다.
   - 세이브 폴더는 `SaveProfile.SaveDirectory`를 따른다. 에디터의 프로필별 분리가 그대로 유지된다.
   - 개수 제한은 두지 않는다. 지우는 것도 데이터 삭제이기 때문이다.

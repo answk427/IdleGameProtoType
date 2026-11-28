@@ -31,8 +31,8 @@ public sealed class PlayerCombat : IDisposable
 
         // 능력치가 바뀌면 다시 넣는다(현재 HP는 유지). 구독하는 순간 한 번 오지만 값이 같아 그대로다.
         stats.CombatStats.Subscribe(s => Combatant.UpdateStats(data.PlayerStatsOf(CharacterId, s))).AddTo(subscriptions);
-        // 장착이 바뀌면 다시 맞춘다. 스킬 탭은 이 전투원의 장착 스킬을 읽으므로 여기가 UI보다 먼저 구독한다
-        // (같은 상태의 구독자는 구독한 순서로 알림을 받는다. Game이 UI보다 먼저 만들어진다).
+        // 장착이 바뀌면 전투원의 장착을 다시 맞춘다. 화면은 이 장착을 슬롯으로 읽지 않는다(쿨다운은 스킬 id로 묻는다:
+        // GetSkillCooldownRatio). 그래서 이 구독이 화면의 구독보다 먼저든 나중이든 화면이 보는 값이 같다(구조 점검 C3).
         stats.EquippedSlots.Subscribe(_ => RefreshEquippedSkills()).AddTo(subscriptions);
     }
 
@@ -46,11 +46,10 @@ public sealed class PlayerCombat : IDisposable
     // Game이 월드를 만든 뒤 잇는다(등록 전의 일은 사건이 아니다. 등록할 때의 Joined가 처음 HP를 알린다).
     internal void Track(CombatWorld world) => world.Events.Subscribe(HandleEvent).AddTo(subscriptions);
 
-    public float GetSkillCooldownRatio(int slotIndex)
-    {
-        Skill skill = loadout.GetSlot(slotIndex);
-        return skill != null ? skill.CooldownRatio(Now) : 0f;
-    }
+    // 스킬 id의 쿨다운 비율(0 = 준비됨). 화면은 슬롯의 스킬 id를 진행도의 장착 슬롯(EquippedSlots, 아이콘을 그린 같은 상태)에서
+    // 읽어 이것을 묻는다. 슬롯 번호로 묻지 않는 이유: 슬롯 → 스킬은 이 객체가 장착을 맞춘 뒤에야 진행도와 같아져서,
+    // 화면이 그 사이에 읽으면 옛 스킬의 쿨다운이 나온다(구독 순서에 기대게 된다). 쿨다운은 원래 스킬 id에 붙어 있다(SkillLoadout).
+    public float GetSkillCooldownRatio(int skillId) => loadout.CooldownRatio(skillId, Now);
 
     // UI(스킬 슬롯 탭)가 부른다. 요청만 남기고, 사거리 안에 대상이 있을 때 다음 결정 시점에 쓴다
     // (달리는 중에 누르면 교전이 시작될 때 쓴다). 위치는 고정 단계 안에서만 읽는다(docs/COMBAT_DESIGN.md 3-2).

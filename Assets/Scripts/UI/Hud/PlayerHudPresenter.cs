@@ -18,12 +18,13 @@ public sealed class PlayerHudPresenter : IDisposable
     private bool timerShown;
     private int shownSeconds = -1;
 
-    public PlayerHudPresenter(IPlayerHudView view, PlayerStats stats, GoldWallet wallet, IReadOnlyReactiveProperty<HpState> playerHp,
+    // gold: 진행도의 골드(GameSession.Gold)
+    public PlayerHudPresenter(IPlayerHudView view, PlayerStats stats, IReadOnlyReactiveProperty<GameNumber> gold, IReadOnlyReactiveProperty<HpState> playerHp,
         Func<double> bossDeadline, Func<double> now)
     {
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         this.stats = stats ?? throw new ArgumentNullException(nameof(stats));
-        if (wallet == null) throw new ArgumentNullException(nameof(wallet));
+        if (gold == null) throw new ArgumentNullException(nameof(gold));
         if (playerHp == null) throw new ArgumentNullException(nameof(playerHp));
         this.bossDeadline = bossDeadline ?? throw new ArgumentNullException(nameof(bossDeadline));
         this.now = now ?? throw new ArgumentNullException(nameof(now));
@@ -35,7 +36,7 @@ public sealed class PlayerHudPresenter : IDisposable
         stats.Exp.Subscribe(_ => RenderExp()).AddTo(subscriptions);
         stats.RequiredExp.Subscribe(_ => RenderExp()).AddTo(subscriptions);
         stats.IsMaxLevel.Subscribe(_ => RenderExp()).AddTo(subscriptions);
-        wallet.Gold.Subscribe(gold => view.SetGold(NumberFormatUtility.Format(gold))).AddTo(subscriptions);
+        gold.Subscribe(value => view.SetGold(NumberFormatUtility.Format(value))).AddTo(subscriptions);
         view.SetVisible(true);
     }
 

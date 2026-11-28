@@ -122,7 +122,7 @@ ISaveStorage                        IGameServer       ServerOwnedState (서버 �
 | 저장 형식에 버전이 없다 | `PlayerSaveData`에 버전 필드가 없다. 검사기는 필수 키를 보므로 새 필드를 버전 변환 없이 필수로 만들 수 없다. `LocalFileSaveStorage.Save`는 원본에 바로 쓴다(개발자 도구 백업만 임시 파일 → 이름 바꾸기) | 새 파일이 둘 생긴다(서버 상태 캐시, 가짜 서버 DB). 처음부터 버전과 원자적 쓰기를 넣을 수 있다(S6) |
 | 능력치는 한 함수다 | `PlayerStats.ComputeCombatStats` → 파생 상태 `CombatStats` → `PlayerCombat`이 구독해 전투원에 넣는다. 캐릭터 탭의 "현재 → 다음"(`PreviewUpgrade`)도 같은 함수 | 보유 효과를 그 함수의 원천 하나로 더하면 전투·HUD·캐릭터 탭이 함께 맞는다 |
 | 진행도 교체는 클라이언트 소유만 | `Game.LoadSnapshot` → `GameSession.Apply` | 서버 소유 상태는 다른 입구(서버 응답)로만 바뀐다. 개발자 도구 "새로 시작"은 보석·장비를 건드리지 않는다 |
-| 저장소 스위치가 정적이다 | `SaveStorageProvider.Current`(설정할 수 있는 정적) | 새 서버 부품은 이 모양을 따르지 않는다. 조립 지점(`GameInitializer`)이 만들어 넘긴다(COMBAT_ARCHITECTURE 12절 D46: 정적 조회 없음) |
+| 저장소 스위치가 정적이다 | `SaveStorageProvider.Current`(설정할 수 있는 정적) | 새 서버 부품은 이 모양을 따르지 않는다. 조립 지점(`GameInitializer`)이 만들어 넘긴다(COMBAT_ARCHITECTURE 12절 D46: 정적 조회 없음). **2026-11-28 구조 점검 B에서 세이브 저장소도 같은 길로 바꿨다**(`GameRunner.Run(game, storage)`, 정적 스위치 삭제) |
 
 ### 8-2. 범위
 
@@ -304,9 +304,9 @@ Core ← Simulation ← Game ← View ← UI ← App        DevTools → 전부(
 | `FakeGameServer`, 설정 에셋, DB 입출력 | **FakeServer**(새 어셈블리, Core·Simulation·Game 참조) | "다른 기계"를 어셈블리 경계로 둔다. App(조립)과 DevTools(관리 명령, 흉내 설정)만 참조한다. 진짜 서버로 바꿀 때 바뀌는 것은 App의 조립 한 줄이다 |
 | 캐시 저장소, `SystemClock`, 조립, `Pump`/`Tick` 호출 | App | 저장소·실행·조립의 자리(지금 `LocalFileSaveStorage`, `GameRunner`) |
 | `ServerCommandFlow`, 상점 탭·결과 창·장비 탭 | UI | 창 패턴(`UIWindow` + Presenter) |
-| 서버 흉내 조절, 보석 지급, 서버 초기화 | DevTools | 에디터·개발 빌드만 |
+| 서버 흉내 조절, 보석 지급, 서버 초기화 | DevTools | 에디터·개발 빌드만. DevTools는 Game의 친구 어셈블리지만(진행도 보상 경로 때문, 구조 점검 C2) 쓰는 Game internal은 `GameSession.GrantReward` 하나로 구조 테스트가 묶는다. 그래서 `ServerOwnedState`의 적용 함수는 도구에서도 부르지 않고, 서버 쪽 일은 FakeServer의 관리 명령으로 한다 |
 
-- `ArchitectureTests`에 더한다: FakeServer가 참조하는 것은 Core·Simulation·Game뿐이고, FakeServer를 참조하는 것은 App·DevTools·테스트뿐이다. `ServerOwnedState`에는 공개 쓰기 API가 없다(공개 멤버는 읽기 전용 상태).
+- `ArchitectureTests`에 더한다: FakeServer가 참조하는 것은 Core·Simulation·Game뿐이고, FakeServer를 참조하는 것은 App·DevTools·테스트뿐이다. `ServerOwnedState`에는 공개 쓰기 API가 없다(공개 멤버는 읽기 전용 상태). 진행도(구조 점검 C2)에 같은 검사가 이미 있다(`Progress_PublicSurface_…`: 공개 void·setter·필드 없음, 명령은 정해진 주인에만): `ServerOwnedState`를 그 목록에 더하면 된다.
 - Simulation 참조는 형식 때문이다(`GameData`의 공개 서명에 시뮬레이션 입력 형식이 있다). FakeServer는 전투를 돌리지 않는다.
 - 릴리스 빌드에도 FakeServer가 들어간다(진짜 서버가 없다). 개발자 도구와 달리 define constraint가 없다.
 

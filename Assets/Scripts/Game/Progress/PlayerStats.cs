@@ -33,7 +33,7 @@ public enum SkillSlotResult
     InvalidSlot,
 }
 
-// 진행도에서 나오는 플레이어의 전투 능력치. 캐릭터(PlayerController)가 전투원에 넣는다.
+// 진행도에서 나오는 플레이어의 전투 능력치. PlayerCombat이 캐릭터 표의 값과 합쳐 플레이어 전투원에 넣는다(GameData.PlayerStatsOf).
 public readonly struct PlayerCombatStats : IEquatable<PlayerCombatStats>
 {
     public readonly GameNumber MaxHp;
@@ -62,8 +62,13 @@ public readonly struct PlayerCombatStats : IEquatable<PlayerCombatStats>
 // - 사건(레벨업, 업그레이드, 스킬 학습·장착)은 저장 계기다. 명령이 상태를 다 바꾼 뒤 마지막에 낸다. LoadSave는 내지 않는다.
 // - 규칙: 저장 데이터(DTO)를 먼저 바꾸고 상태를 알린다. 파생 상태는 DTO에서 계산하므로 중간 조합이 바깥에 보이지 않고,
 //   알림을 받은 쪽이 바로 저장해도 새 값이 나간다.
+// - 경계(구조 점검 C2): 바깥에 공개된 것은 읽기(상태, 파생 상태, 사건, 조회)뿐이다. 바꾸는 함수는 모두 internal이고,
+//   바깥은 진행도의 주인(GameSession)의 검사된 명령을 부른다. 서버 상태(ServerOwnedState)와 같은 모양이다.
 public sealed class PlayerStats
 {
+    // 만드는 쪽은 GameSession이다.
+    internal PlayerStats() { }
+
     // ── 참조 ────────────────────────────────────────────────
     private PlayerStatDatabase statData;
     private PlayerUpgradeConfig upgradeConfig;
@@ -126,7 +131,7 @@ public sealed class PlayerStats
 
     // 이동속도처럼 저장되지 않는 캐릭터 속성은 여기(진행도)가 아니라 캐릭터가 갖는다.
     // skills: 스킬 표의 데이터 행(GameData가 넘긴다, 그림 자산은 모른다). 없으면 배울 스킬이 없다.
-    public void Initialize(PlayerStatDatabase statData, PlayerUpgradeConfig upgradeConfig, IReadOnlyList<SkillData> skills = null)
+    internal void Initialize(PlayerStatDatabase statData, PlayerUpgradeConfig upgradeConfig, IReadOnlyList<SkillData> skills = null)
     {
         if (upgradeStats != null) throw new InvalidOperationException("PlayerStats는 한 번만 초기화한다.");
         this.statData = statData;
@@ -166,7 +171,7 @@ public sealed class PlayerStats
     }
 
     // 에디터의 튜닝 덮어쓰기처럼 데이터(레벨 표, 업그레이드 설정, 스킬 표)가 바뀌면 파생 상태를 다시 계산한다.
-    public void RecomputeFromData()
+    internal void RecomputeFromData()
     {
         requiredExp.Recompute();
         isMaxLevel.Recompute();
@@ -177,7 +182,7 @@ public sealed class PlayerStats
 
     // GameSession.Apply()가 호출한다. 객체를 새로 만들지 않고 값만 덮어쓴다(참조하는 쪽이 다시 연결할 필요가 없다).
     // 실행 중에도 불릴 수 있다(진행도 교체, 서버 롤백). 상태가 바뀌므로 구독하는 쪽이 따라온다. 저장 계기 사건은 내지 않는다.
-    public void LoadSave(PlayerStatsSaveData data)
+    internal void LoadSave(PlayerStatsSaveData data)
     {
         saveData = data ?? new PlayerStatsSaveData();
         saveData.learnedSkillIds ??= new List<int>();
@@ -196,17 +201,18 @@ public sealed class PlayerStats
     // 경험치는 쌓이기만 하고, 레벨업은 TryLevelUp()을 명시적으로 불러야 일어난다(캐릭터 탭의 LEVEL UP 버튼).
     // 경험치 획득은 저장 계기가 아니다(처치마다 저장하면 잦다). 앱을 내리거나 끌 때, 다른 계기에서 같이 저장된다.
 
-    public void AddExp(int amount)
+    // 보상 경로(GameSession.GrantReward)만 부른다. 레벨업이 수동이라 경험치가 계속 쌓일 수 있어서 int 끝에서 멈춘다(넘쳐서 음수가 되지 않게).
+    internal void AddExp(int amount)
     {
         if (amount <= 0 || saveData.level >= MaxLevel) return;
 
-        saveData.currentExp += amount;
+        saveData.currentExp = (int)Math.Min(int.MaxValue, (long)saveData.currentExp + amount);
         exp.Value = saveData.currentExp;
     }
 
     // 밀린 경험치가 여러 레벨 분량이면 한 번에 다 올린다. 상태와 사건은 끝에서 한 번씩 알린다.
-    // 실패하면 이유를 돌려준다(UI가 이유별로 안내한다, docs/UI_DESIGN.md 10-1).
-    public LevelUpResult TryLevelUp()
+    // 실패하면 이유를 돌려준다(UI가 이유별로 안내한다, docs/UI_DESIGN.md 10-1). 바깥은 GameSession.TryLevelUp으로 부른다.
+    internal LevelUpResult TryLevelUp()
     {
         if (saveData.level >= MaxLevel) return LevelUpResult.MaxLevel;
         if (!canLevelUp.Value) return LevelUpResult.NotEnoughExp;
@@ -243,7 +249,8 @@ public sealed class PlayerStats
     // 최대 단계여도 한 단계 위를 계산한다(살 수 있는지는 IsUpgradeMaxed가 정한다).
     public PlayerCombatStats PreviewUpgrade(UpgradeStatType type) => ComputeCombatStats(type);
 
-    public void Upgrade(UpgradeStatType type)
+    // 골드 검사 없이 한 단계 올린다. 골드 차감과 함께 GameSession.TryUpgrade만 부른다.
+    internal void Upgrade(UpgradeStatType type)
     {
         if (IsUpgradeMaxed(type))
         {
@@ -261,12 +268,13 @@ public sealed class PlayerStats
 
     // ── 스킬 학습 / 장착 ────────────────────────────────────
     // 학습 조건은 플레이어 레벨만 체크. 명령은 동기 + 실패 이유 반환. 상태를 다 바꾼 뒤에 사건을 낸다.
+    // 명령의 바깥 입구는 GameSession(LearnSkill, EquipSkill, UnequipSkill)이다.
 
     public bool IsSkillLearned(int skillId) => learnedSkills.Value.Contains(skillId);
 
     public bool CanLearnSkill(int skillId) => CheckLearnSkill(skillId) == LearnSkillResult.Success;
 
-    public LearnSkillResult LearnSkill(int skillId)
+    internal LearnSkillResult LearnSkill(int skillId)
     {
         LearnSkillResult result = CheckLearnSkill(skillId);
         if (result != LearnSkillResult.Success) return result;
@@ -284,7 +292,7 @@ public sealed class PlayerStats
         return slots[slotIndex];
     }
 
-    public SkillSlotResult EquipSkill(int skillId, int slotIndex)
+    internal SkillSlotResult EquipSkill(int skillId, int slotIndex)
     {
         if (!IsValidSlot(slotIndex)) return SkillSlotResult.InvalidSlot;
         if (!IsSkillLearned(skillId)) return SkillSlotResult.NotLearned;
@@ -306,7 +314,7 @@ public sealed class PlayerStats
         return SkillSlotResult.Success;
     }
 
-    public SkillSlotResult UnequipSkill(int slotIndex)
+    internal SkillSlotResult UnequipSkill(int slotIndex)
     {
         if (!IsValidSlot(slotIndex)) return SkillSlotResult.InvalidSlot;
         if (equippedSlots.Value[slotIndex] == PlayerStatsSaveData.EmptySlot) return SkillSlotResult.Unchanged;
@@ -376,6 +384,7 @@ public sealed class PlayerStats
             Mathf.Max(0.1f, baseStat.BaseAttackInterval - LevelOf(UpgradeStatType.AttackSpeed) * upgradeConfig.settings.attackSpeedPerUpgrade));
     }
 
-    // 스킬 목록/슬롯은 이 객체로 고치지 말 것(상태에 알려지지 않는다). 위 명령을 쓴다.
-    public PlayerStatsSaveData GetSaveData() => saveData;
+    // 지금 저장 데이터 그 자체(사본이 아님). 업그레이드 단계 칸(IUpgradeStat)과 세이브 조립(GameSession.ToSaveData, 사본을 만든다)만 쓴다.
+    // 이것으로 값을 고치면 상태에 알려지지 않는다. 바꿀 때는 위 명령을 쓴다.
+    internal PlayerStatsSaveData GetSaveData() => saveData;
 }
