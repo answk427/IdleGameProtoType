@@ -12,7 +12,7 @@
 - **브랜치는 `refactor/ui-stack`.** 기본 브랜치 `main`에는 이 문서와 새 구조가 없다.
 - **Git LFS 필수**(폰트, 텍스처 등 255개). 없이 받았으면 설치 후 `git lfs install`, `git lfs pull`.
 - **Unity 6000.4.9f1.** 목표 플랫폼은 **Android**라 최종 확인에는 Android Build Support 모듈(SDK/NDK/JDK)과 실기기 또는 에뮬레이터가 필요하다. WebGL Build Support는 데모 빌드를 요청받았을 때만 필요하다. `Library` 없이 받아도 그대로 열린다(새 clone에서 컴파일, 테스트, 씬 부팅 확인).
-- **Android:** 회사 PC는 준비 완료(2026-11-23) — Android 모듈 설치, 패키지 이름 `com.answk427.idleproto`, 첫 개발 빌드가 실기기(S24 Ultra)에서 실행됨. adb 공유 규칙과 PC별 설정(`ADB`, `ANDROID_SERIAL`)은 CLAUDE.md "외부 도구". 집 PC는 아직 Android 모듈과 기기 설정이 안 돼 있다.
+- **Android:** 회사 PC는 준비 완료(2026-11-23) — Android 모듈 설치, 패키지 이름 `com.answk427.idleproto`, 첫 개발 빌드가 실기기(S24 Ultra)에서 실행됨. adb 공유 규칙과 PC별 설정(`ADB`, `ANDROID_SERIAL`)은 CLAUDE.md "외부 도구". 집 PC는 2026-11-28에 Android 모듈(SDK/NDK/OpenJDK, Unity의 adb 36.0.0 = 회사 PC와 같은 버전)을 설치했고 `env.ADB`를 넣었다. 테스트 기기는 아직 연결하지 않았다(`ANDROID_SERIAL` 없음, 기기를 처음 연결할 때 정한다). 이 PC에는 다른 adb가 없다.
 - **프로젝트 폴더 경로는 짧게.** 120자 정도의 깊은 경로에서는 패키지 일부가 Windows 경로 길이 제한에 걸린다.
 - **Claude 메모리:** 비공개 저장소 claude-sync의 README "IdleGameProtoType 설정"대로 PC마다 한 번 설정한다. 없어도 아래 "작업 방식"으로 이어갈 수 있다.
 - **데이터 원본은 `DataTables/GameData.xlsx`** (2026-11-24에 `.asset` 값으로 새로 만듦). 데이터는 엑셀을 고치고 `Tools/Excel to JSON Converter`로 변환한다(CLAUDE.md "데이터 아키텍처").
