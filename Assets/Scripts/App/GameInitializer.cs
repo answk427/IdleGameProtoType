@@ -79,6 +79,10 @@ public class GameInitializer : MonoBehaviour
         // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
         uiRoot.Prepare();
 
+        // 화면 영역(안전 영역)이 정해졌다: 플레이 영역의 바닥(하단 UI의 윗변)을 다시 잰다. 그 뒤로 바뀌면 UI가 알린다.
+        playArea.Refresh();
+        uiRoot.LayoutChanged += playArea.Refresh;
+
         // 에디터 플레이에서는 튜닝 덮어쓰기를 적용한 사본을 쓴다(빌드에서는 원본 그대로, docs/COMBAT_ARCHITECTURE.md 8-7).
         var errors = new List<string>();
         GameTables tables = gameData.Prepare(errors);
@@ -157,6 +161,7 @@ public class GameInitializer : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (uiRoot != null && playArea != null) uiRoot.LayoutChanged -= playArea.Refresh;
 #if UNITY_EDITOR
         if (Game != null) DataTuning.Changed -= Game.RecomputeFromData;
 #endif
@@ -177,13 +182,14 @@ public class GameInitializer : MonoBehaviour
         if (gameData == null) errors.Add("[GameInitializer] gameData(GameDataAssets)가 연결되지 않았습니다.");
         if (fakeServerSettings == null) errors.Add("[GameInitializer] fakeServerSettings(FakeServerSettings)가 연결되지 않았습니다.");
         else fakeServerSettings.CollectErrors(errors);
-        serverCommandSettings.CollectErrors(errors, InputBlocker.WarningAfter);
+        serverCommandSettings.CollectErrors(errors, UITimings.InputBlockWarning);
         if (background == null) errors.Add("[GameInitializer] background(BackgroundScroller)가 연결되지 않았습니다.");
         if (uiRoot == null) errors.Add("[GameInitializer] uiRoot가 연결되지 않았습니다.");
         if (effects == null) errors.Add("[GameInitializer] effects(CombatEffectManager)가 연결되지 않았습니다.");
         else effects.CollectReferenceErrors(errors);
         if (pools == null) errors.Add("[GameInitializer] pools(PoolManager)가 연결되지 않았습니다.");
         if (playArea == null) errors.Add("[GameInitializer] playArea(PlayAreaBounds)가 연결되지 않았습니다.");
+        else playArea.CollectReferenceErrors(errors);
         if (cameraRig == null) errors.Add("[GameInitializer] cameraRig(CameraRig)가 연결되지 않았습니다.");
         if (runner == null) errors.Add("[GameInitializer] runner(GameRunner)가 연결되지 않았습니다.");
         else runner.CollectReferenceErrors(errors);

@@ -16,6 +16,12 @@ using UnityEngine.InputSystem;
 // 창(탭 내용, 팝업, 치명 오류)은 전부 WindowManager가 열고 닫는다. 씬에 배치된 것은 HUD 위젯뿐이다.
 // 그리는 순서는 정렬 구분(UISortBand)이다. 씬의 HUD Canvas에도 여기서 구분을 넣는다:
 // HUD·탭바(StaticCanvas) = Hud, 데미지 숫자(DynamicCanvas) = Fx. 창(Window, Popup), 페이드(System)는 그 위다.
+//
+// 화면 영역(docs/UI_DESIGN.md 9장 3차 SafeArea·하단 UI 영역):
+// - 안전 영역(Screen.safeArea: 노치·둥근 모서리·시스템 바를 피한 곳)은 HUD Canvas와 창의 내용 칸에 적용한다.
+//   딤, 페이드, 데미지 숫자 층은 화면 전체를 덮는다. 안전 영역이나 화면 크기가 바뀌면 프레임 할 일이 다시 맞춘다(LayoutChanged).
+// - 하단 UI의 높이는 HUD 한 곳(씬의 BottomUIRoot와 그 안의 TabContent)이 원천이다. 탭 창은 열릴 때 TabContent의 자리에 놓이고
+//   (WindowRegion.TabContent), 플레이 영역의 바닥(PlayAreaBounds)은 BottomUIRoot의 윗변이다. 예전에는 같은 비율이 세 곳에 있었다.
 [RequireComponent(typeof(Canvas))]
 public class UIRoot : MonoBehaviour
 {
@@ -43,6 +49,10 @@ public class UIRoot : MonoBehaviour
     [Tooltip("데미지 숫자가 있는 Canvas → Fx 구분(HUD 아래, GraphicRaycaster 없음)")]
     [SerializeField] private Canvas fxCanvas;
 
+    [Header("화면 영역")]
+    [Tooltip("HUD의 탭 내용 영역(BottomUIRoot 안, 탭바 위). 탭 창이 이 자리에 놓인다")]
+    [SerializeField] private RectTransform tabContentArea;
+
     private readonly CompositeDisposable disposables = new CompositeDisposable();
 
     // 매 프레임 할 일(창, 입력 차단, 토스트, HUD). 준비할 때 한 번 만들고 Update가 하나씩 격리해 부른다(구조 점검 C4):
@@ -56,6 +66,14 @@ public class UIRoot : MonoBehaviour
     private BackNavigator backNavigator;
     private InputAction backAction;
     private bool isGameBound;
+
+    // 안전 영역의 원천(기기가 정한다. 에디터 플레이에서는 화면 전체). 마지막으로 맞춘 값과 화면 크기.
+    private readonly Func<Rect> safeArea = () => Screen.safeArea;
+    private Rect appliedSafeArea;
+    private Vector2Int appliedScreen;
+
+    // 화면 영역(안전 영역, 화면 크기)이 바뀌어 HUD와 창의 자리를 다시 맞췄다. 조립 지점이 플레이 영역에 전한다.
+    public event Action LayoutChanged;
 
     // Prepare 뒤에만 있다(게임 시작에 실패해도 있다). 창이 아닌 화면(개발 도구 패널)도 같은 입력 차단을 쓴다.
     public InputBlocker InputBlocker => inputBlocker;
@@ -88,9 +106,10 @@ public class UIRoot : MonoBehaviour
         UISort.Apply(fadeLayer, UISort.FadeOrder);
         UISort.Apply(hudCanvas, (int)UISortBand.Hud);
         UISort.Apply(fxCanvas, (int)UISortBand.Fx);
+        ApplySafeArea();
 
         inputBlocker = new InputBlocker(transform);
-        windows = new WindowManager(transform, registry, inputBlocker);
+        windows = new WindowManager(transform, registry, inputBlocker, () => Time.unscaledTime, RegionOf);
         toasts = CreateToasts();
         dialogs = new DialogService(windows);
         backNavigator = new BackNavigator(() => inputBlocker.IsBlocked.Value, windows.Back, dialogs, QuitGame);
@@ -98,6 +117,7 @@ public class UIRoot : MonoBehaviour
 
         BindSystemWindows();
 
+        frameTicks.Add(CheckLayout);
         frameTicks.Add(windows.Tick); // 창마다 다시 격리한다(WindowManager.Tick)
         frameTicks.Add(inputBlocker.Tick);
         frameTicks.Add(toasts.Tick);
@@ -245,6 +265,40 @@ public class UIRoot : MonoBehaviour
         new TabBarPresenter(tabBar, tabs, () => windows.CloseBelow(UISortBand.System), toasts).AddTo(disposables);
     }
 
+    // ── 화면 영역 ──
+
+    // 영역의 화면 비율 사각형(창 내용 칸의 자리).
+    private Rect RegionOf(WindowRegion region)
+    {
+        var screen = new Vector2(Screen.width, Screen.height);
+        switch (region)
+        {
+            case WindowRegion.TabContent:
+                return UILayout.Normalize(ScreenSpace.RectOf(tabContentArea), screen);
+            default:
+                return UILayout.Normalize(safeArea(), screen);
+        }
+    }
+
+    // HUD Canvas를 안전 영역에 맞춘다. 탭 내용 영역(HUD 안)도 따라 움직인다.
+    private void ApplySafeArea()
+    {
+        appliedSafeArea = safeArea();
+        appliedScreen = new Vector2Int(Screen.width, Screen.height);
+        UILayout.Stretch((RectTransform)hudCanvas.transform, UILayout.Normalize(appliedSafeArea, appliedScreen));
+        Canvas.ForceUpdateCanvases();
+    }
+
+    // 안전 영역이나 화면 크기가 바뀌었으면 HUD와 열린 창을 다시 맞추고 알린다(기기에서 드물다: 접는 기기, 컷아웃 설정).
+    private void CheckLayout()
+    {
+        if (safeArea() == appliedSafeArea && Screen.width == appliedScreen.x && Screen.height == appliedScreen.y) return;
+
+        ApplySafeArea();
+        windows.RefreshRegions();
+        LayoutChanged?.Invoke();
+    }
+
     // 할 일이 없으면(Prepare 전) 아무것도 하지 않는다. HUD는 게임이 시작될 때만 목록에 들어간다.
     private void Update()
     {
@@ -301,6 +355,9 @@ public class UIRoot : MonoBehaviour
         if (bossChallengeButton == null) errors.Add("[UIRoot] bossChallengeButton이 연결되지 않았습니다.");
         if (stageAnnouncement == null) errors.Add("[UIRoot] stageAnnouncement가 연결되지 않았습니다.");
         if (tabBar == null) errors.Add("[UIRoot] tabBar가 연결되지 않았습니다.");
+        if (tabContentArea == null) errors.Add("[UIRoot] tabContentArea(HUD의 TabContent)가 연결되지 않았습니다.");
+        else if (hudCanvas != null && !tabContentArea.IsChildOf(hudCanvas.transform))
+            errors.Add("[UIRoot] tabContentArea는 HUD Canvas(hudCanvas) 안에 있어야 합니다(안전 영역을 함께 따른다).");
     }
 
     // 이 게임의 창 형식 전부(UI 어셈블리의 구체 UIWindow). 시험용 창은 다른 어셈블리라 들어가지 않는다.

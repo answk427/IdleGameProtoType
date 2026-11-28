@@ -10,8 +10,7 @@ public sealed class SkillManageArgs : IWindowArgs<SkillManageWindow> { }
 public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
 {
     // 모바일 터치는 EventSystem이 clickCount를 1→2로 못 올려주는 경우가 많아서
-    // (PC에서는 더블클릭으로 인식되는데 모바일에서는 항상 1), 직접 시간차로 판정한다.
-    private const float DoubleTapSeconds = 0.3f;
+    // (PC에서는 더블클릭으로 인식되는데 모바일에서는 항상 1), 직접 시간차로 판정한다(간격은 UITimings.DoubleTapInterval).
 
     [SerializeField] private Transform slotContainer;
     [SerializeField] private SkillSlotWidget slotWidgetPrefab;
@@ -104,7 +103,7 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
     private void HandleItemTapped(int skillId)
     {
         float now = Time.unscaledTime;
-        bool isDoubleTap = hasLastTap && skillId == lastTappedSkillId && now - lastTapTime <= DoubleTapSeconds;
+        bool isDoubleTap = hasLastTap && skillId == lastTappedSkillId && now - lastTapTime <= UITimings.DoubleTapInterval;
 
         // 더블탭 뒤의 세 번째 탭은 다시 단일 탭이다.
         hasLastTap = !isDoubleTap;

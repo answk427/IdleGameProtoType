@@ -4,11 +4,14 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 // 창 하나의 Canvas. 프리팹은 내용만 담고, 정렬과 숨김에 필요한 것은 여기서 붙인다.
+// 프리팹은 "내용 칸"(Content) 밑에 놓인다. 칸의 자리는 창이 놓이는 영역(WindowRegion: 안전 영역, 탭 내용 영역)이고
+// WindowManager가 Place로 정한다. 그래서 프리팹 루트의 앵커는 그 영역 안에서의 배치다(탭 창은 꽉 채움).
 internal sealed class WindowHost
 {
     private readonly GameObject root;
     private readonly Canvas canvas;
     private readonly CanvasGroup group;
+    private readonly RectTransform content;
 
     // 숨길 때 켜져 있던 것만 기억했다가 되살린다(원래 꺼져 있던 자식은 그대로 둔다).
     private readonly List<Canvas> disabledCanvases = new List<Canvas>();
@@ -26,9 +29,13 @@ internal sealed class WindowHost
         root.AddComponent<GraphicRaycaster>();
         group = root.AddComponent<CanvasGroup>();
 
+        content = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
+        content.SetParent(root.transform, false);
+        Place(new Rect(0f, 0f, 1f, 1f));
+
         try
         {
-            View = Object.Instantiate(prefab, root.transform, false);
+            View = Object.Instantiate(prefab, content, false);
             View.gameObject.SetActive(true);
             View.NotifyInitialized();
         }
@@ -40,6 +47,9 @@ internal sealed class WindowHost
     }
 
     public void SetOrder(int order) => UISort.Apply(canvas, order);
+
+    // 내용 칸을 화면 비율 사각형(0~1)에 맞춘다.
+    public void Place(Rect normalized) => UILayout.Stretch(content, normalized);
 
     public void Show()
     {

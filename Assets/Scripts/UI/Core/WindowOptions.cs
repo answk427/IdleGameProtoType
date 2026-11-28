@@ -8,6 +8,16 @@ public enum WindowStackMode
     Exclusive,
 }
 
+// 창 내용이 놓이는 영역(화면 비율 사각형은 UIRoot가 정한다). 프리팹 루트의 앵커는 이 영역 안에서의 배치다.
+public enum WindowRegion
+{
+    // 화면의 안전 영역(Screen.safeArea: 노치·둥근 모서리·시스템 바를 피한 곳). 팝업, 시스템 창.
+    SafeArea = 0,
+
+    // HUD의 탭 내용 영역(탭바 위, 하단 UI 안). 탭 창. 하단 UI의 높이를 바꾸면 탭 창이 따라온다(원천은 HUD 하나).
+    TabContent = 1,
+}
+
 // 창의 구조(서로 독립인 축들). 동작이 프리팹 YAML에 숨지 않도록 코드로만 정한다 (docs/UI_DESIGN.md 6-1).
 // 프리셋을 받아서 필요한 축만 고쳐 쓴다.
 //
@@ -27,6 +37,9 @@ public struct WindowOptions
     // 뒤로가기로 닫는다. 꺼도 뒤로가기는 이 창이 먹는다(밑의 창으로 넘어가지 않는다).
     public bool CloseOnBack;
 
+    // 내용이 놓이는 영역. 기본은 안전 영역이다(딤·전체 화면 배경은 영역 밖까지 덮는다: 딤은 창의 것이 아니다).
+    public WindowRegion Region;
+
     public static WindowOptions ModalPopup => new WindowOptions
     {
         Band = UISortBand.Popup,
@@ -44,5 +57,6 @@ public struct WindowOptions
         Modal = false,
         CloseOnOutside = false,
         CloseOnBack = true,
+        Region = WindowRegion.TabContent,
     };
 }

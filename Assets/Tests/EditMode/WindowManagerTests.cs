@@ -43,6 +43,11 @@ public class WindowManagerTests
     private readonly Dictionary<Type, FakePresenter> presenters = new Dictionary<Type, FakePresenter>();
     private int presentersCreated;
 
+    // 화면 시간과 창 영역(시험이 바꾼다). 기본은 0초, 화면 전체.
+    private float now;
+    private Rect safeRegion;
+    private Rect tabRegion;
+
     [SetUp]
     public void SetUp()
     {
@@ -58,8 +63,12 @@ public class WindowManagerTests
         AddPrefab<TestTabAWindow>();
         AddPrefab<TestTabBWindow>();
 
+        now = 0f;
+        safeRegion = new Rect(0f, 0f, 1f, 1f);
+        tabRegion = new Rect(0f, 0f, 1f, 1f);
         inputBlocker = new InputBlocker(root.transform);
-        windows = new WindowManager(root.transform, loader, inputBlocker);
+        windows = new WindowManager(root.transform, loader, inputBlocker, () => now,
+            region => region == WindowRegion.TabContent ? tabRegion : safeRegion);
         views = new Dictionary<Type, UIWindow>();
         presenters.Clear();
         presentersCreated = 0;
@@ -428,6 +437,113 @@ public class WindowManagerTests
         Assert.AreEqual(WindowStatus.AlreadyOpen, StatusOf(again));
         Assert.IsFalse(IsClosed(tab));
         Assert.IsFalse(IsClosed(popup), "열지 않았으니 아무것도 닫지 않는다");
+    }
+
+    // ── 바깥 터치의 유예 (팝업 더블탭) ─────────────────────
+
+    private void TouchOutside() => Dim.GetComponentInChildren<Button>().onClick.Invoke();
+
+    // 팝업을 여는 버튼을 빠르게 두 번 누르면 둘째 탭이 방금 뜬 딤에 떨어진다. 보인 뒤 유예 시간 안의 바깥 터치는 딤이 먹기만 한다.
+    [Test]
+    public void OutsideTouch_RightAfterOpening_IsEaten_ThenClosesAtTheGuard()
+    {
+        now = 5f;
+        WindowHandle popup = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+
+        now = 5f + UITimings.DoubleTapInterval * 0.9f;
+        TouchOutside();
+        Assert.IsFalse(IsClosed(popup), "더블탭의 둘째 탭");
+        Assert.IsTrue(windows.HasModal.Value);
+
+        now = 5f + UITimings.DoubleTapInterval;
+        TouchOutside();
+        Assert.IsTrue(IsClosed(popup), "유예가 지나면 바깥 터치로 닫힌다");
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(popup));
+    }
+
+    // 유예는 맨 위 모달이 보인 때부터 센다(밑의 팝업이 오래 떠 있었어도 새 팝업은 보호된다).
+    [Test]
+    public void OutsideGuard_CountsFromTheTopModalsOwnOpening()
+    {
+        now = 0f;
+        WindowHandle a = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        now = 10f;
+        WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
+
+        now = 10f + UITimings.DoubleTapInterval * 0.5f;
+        TouchOutside();
+        Assert.IsFalse(IsClosed(b));
+
+        now = 10f + UITimings.DoubleTapInterval;
+        TouchOutside();
+        Assert.IsTrue(IsClosed(b));
+        Assert.IsFalse(IsClosed(a), "한 번에 맨 위 하나만 닫는다");
+    }
+
+    // ── 창의 영역 (SafeArea, 하단 UI) ──────────────────────
+
+    private static RectTransform ContentOf(UIWindow view) => (RectTransform)view.transform.parent;
+
+    [Test]
+    public void Windows_ArePlacedInTheirRegion_AndFollowWhenItChanges()
+    {
+        safeRegion = new Rect(0.05f, 0.03f, 0.9f, 0.9f);
+        tabRegion = new Rect(0f, 0.12f, 1f, 0.25f);
+
+        windows.Open<TestTabAWindow>(new TestTabAArgs());
+        windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        RectTransform tab = ContentOf(views[typeof(TestTabAWindow)]);
+        RectTransform popup = ContentOf(views[typeof(TestPopupAWindow)]);
+
+        Assert.AreEqual(tabRegion.min, tab.anchorMin, "탭 창 = HUD의 탭 내용 영역");
+        Assert.AreEqual(tabRegion.max, tab.anchorMax);
+        Assert.AreEqual(safeRegion.min, popup.anchorMin, "팝업 = 안전 영역");
+        Assert.AreEqual(safeRegion.max, popup.anchorMax);
+        Assert.AreEqual(Vector2.zero, popup.offsetMin);
+        Assert.AreEqual(Vector2.zero, popup.offsetMax);
+
+        safeRegion = new Rect(0f, 0.08f, 1f, 0.85f);
+        tabRegion = new Rect(0f, 0.2f, 1f, 0.3f);
+        windows.RefreshRegions();
+        Assert.AreEqual(tabRegion.min, tab.anchorMin, "안전 영역이 바뀌면 다시 맞춘다");
+        Assert.AreEqual(safeRegion.max, popup.anchorMax);
+    }
+
+    [Test]
+    public void Layout_NormalizeClampsToTheScreen_AndStretchUsesAnchorsOnly()
+    {
+        Rect r = UILayout.Normalize(new Rect(-10f, 100f, 1100f, 1720f), new Vector2(1080f, 1920f));
+        Assert.AreEqual(0f, r.xMin, 1e-6);
+        Assert.AreEqual(100f / 1920f, r.yMin, 1e-6);
+        Assert.AreEqual(1f, r.xMax, 1e-6, "화면 밖은 자른다");
+        Assert.AreEqual(1820f / 1920f, r.yMax, 1e-6);
+        Assert.AreEqual(new Rect(0f, 0f, 1f, 1f), UILayout.Normalize(new Rect(0f, 0f, 5f, 5f), Vector2.zero), "화면 크기를 모르면 전체");
+
+        var go = new GameObject("StretchTest", typeof(RectTransform));
+        try
+        {
+            var rect = (RectTransform)go.transform;
+            rect.offsetMin = new Vector2(3f, 4f);
+            UILayout.Stretch(rect, new Rect(0.1f, 0.2f, 0.5f, 0.6f));
+            Assert.AreEqual(0.1f, rect.anchorMin.x, 1e-6);
+            Assert.AreEqual(0.2f, rect.anchorMin.y, 1e-6);
+            Assert.AreEqual(0.6f, rect.anchorMax.x, 1e-6);
+            Assert.AreEqual(0.8f, rect.anchorMax.y, 1e-6);
+            Assert.AreEqual(Vector2.zero, rect.offsetMin);
+        }
+        finally
+        {
+            Object.DestroyImmediate(go);
+        }
+    }
+
+    // UI의 시간 규칙은 한 곳(UITimings)이고, 서버 명령의 최대 대기는 입력 차단 경고보다 짧다(구성 검사가 같은 관계를 본다).
+    [Test]
+    public void UITimings_KeepTheirRelations()
+    {
+        Assert.Greater(UITimings.DoubleTapInterval, 0f);
+        Assert.Less(UITimings.SpinnerDelay, UITimings.InputBlockWarning);
+        Assert.Less(ServerCommandSettings.Default.MaxWaitSeconds, UITimings.InputBlockWarning);
     }
 
     // ── 닫히지 않는 창 ─────────────────────────────────────

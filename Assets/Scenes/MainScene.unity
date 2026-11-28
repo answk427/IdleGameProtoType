@@ -1171,6 +1171,7 @@ MonoBehaviour:
   tabBar: {fileID: 2376344246521521312}
   hudCanvas: {fileID: 396469532}
   fxCanvas: {fileID: 1672030644}
+  tabContentArea: {fileID: 153090415}
 --- !u!224 &1625906308
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1577,7 +1578,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayAreaBounds
   targetCamera: {fileID: 1686371074}
-  bottomUiScreenRatio: 0.35
+  bottomUiArea: {fileID: 937392094}
   topUiScreenRatio: 0
   groundOffset: 0
 --- !u!4 &1766526032

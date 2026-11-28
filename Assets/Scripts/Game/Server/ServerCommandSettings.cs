@@ -28,7 +28,7 @@ public struct ServerCommandSettings
     public double RetryIntervalSeconds => retryIntervalSeconds;
 
     // 명령 하나가 결과를 낼 때까지의 최대 대기: (자동 재시도 + 1) × 제한 시간 + 재시도 간격의 합.
-    // 입력 차단 경고(InputBlocker, 10초)보다 짧아야 한다(조립 지점의 구성 검사가 본다).
+    // 입력 차단 경고(UI의 UITimings.InputBlockWarning, 10초)보다 짧아야 한다(조립 지점의 구성 검사가 본다. 게임 층은 그 값을 모르고 받는다).
     public double MaxWaitSeconds => (autoRetries + 1) * attemptTimeoutSeconds + autoRetries * retryIntervalSeconds;
 
     public void CollectErrors(List<string> errors, double mustFinishBeforeSeconds)

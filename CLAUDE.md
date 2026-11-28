@@ -71,7 +71,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 ## 매니저/유틸리티 (→ CODEBASE)
 
 - `PoolManager`: GameObject 풀(조립 지점이 넘긴다). 꺼낸 객체의 위치·회전·부모는 꺼낼 때의 인자가 정한다.
-- `PlayAreaBounds`: 캐릭터가 서는 월드 Y(`GroundY`)의 단일 소스. Y는 그림만의 값이다(전투는 x만 쓴다).
+- `PlayAreaBounds`: 캐릭터가 서는 월드 Y(`GroundY`)의 단일 소스. 바닥 = 하단 UI(HUD의 `BottomUIRoot`)의 윗변(숫자를 따로 두지 않는다). Y는 그림만의 값이다(전투는 x만 쓴다).
 - `CombatEffectManager`: 전투 사건 → 연출 부품(데미지 숫자, 타격, 보상 동전, 스킬 VFX) 연결, 씬 설정 값, 참조 검사만 한다. 새 연출은 부품으로 더한다(`View/Effects/`).
 
 ## 전투/스킬 (→ CODEBASE, `docs/COMBAT_ARCHITECTURE.md`, `docs/COMBAT_DESIGN.md`)
@@ -101,7 +101,8 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **화면 UI의 모든 버튼은 `UIButton`이다**(그냥 `Button`을 쓰지 않는다, 코드로 만드는 버튼도. `UIButtonTests`가 UI 프리팹과 씬을 훑는다). `Available = false`는 모양만 불가(클릭은 전달 → 실패 이유 토스트). 정말 눌리면 안 될 때만 `interactable`을 끈다.
 - **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다).
 - **탭 = Exclusive 창.** 열림 = 창이 연결됨 그리고 게임 쪽 해금(`GameSession.Unlocks`, 저장하지 않는 파생 상태). 탭 창을 여는 함수는 탭바 Presenter만 받는다(잠금 우회 불가). 레드닷 조건은 게임 쪽 파생 상태, 어느 버튼에 묶을지는 `UIRoot`.
-- **탭 창 프리팹의 루트는 HUD의 탭 내용 영역**(화면 아래 10.5~35%)**에 맞춰 놓는다.** **하단 UI 비율이 세 곳에 있다**(`BottomUIRoot`, 탭 창 프리팹 루트, `PlayAreaBounds.bottomUiScreenRatio`, `docs/TODO.md` "UI"). 하단 비율을 바꾸면 셋 다 고칠 것.
+- **창 내용의 자리는 창의 영역(`WindowOptions.Region`)이다**: 안전 영역(`Screen.safeArea`, 기본) 또는 HUD의 탭 내용 영역(탭). 프리팹 루트의 앵커는 그 영역 안의 배치다(탭 창은 꽉 채움). **하단 UI의 높이는 HUD 한 곳**(씬의 `BottomUIRoot`·`TabContent`)이 원천이고, 탭 창과 플레이 영역의 바닥(`PlayAreaBounds`)이 그것을 읽는다. 안전 영역은 HUD Canvas와 창 내용에 적용하고 딤·페이드·전체 화면 배경은 화면 전체를 덮는다.
+- **화면 시간 규칙은 `UITimings` 한 곳**(스피너 지연, 더블탭 간격, 입력 차단 경고). 쓰는 곳에 숫자를 적지 않는다. 뜻이 같으면 한 이름, 숫자만 같으면 묶지 않고, 지켜야 할 관계는 검사로 둔다.
 - **업그레이드 스탯을 더하려면** `UpgradeStatType` 값과 `IUpgradeStat` 구현(단계 = 세이브의 어느 칸)과 `PlayerStats` 등록만으로는 안 된다: 엑셀 `PlayerUpgradeDatabase`의 행(효과·비용·최대 단계, 없으면 데이터 검사가 막는다), 세이브 필드(형식 변경, 아래 "저장 시스템" ⚠️), `PlayerStats.ComputeCombatStats`(효과), 필요하면 `PlayerCombatStats` 필드, `CharacterTabPresenter.FormatStat`(표시), 캐릭터 탭 프리팹의 `upgrades` 목록까지 같이 고친다.
 
 ## 서버 (→ CODEBASE, `docs/SERVER_DESIGN.md` 8장)
