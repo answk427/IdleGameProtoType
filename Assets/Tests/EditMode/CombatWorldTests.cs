@@ -183,6 +183,32 @@ public class CombatWorldTests
         Assert.AreEqual(wall.X - 0.6f - 0.4f, ally.X, 1e-4f, "앞의 살아 있는 적 몸에서 멈춘다");
     }
 
+    // 구조 점검 C7: 이동 속도 무한대는 잘못된 값이다(데이터 검사와 같은 규칙: 0 이상, 유한). 0으로 바꾸고 알린다.
+    // 예전에는 통과해서, 막는 상대가 없으면 위치가 무한대가 되고 원점 재설정(무한대는 무시)으로 돌아오지 않았다.
+    [Test]
+    public void InfiniteMoveSpeed_IsReportedAndZeroed_PositionStaysFinite()
+    {
+        CombatWorld world = World();
+        UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error, new System.Text.RegularExpressions.Regex("이동 속도가 잘못됐습니다"));
+        Combatant ally = Spawn(world, Team.Ally, 0f, 0.4f, Stats(policy: MovePolicy.Advance, speed: float.PositiveInfinity));
+
+        Run(world, 30); // 막는 상대가 없다
+        Assert.AreEqual(0f, ally.MoveSpeed);
+        Assert.AreEqual(0f, ally.X);
+
+        // 튜닝 덮어쓰기는 능력치 갱신으로 들어온다(UpdateStats).
+        ally.UpdateStats(Stats(policy: MovePolicy.Advance, speed: 2f));
+        Run(world, 5);
+        Assert.Greater(ally.X, 0f, "정상 값으로 바꾸면 다시 움직인다");
+
+        UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error, new System.Text.RegularExpressions.Regex("이동 속도가 잘못됐습니다"));
+        float before = ally.X;
+        ally.UpdateStats(Stats(policy: MovePolicy.Advance, speed: float.PositiveInfinity));
+        Run(world, 30);
+        Assert.AreEqual(before, ally.X);
+        Assert.IsFalse(float.IsInfinity(ally.X) || float.IsNaN(ally.X));
+    }
+
     [Test]
     public void AlliesAreProcessedFirst_RegardlessOfRegistrationOrder()
     {

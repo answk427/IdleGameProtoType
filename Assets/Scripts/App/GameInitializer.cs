@@ -15,7 +15,7 @@ using UnityEngine.Serialization;
 // 개발 오류라 콘솔 에러만 낸다. 어느 쪽이든 게임이 없으므로 저장 경로(종료·일시정지 저장 포함)가 아무것도 쓰지 않아
 // 세이브 파일이 그대로 남는다.
 //
-// Awake가 아니라 Start에서 하는 이유: 각 객체의 Awake(자기 자신 초기화, 싱글턴 등록, PlayAreaBounds 계산 등)가
+// Awake가 아니라 Start에서 하는 이유: 각 객체의 Awake(자기 자신 초기화, PlayAreaBounds 계산 등)가
 // 모두 끝난 뒤에 연결해야 하기 때문이다. "Awake = 자기 자신, Start = 다른 객체와 연결", DefaultExecutionOrder로 다른 Start보다 먼저 돈다.
 [DefaultExecutionOrder(-1000)]
 public class GameInitializer : MonoBehaviour
@@ -134,7 +134,7 @@ public class GameInitializer : MonoBehaviour
     }
 
     // 씬 구성 전체(이 조립 지점, 실행기, UI와 창 목록)의 오류. 빌드(씬마다)와 테스트가 쓴다. 비어 있으면 게임이 시작할 수 있는 씬이다.
-    // 런타임에는 같은 검사가 두 번에 나뉘어 돈다: 이 객체와 실행기는 Start 처음(CollectReferenceErrors), UI는 Prepare.
+    // 런타임에는 같은 검사가 두 번에 나뉘어 돈다: 이 객체·실행기·전투 연출은 Start 처음(CollectReferenceErrors), UI는 Prepare.
     // 데이터 한 벌의 내용(표가 다 연결됐는지, 값)은 데이터 검사(에디터의 GameDataValidator)가 본다.
     public void CollectCompositionErrors(List<string> errors)
     {
@@ -142,13 +142,14 @@ public class GameInitializer : MonoBehaviour
         if (uiRoot != null) uiRoot.CollectReferenceErrors(errors);
     }
 
-    // 이 조립 지점과 실행기의 씬 참조.
+    // 이 조립 지점, 실행기, 전투 연출의 씬 참조.
     public void CollectReferenceErrors(List<string> errors)
     {
         if (gameData == null) errors.Add("[GameInitializer] gameData(GameDataAssets)가 연결되지 않았습니다.");
         if (background == null) errors.Add("[GameInitializer] background(BackgroundScroller)가 연결되지 않았습니다.");
         if (uiRoot == null) errors.Add("[GameInitializer] uiRoot가 연결되지 않았습니다.");
         if (effects == null) errors.Add("[GameInitializer] effects(CombatEffectManager)가 연결되지 않았습니다.");
+        else effects.CollectReferenceErrors(errors);
         if (pools == null) errors.Add("[GameInitializer] pools(PoolManager)가 연결되지 않았습니다.");
         if (playArea == null) errors.Add("[GameInitializer] playArea(PlayAreaBounds)가 연결되지 않았습니다.");
         if (cameraRig == null) errors.Add("[GameInitializer] cameraRig(CameraRig)가 연결되지 않았습니다.");

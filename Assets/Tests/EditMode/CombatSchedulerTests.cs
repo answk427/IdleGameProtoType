@@ -435,6 +435,29 @@ public class CombatSchedulerTests
         Assert.AreEqual(clock.StepStart, clock.Now, "단계는 끝난다");
     }
 
+    // 상한 알림은 과부하가 시작될 때마다 한 번(에러)과 끝날 때 한 번(경고)이다(구조 점검 C11). 이어지는 동안은 조용하고,
+    // 고쳤다가 다시 생긴 과부하도 다시 알린다(예전에는 실행 내내 한 번이라 두 번째가 보이지 않았다).
+    [Test]
+    public void StepCap_ReportsEachEpisode_OnceAtStartAndOnceAtEnd()
+    {
+        var clock = new SimClock(Step);
+        var scheduler = new CombatScheduler();
+        var actor = new FakeActor(clock) { AttackDuration = 1e-7 };
+
+        LogAssert.Expect(LogType.Error, new Regex("한 단계의 사건이"));
+        Run(clock, scheduler, 20, actor); // 20단계 내내 넘지만 에러는 한 번
+
+        actor.AttackDuration = 1.0; // 지금 행동이 끝나면 정상 길이(취소 없음)
+        LogAssert.Expect(LogType.Warning, new Regex(@"\d+단계 동안 사건을 다음 단계로 미뤘습니다"));
+        Run(clock, scheduler, 5, actor);
+        LogAssert.NoUnexpectedReceived();
+
+        actor.AttackDuration = 1e-7; // 지금의 1초 행동이 끝난 뒤 다시 넘는다
+        LogAssert.Expect(LogType.Error, new Regex("한 단계의 사건이"));
+        Run(clock, scheduler, 100, actor);
+        LogAssert.NoUnexpectedReceived();
+    }
+
     [Test]
     public void Disengage_CancelsAction_KeepsRequest()
     {

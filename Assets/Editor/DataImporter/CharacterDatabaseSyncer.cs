@@ -11,7 +11,6 @@ public class CharacterDatabaseSyncer : IDataSyncer
 {
     // 연결이 비어 있을 때 새로 만들 자리. 쓰는 표는 데이터 한 벌(GameDataAssets)에 연결된 것이다(GameDataRegistry).
     private const string DefaultPath = "Assets/Data/Player/CharacterDatabase.asset";
-    private const string PrefabFolder = "Assets/Resources/Prefabs/Player";
 
     public Type DataType => typeof(CharacterData);
 
@@ -30,7 +29,7 @@ public class CharacterDatabaseSyncer : IDataSyncer
 
         foreach (CharacterData data in dataList)
         {
-            string prefabPath = $"{PrefabFolder}/{data.CharacterName}.prefab";
+            string prefabPath = $"{DatabaseSyncUtility.CharacterPrefabFolder}/{data.CharacterName}.prefab";
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
             existingById.TryGetValue(data.Id, out var existing);
 

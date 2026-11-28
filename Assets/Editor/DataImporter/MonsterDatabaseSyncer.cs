@@ -33,7 +33,7 @@ public class MonsterDatabaseSyncer : IDataSyncer
 
         foreach (MonsterData data in dataList)
         {
-            string prefabPath = $"Assets/Resources/Prefabs/Monsters/{data.MonsterName}.prefab";
+            string prefabPath = $"{DatabaseSyncUtility.MonsterPrefabFolder}/{data.MonsterName}.prefab";
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
             existingById.TryGetValue(data.Id, out var existing);
 

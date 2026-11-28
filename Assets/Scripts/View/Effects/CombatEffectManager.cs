@@ -55,6 +55,42 @@ public class CombatEffectManager : MonoBehaviour
         presentation = presentationAssets;
         pools = poolManager;
         eventSubscription = world.Events.Subscribe(HandleEvent);
+
+        // 선택 참조의 대체는 숨기지 않고 알린다(구조 점검 C8). 한 번만.
+        var fallbacks = new List<string>();
+        CollectFallbacks(fallbacks);
+        if (fallbacks.Count > 0) Debug.LogWarning($"[CombatEffectManager] 연결되지 않은 연출 자산을 대체합니다: {string.Join(", ", fallbacks)}.", this);
+    }
+
+    // ── 참조 검사(구조 점검 C8) ──
+    // 필수: 없으면 첫 사건에서 예외가 난다. 조립 지점의 참조 검사(GameInitializer.CollectReferenceErrors)가 시작할 때와 빌드할 때 본다.
+    // 선택: 없으면 대체해서 그린다(CollectFallbacks, Bind가 경고). 연결된 프리팹은 선택이어도 필요한 컴포넌트가 있어야 한다.
+    public void CollectReferenceErrors(List<string> errors)
+    {
+        RequirePrefab<DamageText>(damageTextPrefab, nameof(damageTextPrefab), required: true, errors);
+        RequirePrefab<HitParticle>(hitParticlePrefab, nameof(hitParticlePrefab), required: true, errors);
+        RequirePrefab<HitParticle>(playerHitParticlePrefab, nameof(playerHitParticlePrefab), required: false, errors);
+        RequirePrefab<RewardDropEffect>(rewardDropPrefab, nameof(rewardDropPrefab), required: false, errors);
+        if (dynamicCanvas == null) errors.Add("[CombatEffectManager] dynamicCanvas(데미지 숫자 Canvas)가 연결되지 않았습니다.");
+    }
+
+    // 연결되지 않아 대체하는 선택 참조(이름과 대체물). 비어 있으면 모두 연결된 것이다.
+    public void CollectFallbacks(List<string> fallbacks)
+    {
+        if (playerHitParticlePrefab == null) fallbacks.Add($"{nameof(playerHitParticlePrefab)} → {nameof(hitParticlePrefab)}");
+        if (rewardDropPrefab == null) fallbacks.Add($"{nameof(rewardDropPrefab)} → 실행 중에 만든 임시 오브젝트");
+        if (coinSprite == null) fallbacks.Add($"{nameof(coinSprite)} → 임시 원");
+        if (chestSprite == null) fallbacks.Add($"{nameof(chestSprite)} → 임시 상자 그림");
+    }
+
+    private static void RequirePrefab<T>(GameObject prefab, string field, bool required, List<string> errors) where T : Component
+    {
+        if (prefab == null)
+        {
+            if (required) errors.Add($"[CombatEffectManager] {field}가 연결되지 않았습니다.");
+            return;
+        }
+        if (prefab.GetComponent<T>() == null) errors.Add($"[CombatEffectManager] {field}({prefab.name})의 루트에 {typeof(T).Name}이(가) 없습니다.");
     }
 
     private void OnDestroy() => eventSubscription?.Dispose();

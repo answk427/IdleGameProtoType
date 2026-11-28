@@ -344,7 +344,8 @@ public sealed class Combatant : ICombatActor, IActionListener, IReadOnlyCombatan
         if (!(s.AttackDamage.ToDouble() >= 0.0)) s.AttackDamage = ReportAndUse(GameNumber.Zero, $"공격력이 잘못됐습니다: {s.AttackDamage}");
         if (double.IsNaN(s.AttackInterval)) s.AttackInterval = ReportAndUse(0.0, "공격 간격이 NaN입니다");
         if (!(s.AttackRange >= 0f)) s.AttackRange = ReportAndUse(0f, $"사거리가 잘못됐습니다: {s.AttackRange}");
-        if (!(s.MoveSpeed >= 0f)) s.MoveSpeed = ReportAndUse(0f, $"이동 속도가 잘못됐습니다: {s.MoveSpeed}");
+        // 무한대도 막는다(데이터 검사와 같은 규칙). 막는 상대가 없으면 위치가 무한대가 되고, 원점 재설정은 무한대를 무시하므로 되돌아오지 않는다.
+        if (!(s.MoveSpeed >= 0f) || float.IsInfinity(s.MoveSpeed)) s.MoveSpeed = ReportAndUse(0f, $"이동 속도가 잘못됐습니다: {s.MoveSpeed}");
         return s;
     }
 

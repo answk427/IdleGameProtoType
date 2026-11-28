@@ -17,9 +17,12 @@ public sealed class CombatScheduler
 {
     // 전투원 한 명이 한 단계에 처리할 수 있는 사건 수의 상한. 행동 하나는 사건이 2개(타격, 완료) 남짓이라 초당 약 6000회 행동까지 정확하다.
     // 넘으면 그 단계의 나머지 사건은 다음 단계로 미루고 에러를 남긴다(무한 반복 방지).
+    // 알림은 넘기기 시작할 때마다 한 번(에러)과 회복했을 때 한 번(경고, 몇 단계 동안 미뤘는지)이다. 이어지는 동안은 조용하다
+    // (구조 점검 C11: 예전에는 실행 내내 한 번이라, 튜닝으로 고쳤다가 다시 생긴 과부하가 보이지 않았다).
     public const int MaxEventsPerParticipantPerStep = 256;
 
-    private bool reportedCap;
+    // 지금 이어지고 있는 과부하의 단계 수. 0이면 과부하가 아니다.
+    private int cappedSteps;
 
     public void RunStep(SimClock clock, IReadOnlyList<CombatActions> participants)
     {
@@ -31,6 +34,7 @@ public sealed class CombatScheduler
         DecideAll(participants, t);
 
         int cap = Math.Max(1, participants.Count) * MaxEventsPerParticipantPerStep;
+        bool capped = false;
         for (int i = 0; ; i++)
         {
             double next = double.PositiveInfinity;
@@ -42,11 +46,7 @@ public sealed class CombatScheduler
 
             if (i >= cap)
             {
-                if (!reportedCap)
-                {
-                    reportedCap = true;
-                    GameLog.Error($"[CombatScheduler] 한 단계의 사건이 {cap}개를 넘었습니다. 행동 길이가 너무 짧습니다. 남은 사건은 다음 단계로 미룹니다.");
-                }
+                capped = true;
                 break;
             }
 
@@ -61,6 +61,22 @@ public sealed class CombatScheduler
         }
 
         clock.SetNow(end);
+        ReportCap(capped, cap);
+    }
+
+    private void ReportCap(bool capped, int cap)
+    {
+        if (capped)
+        {
+            if (cappedSteps == 0)
+                GameLog.Error($"[CombatScheduler] 한 단계의 사건이 {cap}개를 넘었습니다. 행동 길이가 너무 짧습니다. 남은 사건은 다음 단계로 미룹니다.");
+            if (cappedSteps < int.MaxValue) cappedSteps++;
+            return;
+        }
+
+        if (cappedSteps == 0) return;
+        GameLog.Warning($"[CombatScheduler] 사건 상한을 넘던 것이 끝났습니다. {cappedSteps}단계 동안 사건을 다음 단계로 미뤘습니다.");
+        cappedSteps = 0;
     }
 
     private static void DecideAll(IReadOnlyList<CombatActions> participants, double t)

@@ -1,13 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using UnityEditor;
 using UnityEngine;
 
 // StageData → StageDatabase(SO) 동기화 담당.
-// bgTexturePath 기준으로 배경 텍스처를 자동 매칭해서 StageEntry.backgroundTexture를 채운다.
-// 경로가 비었거나 텍스처를 찾지 못하면, 그 스테이지에 이미 연결돼 있던 텍스처를 그대로 둔다(동기화로 배경이 사라지지 않게. 경고는 남긴다).
+// bgTexturePath(Assets 아래 경로, 확장자 없음. 예: Textures/Backgrounds/BG_volcano_1024)의 텍스처를 StageEntry.backgroundTexture에 연결한다.
+// 경로가 비었거나 그 자리에 텍스처가 없으면, 그 스테이지에 이미 연결돼 있던 텍스처를 그대로 둔다(동기화로 배경이 사라지지 않게. 경고는 남긴다).
+// 같은 이름의 텍스처를 프로젝트 전체에서 찾아 대신 연결하지 않는다(구조 점검 A7: 예전에는 경로가 틀리면 같은 이름의 첫 번째를 조용히 골랐다).
 // ExcelToJsonConverter는 이 클래스를 IDataSyncer 구현체로 리플렉션 탐색해 자동으로 실행한다.
 public class StageDatabaseSyncer : IDataSyncer
 {
@@ -33,30 +33,16 @@ public class StageDatabaseSyncer : IDataSyncer
         foreach (StageData data in dataList)
         {
             Texture2D bg = null;
-
-            if (!string.IsNullOrEmpty(data.BgTexturePath))
-            {
-                string directPath = $"Assets/Resources/{data.BgTexturePath}.png";
-                bg = AssetDatabase.LoadAssetAtPath<Texture2D>(directPath);
-
-                if (bg == null)
-                {
-                    string fileName = Path.GetFileName(data.BgTexturePath);
-                    string[] guids = AssetDatabase.FindAssets($"{fileName} t:Texture2D");
-                    if (guids.Length > 0)
-                    {
-                        bg = AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(guids[0]));
-                    }
-                }
-            }
+            string texturePath = string.IsNullOrEmpty(data.BgTexturePath) ? null : $"{DatabaseSyncUtility.AssetRoot}/{data.BgTexturePath}.png";
+            if (texturePath != null) bg = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
 
             if (bg != null) matchedTexture++;
             else if (existingByNumber.TryGetValue(data.StageNumber, out Texture2D kept) && kept != null)
             {
                 bg = kept;
-                log?.Invoke($"[SO 동기화 경고] Stage {data.StageNumber}의 배경 텍스처 '{data.BgTexturePath}'를 찾지 못해 기존 연결({kept.name})을 유지합니다. 엑셀의 bgTexturePath를 채우세요.");
+                log?.Invoke($"[SO 동기화 경고] Stage {data.StageNumber}의 배경 텍스처를 {texturePath ?? "(bgTexturePath 빈 칸)"} 에서 찾지 못해 기존 연결({kept.name})을 유지합니다. 엑셀의 bgTexturePath(Assets 아래 경로, 확장자 없음)를 확인하세요.");
             }
-            else log?.Invoke($"[SO 동기화 경고] Stage {data.StageNumber}의 배경 텍스처 '{data.BgTexturePath}'를 찾지 못했습니다.");
+            else log?.Invoke($"[SO 동기화 경고] Stage {data.StageNumber}의 배경 텍스처를 {texturePath ?? "(bgTexturePath 빈 칸)"} 에서 찾지 못했습니다.");
 
             newEntries.Add(new StageEntry
             {

@@ -44,7 +44,10 @@ public class UIRoot : MonoBehaviour
 
     private readonly CompositeDisposable disposables = new CompositeDisposable();
 
-    private PlayerHudPresenter hudPresenter;
+    // 매 프레임 할 일(창, 입력 차단, 토스트, HUD). 준비할 때 한 번 만들고 Update가 하나씩 격리해 부른다(구조 점검 C4):
+    // 하나가 예외를 내도 나머지는 돈다. 대리자를 미리 만들어 두어 프레임마다 할당하지 않는다.
+    private readonly List<Action> frameTicks = new List<Action>();
+
     private WindowManager windows;
     private InputBlocker inputBlocker;
     private ToastService toasts;
@@ -93,6 +96,10 @@ public class UIRoot : MonoBehaviour
         CreateSoundPlayer().AddTo(disposables);
 
         BindSystemWindows();
+
+        frameTicks.Add(windows.Tick); // 창마다 다시 격리한다(WindowManager.Tick)
+        frameTicks.Add(inputBlocker.Tick);
+        frameTicks.Add(toasts.Tick);
 
         inputBlocker.IsBlocked.Subscribe(_ => RefreshNavigation()).AddTo(disposables);
         windows.HasModal.Subscribe(_ => RefreshNavigation()).AddTo(disposables);
@@ -190,8 +197,9 @@ public class UIRoot : MonoBehaviour
     private void BindHudWidgets(GameSession session, PlayerCombat player, IEncounterFlow flow)
     {
         // 보스전 남은 시간은 흐름의 제한 시각과 시뮬레이션 시계로 계산한다(매 프레임 값, Tick).
-        hudPresenter = new PlayerHudPresenter(playerHud, session.Stats, session.Gold, player.Hp,
+        PlayerHudPresenter hudPresenter = new PlayerHudPresenter(playerHud, session.Stats, session.Gold, player.Hp,
             () => flow.BossDeadline, () => flow.Now).AddTo(disposables);
+        frameTicks.Add(hudPresenter.Tick);
         new BossChallengePresenter(bossChallengeButton, flow).AddTo(disposables);
         new StageAnnouncementPresenter(stageAnnouncement, flow.CurrentStageNumber).AddTo(disposables);
 
@@ -213,14 +221,20 @@ public class UIRoot : MonoBehaviour
         new TabBarPresenter(tabBar, tabs, () => windows.CloseBelow(UISortBand.System), toasts).AddTo(disposables);
     }
 
+    // 할 일이 없으면(Prepare 전) 아무것도 하지 않는다. HUD는 게임이 시작될 때만 목록에 들어간다.
     private void Update()
     {
-        if (windows == null) return;
-
-        windows.Tick();
-        inputBlocker.Tick();
-        toasts.Tick();
-        hudPresenter?.Tick(); // 게임이 시작되지 않으면 없다
+        for (int i = 0; i < frameTicks.Count; i++)
+        {
+            try
+            {
+                frameTicks[i]();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e, this);
+            }
+        }
     }
 
     private void OnDestroy()

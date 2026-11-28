@@ -138,12 +138,26 @@ public sealed class WindowManager : IDisposable
         into.DimOrder = topModal != null && topModal.Host != null && topModal.Host.IsAlive ? UISort.DimOrder(topModal.Host.Order) : (int?)null;
     }
 
+    // 창마다 격리한다(구조 점검 C4): 한 창의 Presenter가 예외를 내도 그 프레임의 나머지 창은 돈다(반응형 코어가 구독자 예외를
+    // 격리하는 것과 같은 규칙). 예외를 낸 창은 닫지 않는다(다음 프레임에도 Tick을 받는다, 로그는 지금처럼 프레임마다).
     public void Tick()
     {
         for (int i = windows.Count - 1; i >= 0; i--)
         {
             // Tick 안에서 창이 닫히면 목록이 줄어든다.
-            if (i < windows.Count && windows[i].State == WindowState.Open) windows[i].Presenter?.Tick();
+            if (i >= windows.Count) continue;
+
+            Entry entry = windows[i];
+            if (entry.State != WindowState.Open || entry.Presenter == null) continue;
+
+            try
+            {
+                entry.Presenter.Tick();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e, entry.Host != null && entry.Host.IsAlive ? entry.Host.View : null);
+            }
         }
     }
 

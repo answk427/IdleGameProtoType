@@ -22,7 +22,15 @@ public class WindowManagerTests
 
     private sealed class FakePresenter : IWindowPresenter
     {
-        public void Tick() { }
+        public int Ticks;
+        public bool Throws;
+
+        public void Tick()
+        {
+            Ticks++;
+            if (Throws) throw new InvalidOperationException("presenter tick failed");
+        }
+
         public void Dispose() { }
     }
 
@@ -32,6 +40,7 @@ public class WindowManagerTests
     private InputBlocker inputBlocker;
     private WindowManager windows;
     private Dictionary<Type, UIWindow> views;
+    private readonly Dictionary<Type, FakePresenter> presenters = new Dictionary<Type, FakePresenter>();
     private int presentersCreated;
 
     [SetUp]
@@ -52,6 +61,7 @@ public class WindowManagerTests
         inputBlocker = new InputBlocker(root.transform);
         windows = new WindowManager(root.transform, loader, inputBlocker);
         views = new Dictionary<Type, UIWindow>();
+        presenters.Clear();
         presentersCreated = 0;
 
         windows.Bind<TestPopupAWindow, TestPopupAArgs>((view, _, __) => Present(view));
@@ -83,7 +93,9 @@ public class WindowManagerTests
     {
         views[view.GetType()] = view;
         presentersCreated++;
-        return new FakePresenter();
+        var presenter = new FakePresenter();
+        presenters[view.GetType()] = presenter;
+        return presenter;
     }
 
     // 창의 Canvas(WindowHost가 붙인 것)
@@ -154,6 +166,33 @@ public class WindowManagerTests
 
         windows.Back();
         Assert.AreEqual(WindowStatus.Dismissed, StatusOf(a), "뒤로가기는 화면 맨 위(Popup)부터");
+        Assert.IsFalse(IsClosed(panel));
+    }
+
+    // ── Tick ────────────────────────────────────────────────
+
+    // 구조 점검 C4: 한 창의 Presenter가 Tick에서 예외를 내도 그 프레임의 나머지 창은 돌고, 예외를 낸 창은 열린 채 다음 프레임에도 Tick을 받는다.
+    [Test]
+    public void PresenterTickThrows_OtherWindowsStillTick_AndItStaysOpen()
+    {
+        WindowHandle panel = windows.Open<TestPanelWindow>(new TestPanelArgs());
+        WindowHandle popup = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        FakePresenter top = presenters[typeof(TestPopupAWindow)];
+        FakePresenter below = presenters[typeof(TestPanelWindow)];
+        top.Throws = true; // 맨 위 창이 먼저 Tick을 받는다
+        int belowTicks = below.Ticks;
+        int topTicks = top.Ticks;
+
+        for (int frame = 1; frame <= 2; frame++)
+        {
+            LogAssert.Expect(LogType.Exception, new Regex("presenter tick failed"));
+            windows.Tick();
+
+            Assert.AreEqual(belowTicks + frame, below.Ticks, "밑의 창은 위 창의 예외와 무관하게 돈다");
+            Assert.AreEqual(topTicks + frame, top.Ticks, "예외를 낸 창도 다음 프레임에 다시 Tick을 받는다");
+        }
+
+        Assert.IsFalse(IsClosed(popup), "예외를 낸 창을 닫지 않는다");
         Assert.IsFalse(IsClosed(panel));
     }
 

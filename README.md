@@ -105,14 +105,14 @@ DataTables/GameData.xlsx (원본, 시트 이름 = JSON 이름 = 데이터베이�
         │  - IData 구현 클래스를 리플렉션으로 탐색, 엑셀 열 ↔ 직렬화 필드 매칭
         │  - 없는 열 / 남는 열 / 형식 오류 / 같은 키 → 전부 거부, 아무것도 바꾸지 않음
         ▼
-Resources/Data/*.json (Newtonsoft.Json)
+DataTables/Json/*.json (Newtonsoft.Json, 게임은 읽지 않는 중간 결과 = git 비교용)
         │  IDataSyncer 구현체를 리플렉션으로 탐색해 타입별로 디스패치
         ▼
 ScriptableObject 데이터베이스 (Monster / Stage / Skill / PlayerStat / Character / ContentUnlock / Equipment / Gacha)
-        │  프리팹·배경은 이름으로 자동 연결(못 찾으면 기존 연결 유지 + 경고)
+        │  프리팹(Assets/Prefabs)·배경(Assets/Textures)은 이름·경로로 자동 연결(못 찾으면 기존 연결 유지 + 경고)
         │  아이콘·VFX·SFX 등 엑셀에 없는 값은 보존
         ▼
-GameDatabaseManager → 런타임
+GameDataAssets(표 전부를 가리키는 에셋 하나) → GameData(시뮬레이션 입력) + Presentation(그림 자산) → 런타임
 ```
 
 - 새 데이터 테이블은 데이터 클래스와 `IDataSyncer` 구현 하나로 추가되고, 변환기 본체는 고치지 않습니다.
@@ -333,6 +333,7 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 
 ```
 DataTables/GameData.xlsx     # 게임 데이터 원본(엑셀)
+DataTables/Json/             # 변환된 JSON(게임은 읽지 않음, git 비교용)
 Assets/
 ├─ Scripts/
 │  ├─ Core/          # GameNumber, 반응형(ReactiveProperty, Subject, DerivedProperty), GameLog — 엔진 없음
@@ -344,6 +345,7 @@ Assets/
 │  └─ DevTools/      # 개발자 도구(에디터·개발 빌드 전용 어셈블리)
 ├─ Editor/           # Excel → JSON → ScriptableObject 변환, 행동 시간표 굽기, 데이터 검사
 ├─ Data/             # 데이터베이스·시간표·창 레지스트리 에셋
-├─ Resources/Data/   # 변환된 JSON
+├─ Prefabs/          # 플레이어·몬스터 프리팹(데이터가 이름으로 연결)
+├─ Textures/         # 캐릭터·배경·스킬 아이콘 그림(Resources를 쓰지 않아 참조된 것만 빌드에 들어간다)
 └─ Tests/            # EditMode 테스트, 테스트용 창(Support)
 ```

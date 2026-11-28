@@ -11,19 +11,21 @@ using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
-// 엑셀 시트 → IData 목록 → JSON(Assets/Resources/Data/<시트 이름>.json) → SO 동기화(IDataSyncer).
+// 엑셀 시트 → IData 목록 → JSON(DataTables/Json/<시트 이름>.json) → SO 동기화(IDataSyncer).
 // 원본 엑셀은 프로젝트 루트의 DataTables/GameData.xlsx다(시트 이름 = JSON 파일 이름, 첫 행 = 데이터 클래스의 필드 이름).
+// JSON은 변환의 중간 결과다(git에서 데이터 변경을 글자로 비교하는 용도). 게임은 읽지 않으므로 Assets 밖에 둔다(구조 점검 A7).
 //
 // 검사를 모두 통과해야만 JSON과 SO를 바꾼다. 값이 조용히 기본값(0, 빈 문자열)으로 바뀌는 길을 막기 위해서다.
 //   - 엑셀 열이 데이터 클래스에 없다 / 같은 열 이름이 두 번 있다
 //   - 데이터 클래스의 직렬화 필드에 해당하는 열이 엑셀에 없다(새 필드를 추가하고 엑셀에 열을 넣지 않은 경우)
-//   - 값이 형식에 맞지 않는다(정수 칸의 소수, 없는 enum 값, 숫자가 아닌 글자)
+//   - 값이 형식에 맞지 않는다(정수 칸의 소수, enum 칸에 정의된 이름 하나가 아닌 값(숫자, 쉼표 목록), 숫자가 아닌 글자)
 //   - 같은 키(IData.Key)가 두 번 있다
 // 빈 칸은 기본값으로 둔다(디자이너가 일부러 비운 칸).
 public class ExcelToJsonConverter : EditorWindow
 {
     // 프로젝트 루트 기준. Assets 밖에 두어 엑셀이 여는 임시 파일(~$...)을 Unity가 가져오지 않게 한다.
     public const string DefaultExcelPath = "DataTables/GameData.xlsx";
+    public const string JsonFolder = "DataTables/Json";
 
     private Vector2 scroll;
     private string lastLog = ""; // 로그 데이터
@@ -380,12 +382,11 @@ public class ExcelToJsonConverter : EditorWindow
         JsonSerializerSettings settings = new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore };
         string jsonString = JsonConvert.SerializeObject(dataList, Formatting.Indented, settings);
 
-        string savePath = Path.Combine(Application.dataPath, $"Resources/Data/{sheetName}.json");
-        string directory = Path.GetDirectoryName(savePath);
+        // 프로젝트 루트 기준(Assets 밖이라 가져오기·Refresh가 필요 없다).
+        string directory = Path.GetFullPath(JsonFolder);
         if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
 
-        File.WriteAllText(savePath, jsonString);
-        AssetDatabase.Refresh();
+        File.WriteAllText(Path.Combine(directory, $"{sheetName}.json"), jsonString);
 
         // 새 SO 추가 시 여기는 그대로 두고, IDataSyncer 구현 클래스(Syncer)만 추가하면 된다.
         IDataSyncer syncer = syncers.FirstOrDefault(s => s.DataType == targetType);
@@ -433,10 +434,15 @@ public class ExcelToJsonConverter : EditorWindow
 
         if (targetType == typeof(string)) return text;
 
+        // enum 칸은 정의된 이름 하나만 받는다(대소문자 무시). Enum.TryParse는 쉼표로 이은 이름을 비트 OR로 합치고("Common, Rare" → Epic)
+        // 숫자("3")도 받아서, 오타나 잘못 붙여 넣은 값이 다른 정의된 값으로 조용히 바뀌었다(구조 점검 C6).
         if (targetType.IsEnum)
         {
-            if (!Enum.TryParse(targetType, text, true, out object parsed)) return null;
-            return Enum.IsDefined(targetType, parsed) ? parsed : null;
+            foreach (string name in Enum.GetNames(targetType))
+            {
+                if (string.Equals(name, text, StringComparison.OrdinalIgnoreCase)) return Enum.Parse(targetType, name);
+            }
+            return null;
         }
 
         if (targetType == typeof(bool))
