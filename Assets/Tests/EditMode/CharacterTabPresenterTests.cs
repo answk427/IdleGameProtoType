@@ -58,9 +58,12 @@ public class CharacterTabPresenterTests
     public void SetUp()
     {
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
-        statDatabase.entries.Add(MakeLevel(1, 100, 50, 10));
-        statDatabase.entries.Add(MakeLevel(2, 200, 70, 14));
-        statDatabase.entries.Add(MakeLevel(3, 300, 90, 18));
+        statDatabase.ReplaceRows(new[]
+        {
+            MakeLevel(1, 100, 50, 10),
+            MakeLevel(2, 200, 70, 14),
+            MakeLevel(3, 300, 90, 18),
+        });
 
         upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
         upgradeConfig.settings.hpPerUpgrade = 20;

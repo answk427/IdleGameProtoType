@@ -29,9 +29,12 @@ public class PlayerStatsTests
     public void SetUp()
     {
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
-        statDatabase.entries.Add(MakeLevel(1, requiredExp: 100, baseMaxHp: 50, baseAttackDamage: 10));
-        statDatabase.entries.Add(MakeLevel(2, requiredExp: 200, baseMaxHp: 70, baseAttackDamage: 14));
-        statDatabase.entries.Add(MakeLevel(3, requiredExp: 300, baseMaxHp: 90, baseAttackDamage: 18));
+        statDatabase.ReplaceRows(new[]
+        {
+            MakeLevel(1, requiredExp: 100, baseMaxHp: 50, baseAttackDamage: 10),
+            MakeLevel(2, requiredExp: 200, baseMaxHp: 70, baseAttackDamage: 14),
+            MakeLevel(3, requiredExp: 300, baseMaxHp: 90, baseAttackDamage: 18),
+        });
 
         upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
         upgradeConfig.settings.hpPerUpgrade = 20;
@@ -183,9 +186,12 @@ public class PlayerStatsTests
         var zero = ScriptableObject.CreateInstance<PlayerStatDatabase>();
         try
         {
-            zero.entries.Add(MakeLevel(1, requiredExp: 0, baseMaxHp: 50, baseAttackDamage: 10));
-            zero.entries.Add(MakeLevel(2, requiredExp: 0, baseMaxHp: 70, baseAttackDamage: 14));
-            zero.entries.Add(MakeLevel(3, requiredExp: 0, baseMaxHp: 90, baseAttackDamage: 18));
+            zero.ReplaceRows(new[]
+            {
+                MakeLevel(1, requiredExp: 0, baseMaxHp: 50, baseAttackDamage: 10),
+                MakeLevel(2, requiredExp: 0, baseMaxHp: 70, baseAttackDamage: 14),
+                MakeLevel(3, requiredExp: 0, baseMaxHp: 90, baseAttackDamage: 18),
+            });
             var s = new PlayerStats();
             s.Initialize(zero, upgradeConfig);
 

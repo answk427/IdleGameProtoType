@@ -46,22 +46,20 @@ public sealed class TuningOverrideStore : ScriptableSingleton<TuningOverrideStor
 
     private static readonly Dictionary<Type, ScriptableObject> tableAssets = new Dictionary<Type, ScriptableObject>();
 
-    // 그 데이터 클래스를 담은 데이터베이스 에셋(엑셀 시트 이름 = 에셋 이름). 창이 매 프레임 부르므로 찾은 것은 기억해 둔다.
+    // 프로젝트의 에셋이 바뀌면(표를 다시 연결함, 에셋을 지움) 기억해 둔 것을 버린다.
+    [InitializeOnLoadMethod]
+    private static void ForgetTablesOnProjectChange() => EditorApplication.projectChanged += tableAssets.Clear;
+
+    // 그 데이터 클래스를 담은 데이터베이스 에셋: 게임이 쓰는 것과 같은, 데이터 한 벌에 연결된 표(GameDataRegistry).
+    // 창이 매 프레임 부르므로 찾은 것은 기억해 둔다.
     public static ScriptableObject FindTableAsset(Type dataType)
     {
         if (dataType == null) return null;
         if (tableAssets.TryGetValue(dataType, out ScriptableObject cached) && cached != null) return cached;
 
-        foreach (string guid in AssetDatabase.FindAssets("t:ScriptableObject", new[] { "Assets/Data" }))
-        {
-            var asset = AssetDatabase.LoadAssetAtPath<ScriptableObject>(AssetDatabase.GUIDToAssetPath(guid));
-            if (asset is IDataTable table && table.DataType == dataType)
-            {
-                tableAssets[dataType] = asset;
-                return asset;
-            }
-        }
-        return null;
+        ScriptableObject found = GameDataRegistry.TableFor(dataType);
+        if (found != null) tableAssets[dataType] = found;
+        return found;
     }
 
     public static IData FindRow(IDataTable table, int key)

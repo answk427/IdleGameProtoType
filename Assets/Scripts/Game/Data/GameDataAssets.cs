@@ -14,6 +14,8 @@ public class GameDataAssets : ScriptableObject
     [SerializeField] private SkillDatabase skills;
     [SerializeField] private CharacterDatabase characters;
     [SerializeField] private ContentUnlockDatabase unlocks;
+    [SerializeField] private EquipmentDatabase equipment;
+    [SerializeField] private GachaDatabase gacha;
     [SerializeField] private BalanceConfig balance;
 
     // 게임이 쓸 표를 준비한다. 에디터 플레이에서는 튜닝 덮어쓰기를 적용한 사본(8-7), 그 밖에서는 원본이다.
@@ -28,12 +30,15 @@ public class GameDataAssets : ScriptableObject
         Require(skills, nameof(skills), errors);
         Require(characters, nameof(characters), errors);
         Require(unlocks, nameof(unlocks), errors);
+        Require(equipment, nameof(equipment), errors);
+        Require(gacha, nameof(gacha), errors);
         Require(balance, nameof(balance), errors);
         if (errors.Count > before) return null;
 
         return new GameTables(
             DataTuning.Prepare(playerStats), upgrades, DataTuning.Prepare(monsters), DataTuning.Prepare(stages),
-            DataTuning.Prepare(skills), DataTuning.Prepare(characters), DataTuning.Prepare(unlocks), balance);
+            DataTuning.Prepare(skills), DataTuning.Prepare(characters), DataTuning.Prepare(unlocks),
+            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), balance);
     }
 
     private void Require(Object table, string field, List<string> errors)

@@ -10,17 +10,18 @@ using UnityEngine;
 // ExcelToJsonConverter는 이 클래스를 IDataSyncer 구현체로 리플렉션 탐색해 자동으로 실행한다.
 public class SkillDatabaseSyncer : IDataSyncer
 {
-    private const string DbPath = "Assets/Data/Skill/SkillDatabase.asset";
+    // 연결이 비어 있을 때 새로 만들 자리. 쓰는 표는 데이터 한 벌(GameDataAssets)에 연결된 것이다(GameDataRegistry).
+    private const string DefaultPath = "Assets/Data/Skill/SkillDatabase.asset";
 
     public Type DataType => typeof(SkillData);
 
     public void Sync(IList dataList, Action<string> log)
     {
-        var db = DatabaseSyncUtility.LoadOrCreateDatabaseAsset<SkillDatabase>(DbPath, log);
+        var db = GameDataRegistry.TableForSync<SkillDatabase>(DefaultPath, log);
 
         // 기존 entry를 id 기준으로 백업 (참조 필드 보존용)
         var existingById = new Dictionary<int, SkillEntry>();
-        foreach (var e in db.entries)
+        foreach (var e in db.Entries)
         {
             if (e?.data != null) existingById[e.data.Id] = e;
         }
@@ -47,9 +48,8 @@ public class SkillDatabaseSyncer : IDataSyncer
         }
         newEntries.Sort((a, b) => a.data.Id.CompareTo(b.data.Id));
 
-        db.entries = newEntries;
-        EditorUtility.SetDirty(db);
-        AssetDatabase.SaveAssets();
+        db.ReplaceRows(newEntries);
+        GameDataRegistry.Save(db); // 이 표만 저장한다
 
         log?.Invoke($"\u2705 SkillDatabase 동기화 완료: {newEntries.Count}개 (참조 유지 {preserved}개, 신규 {created}개)");
 

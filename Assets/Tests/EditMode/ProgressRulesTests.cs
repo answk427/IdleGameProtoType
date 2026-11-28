@@ -29,21 +29,49 @@ public class ProgressRulesTests
     private ContentUnlockDatabase Table(params ContentUnlockData[] rows)
     {
         var table = ScriptableObject.CreateInstance<ContentUnlockDatabase>();
-        table.entries.AddRange(rows);
+        table.ReplaceRows(rows);
         assets.Add(table);
         return table;
     }
 
-    // 지금 게임과 같은 표: 캐릭터는 처음부터, 스킬은 레벨 2부터.
-    private ContentUnlockDatabase GameTable() => Table(
+    // 지금 게임과 같은 표: 캐릭터는 처음부터, 스킬은 레벨 2부터, 상점·장비는 레벨 3부터. 모든 콘텐츠에 행이 있다.
+    private static ContentUnlockData[] GameRules() => new[]
+    {
         Rule(GameContent.Character, UnlockConditionType.None, 0),
-        Rule(GameContent.Skill, UnlockConditionType.PlayerLevel, 2));
+        Rule(GameContent.Skill, UnlockConditionType.PlayerLevel, 2),
+        Rule(GameContent.Shop, UnlockConditionType.PlayerLevel, 3),
+        Rule(GameContent.Equipment, UnlockConditionType.PlayerLevel, 3),
+    };
+
+    private ContentUnlockDatabase GameTable() => Table(GameRules());
+
+    // 지금 게임의 표에서 같은 콘텐츠의 행만 바꾼 표(한 가지씩 시험한다).
+    private ContentUnlockDatabase GameTableWith(params ContentUnlockData[] replaced)
+    {
+        var rows = new List<ContentUnlockData>();
+        foreach (ContentUnlockData rule in GameRules())
+        {
+            ContentUnlockData row = rule;
+            foreach (ContentUnlockData r in replaced) if (r.Content == rule.Content) row = r;
+            rows.Add(row);
+        }
+        return Table(rows.ToArray());
+    }
+
+    private ContentUnlockDatabase GameTableWithout(GameContent content)
+    {
+        var rows = new List<ContentUnlockData>();
+        foreach (ContentUnlockData rule in GameRules()) if (rule.Content != content) rows.Add(rule);
+        return Table(rows.ToArray());
+    }
 
     [SetUp]
     public void SetUp()
     {
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
-        for (int level = 1; level <= 5; level++) statDatabase.entries.Add(MakeLevel(level, 100));
+        var levels = new List<PlayerStatData>();
+        for (int level = 1; level <= 5; level++) levels.Add(MakeLevel(level, 100));
+        statDatabase.ReplaceRows(levels);
 
         upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
         upgradeConfig.settings.hpPerUpgrade = 20;
@@ -143,18 +171,21 @@ public class ProgressRulesTests
 
         CollectionAssert.IsEmpty(ContentUnlockDatabase.Validate(GameTable(), maxLevel: 5, stages));
 
-        List<string> missing = ContentUnlockDatabase.Validate(Table(Rule(GameContent.Skill, UnlockConditionType.None, 0)), 5, stages);
-        Assert.AreEqual(1, missing.Count);
-        StringAssert.Contains("Character의 행이 없습니다", missing[0]);
+        // 어느 콘텐츠든 행이 빠지면 그 콘텐츠의 오류 하나(콘텐츠가 늘어도 같은 규칙).
+        foreach (GameContent content in (GameContent[])Enum.GetValues(typeof(GameContent)))
+        {
+            List<string> missing = ContentUnlockDatabase.Validate(GameTableWithout(content), 5, stages);
+            Assert.AreEqual(1, missing.Count, string.Join("\n", missing));
+            StringAssert.Contains($"{content}의 행이 없습니다", missing[0]);
+        }
 
-        List<string> unreachable = ContentUnlockDatabase.Validate(Table(
+        List<string> unreachable = ContentUnlockDatabase.Validate(GameTableWith(
             Rule(GameContent.Character, UnlockConditionType.PlayerLevel, 6),
             Rule(GameContent.Skill, UnlockConditionType.StageReached, 11)), 5, stages);
         Assert.AreEqual(2, unreachable.Count, string.Join("\n", unreachable));
 
-        List<string> zero = ContentUnlockDatabase.Validate(Table(
-            Rule(GameContent.Character, UnlockConditionType.PlayerLevel, 0),
-            Rule(GameContent.Skill, UnlockConditionType.None, 0)), 5, stages);
+        List<string> zero = ContentUnlockDatabase.Validate(GameTableWith(
+            Rule(GameContent.Character, UnlockConditionType.PlayerLevel, 0)), 5, stages);
         Assert.AreEqual(1, zero.Count, "레벨 0은 표 밖");
 
         Assert.AreEqual(1, ContentUnlockDatabase.Validate(null, 5, stages).Count);

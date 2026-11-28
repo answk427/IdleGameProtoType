@@ -49,9 +49,12 @@ public class PlayerHudPresenterTests
     public void SetUp()
     {
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
-        statDatabase.entries.Add(MakeLevel(1, 100));
-        statDatabase.entries.Add(MakeLevel(2, 200));
-        statDatabase.entries.Add(MakeLevel(3, 300));
+        statDatabase.ReplaceRows(new[]
+        {
+            MakeLevel(1, 100),
+            MakeLevel(2, 200),
+            MakeLevel(3, 300),
+        });
         upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
 
         stats = new PlayerStats();

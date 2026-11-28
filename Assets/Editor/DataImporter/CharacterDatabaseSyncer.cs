@@ -9,17 +9,18 @@ using UnityEngine;
 // ExcelToJsonConverter는 이 클래스를 IDataSyncer 구현체로 리플렉션 탐색해 자동으로 실행한다.
 public class CharacterDatabaseSyncer : IDataSyncer
 {
-    private const string DbPath = "Assets/Data/Player/CharacterDatabase.asset";
+    // 연결이 비어 있을 때 새로 만들 자리. 쓰는 표는 데이터 한 벌(GameDataAssets)에 연결된 것이다(GameDataRegistry).
+    private const string DefaultPath = "Assets/Data/Player/CharacterDatabase.asset";
     private const string PrefabFolder = "Assets/Resources/Prefabs/Player";
 
     public Type DataType => typeof(CharacterData);
 
     public void Sync(IList dataList, Action<string> log)
     {
-        var db = DatabaseSyncUtility.LoadOrCreateDatabaseAsset<CharacterDatabase>(DbPath, log);
+        var db = GameDataRegistry.TableForSync<CharacterDatabase>(DefaultPath, log);
 
         var existingById = new Dictionary<int, CharacterEntry>();
-        foreach (var e in db.entries)
+        foreach (var e in db.Entries)
         {
             if (e?.data != null) existingById[e.data.Id] = e;
         }
@@ -46,9 +47,8 @@ public class CharacterDatabaseSyncer : IDataSyncer
         }
         newEntries.Sort((a, b) => a.data.Id.CompareTo(b.data.Id));
 
-        db.entries = newEntries;
-        EditorUtility.SetDirty(db);
-        AssetDatabase.SaveAssets();
+        db.ReplaceRows(newEntries);
+        GameDataRegistry.Save(db); // 이 표만 저장한다
 
         log?.Invoke($"✅ CharacterDatabase 동기화 완료: {newEntries.Count}개 (프리팹 매칭 {matchedPrefab}개)");
     }

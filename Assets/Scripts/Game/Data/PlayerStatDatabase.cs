@@ -2,51 +2,58 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+// 플레이어 레벨 표(엑셀 PlayerStatDatabase 시트 → 이 에셋). 레벨마다 기본 스탯과 다음 레벨까지의 경험치. 키는 레벨이다.
+// 레벨은 1부터 빠짐없이 차례로 있다(Validate가 에디터·빌드에서 막는다). 그래서 최대 레벨 = 행 수.
 [CreateAssetMenu(fileName = "PlayerStatDatabase", menuName = "Data/Player Stat Database")]
-public class PlayerStatDatabase : ScriptableObject, IDataTable
+public class PlayerStatDatabase : GameDataTable<PlayerStatData>
 {
-    public List<PlayerStatData> entries = new List<PlayerStatData>();
+    [NonSerialized] private HashSet<int> reportedMissing;
 
-    private Dictionary<int, PlayerStatData> lookup;
+    public int MaxLevel => Entries.Count;
 
-    public int MaxLevel => entries.Count;
-
-    // 레벨에 해당하는 스탯 반환. 못 찾으면 가장 가까운 레벨로 clamp.
+    // 레벨의 기본 스탯. 최대 레벨보다 높으면(데이터가 줄었는데 세이브는 그대로) 마지막 레벨을 쓴다(세이브는 상한을 검사하지 않는다).
+    // 범위 안인데 빠진 레벨은 데이터 오류다: 가장 가까운 행을 쓰고 한 번 알린다(조용히 틀린 능력치가 되지 않게).
     public PlayerStatData GetByLevel(int level)
     {
-        EnsureLookup();
+        PlayerStatData row = GetEntry(level);
+        if (row != null) return row;
+        if (Entries.Count == 0) return null;
 
-        if (lookup.TryGetValue(level, out var stat)) return stat;
-        if (entries.Count == 0) return null;
+        if (level >= 1 && level <= Entries.Count && (reportedMissing ??= new HashSet<int>()).Add(level))
+            Debug.LogError($"[PlayerStatDatabase] 레벨 {level}의 행이 없어 가까운 행을 씁니다. 레벨은 1부터 빠짐없이 있어야 합니다.");
 
-        int clampedIndex = Mathf.Clamp(level - 1, 0, entries.Count - 1);
-        return entries[clampedIndex];
+        return Entries[Mathf.Clamp(level - 1, 0, Entries.Count - 1)];
     }
 
-    // 레벨업에 필요한 경험치 반환
-    public int GetRequiredExp(int level)
-    {
-        return GetByLevel(level)?.RequiredExp ?? 0;
-    }
+    // 레벨업에 필요한 경험치
+    public int GetRequiredExp(int level) => GetByLevel(level)?.RequiredExp ?? 0;
 
-    public void EnsureLookup()
+    // 데이터 검사: 행, 레벨이 1부터 빠짐없이 차례로, 값 범위. 비어 있으면 정상.
+    public static List<string> Validate(PlayerStatDatabase table)
     {
-        if (lookup != null) return;
-
-        lookup = new Dictionary<int, PlayerStatData>();
-        foreach (var e in entries)
+        var errors = new List<string>();
+        if (table == null)
         {
-            if (e == null) continue;
-            lookup[e.Level] = e;
+            errors.Add("[GameData] PlayerStatDatabase가 없습니다(플레이어 레벨).");
+            return errors;
         }
-    }
+        table.CollectRowErrors(errors);
+        if (table.Entries.Count == 0) errors.Add("[GameData] PlayerStatDatabase: 레벨이 하나도 없습니다.");
 
-    private void OnValidate()
-    {
-        lookup = null; // 인스펙터에서 직접 수정하면 캐시 무효화
-    }
+        for (int i = 0; i < table.Entries.Count; i++)
+        {
+            PlayerStatData row = table.Entries[i];
+            if (row == null) continue;
+            string where = $"[GameData] 레벨 {row.Level}";
 
-    Type IDataTable.DataType => typeof(PlayerStatData);
-    int IDataTable.RowCount => entries.Count;
-    IData IDataTable.GetRow(int index) => entries[index];
+            if (row.Level != i + 1)
+                errors.Add($"[GameData] PlayerStatDatabase: {i + 1}번째 행의 레벨이 {row.Level}입니다. 레벨은 1부터 빠짐없이 차례로 있어야 합니다(최대 레벨 = 행 수).");
+            if (row.RequiredExp < 0) errors.Add($"{where}: requiredExp는 0 이상이어야 합니다: {row.RequiredExp}");
+            if (row.BaseMaxHp <= 0) errors.Add($"{where}: baseMaxHp는 0보다 커야 합니다: {row.BaseMaxHp}");
+            if (row.BaseAttackDamage < 0) errors.Add($"{where}: baseAttackDamage는 0 이상이어야 합니다: {row.BaseAttackDamage}");
+            if (!(row.BaseAttackInterval > 0f) || float.IsInfinity(row.BaseAttackInterval))
+                errors.Add($"{where}: baseAttackInterval은 0보다 커야 합니다: {row.BaseAttackInterval}");
+        }
+        return errors;
+    }
 }

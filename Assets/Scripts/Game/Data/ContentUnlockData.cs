@@ -1,12 +1,15 @@
 using Newtonsoft.Json;
 
-// 해금되는 게임 콘텐츠(docs/UI_DESIGN.md 10-6). 게임에 실제로 있는 것만 둔다(장비·동료·모험·상점은 아직 게임에 없다).
+// 해금되는 게임 콘텐츠(docs/UI_DESIGN.md 10-6). 게임에 있는 것만 둔다(동료·모험은 아직 없다).
+// 상점·장비는 4차(가챠, docs/SERVER_DESIGN.md 8장)의 콘텐츠다. 데이터(2단계)가 먼저 들어오고, 탭이 연결되기 전(4단계)까지 탭은 "준비 중"이다.
 // UI의 탭(UITabType)과는 다른 것이다: 탭 → 콘텐츠의 짝은 UIRoot가 맺는다(UI → 게임 한 방향).
 // 값은 .asset에 정수로 저장되므로 번호를 바꾸지 않는다(CLAUDE.md "직렬화 함정"). 엑셀에는 이름으로 쓴다.
 public enum GameContent
 {
     Character = 1,
     Skill = 2,
+    Shop = 3,
+    Equipment = 4,
 }
 
 public enum UnlockConditionType

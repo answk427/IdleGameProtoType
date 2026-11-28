@@ -15,6 +15,6 @@ public sealed class Presentation
     public MonsterEntry Monster(int id) => tables.Monsters.GetById(id);
     public CharacterEntry Character(int id) => tables.Characters.GetById(id);
     public SkillEntry Skill(int id) => tables.Skills.GetById(id);
-    public IReadOnlyList<SkillEntry> Skills => tables.Skills.GetAll();
+    public IReadOnlyList<SkillEntry> Skills => tables.Skills.Entries;
     public StageEntry Stage(int stageNumber) => tables.Stages.GetByNumber(stageNumber);
 }

@@ -19,4 +19,6 @@ MonoBehaviour:
   skills: {fileID: 11400000, guid: 800e941405285a24986c3f9a63149977, type: 2}
   characters: {fileID: 11400000, guid: 10c47468da2341545aecd91a93e1750d, type: 2}
   unlocks: {fileID: 11400000, guid: 3c0d5d0018db33d49a7b275affdfc0f2, type: 2}
+  equipment: {fileID: 11400000, guid: 9c5b0583cd5454f4397a62d9d6bc9d83, type: 2}
+  gacha: {fileID: 11400000, guid: dae165910840e614984df1db096c6458, type: 2}
   balance: {fileID: 11400000, guid: a1dae11590d510a45aa64b4c1447d3cd, type: 2}

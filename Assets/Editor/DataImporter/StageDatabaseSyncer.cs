@@ -11,17 +11,18 @@ using UnityEngine;
 // ExcelToJsonConverter는 이 클래스를 IDataSyncer 구현체로 리플렉션 탐색해 자동으로 실행한다.
 public class StageDatabaseSyncer : IDataSyncer
 {
-    private const string DbPath = "Assets/Data/Stage/StageDatabase.asset";
+    // 연결이 비어 있을 때 새로 만들 자리. 쓰는 표는 데이터 한 벌(GameDataAssets)에 연결된 것이다(GameDataRegistry).
+    private const string DefaultPath = "Assets/Data/Stage/StageDatabase.asset";
 
     public Type DataType => typeof(StageData);
 
     public void Sync(IList dataList, Action<string> log)
     {
-        var db = DatabaseSyncUtility.LoadOrCreateDatabaseAsset<StageDatabase>(DbPath, log);
+        var db = GameDataRegistry.TableForSync<StageDatabase>(DefaultPath, log);
 
         // 기존 연결을 스테이지 번호 기준으로 백업 (경로로 찾지 못했을 때 유지용)
         var existingByNumber = new Dictionary<int, Texture2D>();
-        foreach (var e in db.entries)
+        foreach (var e in db.Entries)
         {
             if (e?.data != null) existingByNumber[e.data.StageNumber] = e.backgroundTexture;
         }
@@ -64,9 +65,8 @@ public class StageDatabaseSyncer : IDataSyncer
             });
         }
 
-        db.entries = newEntries;
-        EditorUtility.SetDirty(db);
-        AssetDatabase.SaveAssets();
+        db.ReplaceRows(newEntries);
+        GameDataRegistry.Save(db); // 이 표만 저장한다
 
         log?.Invoke($"\u2705 StageDatabase 동기화 완료: {newEntries.Count}개 (텍스처 매칭 {matchedTexture}개)");
     }

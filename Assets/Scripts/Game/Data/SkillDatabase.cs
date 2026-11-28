@@ -1,43 +1,34 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
+// 스킬 표(엑셀 SkillDatabase 시트 → 이 에셋). 항목은 데이터 행 + 그림 자산(아이콘, VFX, 소리).
 [CreateAssetMenu(fileName = "SkillDatabase", menuName = "Data/Skill Database")]
-public class SkillDatabase : ScriptableObject, IDataTable
+public class SkillDatabase : GameDataTable<SkillEntry, SkillData>
 {
-    public List<SkillEntry> entries = new List<SkillEntry>();
+    // 없으면 null.
+    public SkillEntry GetById(int id) => GetEntry(id);
 
-    private Dictionary<int, SkillEntry> lookup;
+    protected override SkillData RowOf(SkillEntry entry) => entry.data;
 
-    public SkillEntry GetById(int id)
+    // 데이터 검사(행, 시전 시간). 시전 시간은 스킬 행동의 길이라 0 이하면 그 스킬은 런타임에 쓰이지 않고 에러만 남는다.
+    // 엑셀에서 열이 빠지면 변환기가 거부하고, 값을 0으로 적은 경우는 여기서 잡힌다. 비어 있으면 정상.
+    public static List<string> Validate(SkillDatabase table)
     {
-        EnsureLookup();
-        return lookup.TryGetValue(id, out var entry) ? entry : null;
-    }
-
-    public IReadOnlyList<SkillEntry> GetAll()
-    {
-        return entries;
-    }
-
-    public void EnsureLookup()
-    {
-        if (lookup != null) return;
-
-        lookup = new Dictionary<int, SkillEntry>();
-        foreach (var e in entries)
+        var errors = new List<string>();
+        if (table == null)
         {
-            if (e?.data == null) continue;
-            lookup[e.data.Id] = e;
+            errors.Add("[GameData] SkillDatabase가 없습니다(스킬).");
+            return errors;
         }
-    }
+        table.CollectRowErrors(errors);
 
-    private void OnValidate()
-    {
-        lookup = null; // 인스펙터에서 직접 수정하면 캐시 무효화
+        foreach (SkillEntry entry in table.Entries)
+        {
+            SkillData data = entry?.data;
+            if (data == null) continue;
+            if (!(data.CastTime > 0f) || float.IsInfinity(data.CastTime))
+                errors.Add($"[GameData] 스킬 {data.Id}({data.SkillName}): 시전 시간(castTime)은 0보다 커야 합니다: {data.CastTime}");
+        }
+        return errors;
     }
-
-    Type IDataTable.DataType => typeof(SkillData);
-    int IDataTable.RowCount => entries.Count;
-    IData IDataTable.GetRow(int index) => entries[index]?.data;
 }

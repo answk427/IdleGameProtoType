@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e4cdf67bd7d5ad44adfdb549a0cafed, type: 3}
+  m_Name: GachaDatabase
+  m_EditorClassIdentifier: IdleGameProtoType.Game::GachaDatabase
+  entries:
+  - id: 1
+    productName: "\uC7A5\uBE44 \uBF51\uAE30 1\uD68C"
+    pullCount: 1
+    gemCost: 300
+  - id: 2
+    productName: "\uC7A5\uBE44 \uBF51\uAE30 10\uD68C"
+    pullCount: 10
+    gemCost: 2700

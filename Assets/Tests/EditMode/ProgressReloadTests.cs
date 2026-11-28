@@ -29,9 +29,12 @@ public class ProgressReloadTests
     public void SetUp()
     {
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
-        statDatabase.entries.Add(MakeLevel(1, requiredExp: 100, baseMaxHp: 50, baseAttackDamage: 10, interval: 1.0f));
-        statDatabase.entries.Add(MakeLevel(2, requiredExp: 200, baseMaxHp: 70, baseAttackDamage: 14, interval: 0.9f));
-        statDatabase.entries.Add(MakeLevel(3, requiredExp: 300, baseMaxHp: 90, baseAttackDamage: 18, interval: 0.8f));
+        statDatabase.ReplaceRows(new[]
+        {
+            MakeLevel(1, requiredExp: 100, baseMaxHp: 50, baseAttackDamage: 10, interval: 1.0f),
+            MakeLevel(2, requiredExp: 200, baseMaxHp: 70, baseAttackDamage: 14, interval: 0.9f),
+            MakeLevel(3, requiredExp: 300, baseMaxHp: 90, baseAttackDamage: 18, interval: 0.8f),
+        });
 
         upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
         upgradeConfig.settings.hpPerUpgrade = 20;

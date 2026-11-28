@@ -113,34 +113,11 @@ public static class ActionTimelineTools
         return errors;
     }
 
-    // 스킬의 시전 시간(= 스킬 행동의 길이) 검사. 0 이하면 그 스킬은 런타임에 쓰이지 않고 에러만 남으므로 빌드 전에 드러낸다.
-    // 엑셀에서 열이 빠지면 변환기가 거부하고, 값을 0으로 적은 경우는 여기서 잡힌다.
-    public static List<string> ValidateSkills()
-    {
-        var errors = new List<string>();
-        foreach (string guid in AssetDatabase.FindAssets("t:SkillDatabase"))
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guid);
-            var database = AssetDatabase.LoadAssetAtPath<SkillDatabase>(path);
-            if (database == null) continue;
-
-            foreach (SkillEntry entry in database.entries)
-            {
-                SkillData data = entry?.data;
-                if (data == null) continue;
-                if (!(data.CastTime > 0f) || float.IsInfinity(data.CastTime))
-                    errors.Add($"[CombatData] {path} 스킬 {data.Id}({data.SkillName}): 시전 시간(castTime)은 0보다 커야 합니다: {data.CastTime}");
-            }
-        }
-        return errors;
-    }
-
-    // 전투 데이터 전체 검사(행동 시간표, 스킬 시전 시간, 데이터와 프리팹의 짝). 비어 있으면 정상.
+    // 전체 검사: 행동 시간표 굽기, 그리고 데이터 한 벌(구성, 데이터 규칙, 데이터와 에셋의 짝. 스킬 시전 시간은 SkillDatabase.Validate). 비어 있으면 정상.
     public static List<string> ValidateCombatData()
     {
         List<string> errors = ValidateAll();
-        errors.AddRange(ValidateSkills());
-        errors.AddRange(CombatDataValidator.ValidateDatabases());
+        errors.AddRange(GameDataValidator.Validate());
         return errors;
     }
 
@@ -189,6 +166,6 @@ internal sealed class ActionTimelineBuildCheck : IPreprocessBuildWithReport
         if (errors.Count == 0) return;
 
         foreach (string error in errors) Debug.LogError(error);
-        throw new BuildFailedException($"전투 데이터 검사 실패 {errors.Count}건. 시간표는 IdleGame/Combat/Bake Action Timelines로 다시 굽고, 스킬 시전 시간은 SkillDatabase에서 고치세요.");
+        throw new BuildFailedException($"데이터 검사 실패 {errors.Count}건(위 에러). 데이터 값은 엑셀을 고쳐 변환하고, 연결은 GameDataAssets와 각 표의 항목에서, 시간표는 IdleGame/Combat/Bake Action Timelines로 다시 구우세요.");
     }
 }

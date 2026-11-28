@@ -1,0 +1,56 @@
+[
+  {
+    "Key": 1,
+    "id": 1,
+    "equipmentName": "낡은 검",
+    "grade": 1,
+    "statType": 2,
+    "statValue": 5,
+    "gachaWeight": 60
+  },
+  {
+    "Key": 2,
+    "id": 2,
+    "equipmentName": "가죽 갑옷",
+    "grade": 1,
+    "statType": 1,
+    "statValue": 50,
+    "gachaWeight": 60
+  },
+  {
+    "Key": 3,
+    "id": 3,
+    "equipmentName": "강철 검",
+    "grade": 2,
+    "statType": 2,
+    "statValue": 20,
+    "gachaWeight": 25
+  },
+  {
+    "Key": 4,
+    "id": 4,
+    "equipmentName": "강철 갑옷",
+    "grade": 2,
+    "statType": 1,
+    "statValue": 200,
+    "gachaWeight": 25
+  },
+  {
+    "Key": 5,
+    "id": 5,
+    "equipmentName": "용의 검",
+    "grade": 3,
+    "statType": 2,
+    "statValue": 100,
+    "gachaWeight": 5
+  },
+  {
+    "Key": 6,
+    "id": 6,
+    "equipmentName": "용의 갑옷",
+    "grade": 3,
+    "statType": 1,
+    "statValue": 1000,
+    "gachaWeight": 5
+  }
+]

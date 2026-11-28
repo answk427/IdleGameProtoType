@@ -11,17 +11,18 @@ using UnityEngine;
 // ExcelToJsonConverter는 이 클래스를 IDataSyncer 구현체로 리플렉션 탐색해 자동으로 실행한다.
 public class MonsterDatabaseSyncer : IDataSyncer
 {
-    private const string DbPath = "Assets/Data/Monster/MonsterDatabase.asset";
+    // 연결이 비어 있을 때 새로 만들 자리. 쓰는 표는 데이터 한 벌(GameDataAssets)에 연결된 것이다(GameDataRegistry).
+    private const string DefaultPath = "Assets/Data/Monster/MonsterDatabase.asset";
 
     public Type DataType => typeof(MonsterData);
 
     public void Sync(IList dataList, Action<string> log)
     {
-        var db = DatabaseSyncUtility.LoadOrCreateDatabaseAsset<MonsterDatabase>(DbPath, log);
+        var db = GameDataRegistry.TableForSync<MonsterDatabase>(DefaultPath, log);
 
         // 기존 entry를 id 기준으로 백업 (groundOffset 보존용)
         var existingById = new Dictionary<int, MonsterEntry>();
-        foreach (var e in db.entries)
+        foreach (var e in db.Entries)
         {
             if (e?.data != null) existingById[e.data.Id] = e;
         }
@@ -56,9 +57,8 @@ public class MonsterDatabaseSyncer : IDataSyncer
             newEntries.Add(new MonsterEntry { data = data, prefab = prefab, groundOffset = groundOffset, timelines = timelines });
         }
 
-        db.entries = newEntries;
-        EditorUtility.SetDirty(db);
-        AssetDatabase.SaveAssets();
+        db.ReplaceRows(newEntries);
+        GameDataRegistry.Save(db); // 이 표만 저장한다
 
         log?.Invoke($"\u2705 MonsterDatabase 동기화 완료: {newEntries.Count}개 (프리팹 매칭 {matchedPrefab}개, groundOffset 유지 {preserved}개)");
     }

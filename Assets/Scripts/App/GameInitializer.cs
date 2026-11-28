@@ -54,8 +54,14 @@ public class GameInitializer : MonoBehaviour
     private void Start()
     {
         // 참조가 빠지면(인스펙터 연결 누락) 에러 없이 null로 진행되다가 엉뚱한 곳에서 터진다.
-        // 시작 지점에서 먼저 검사해 원인을 바로 보이게 한다.
-        if (!ValidateReferences()) return;
+        // 시작 지점에서 먼저 검사해 원인을 바로 보이게 한다. 빌드는 같은 검사로 미리 막는다(CollectCompositionErrors).
+        var referenceErrors = new List<string>();
+        CollectReferenceErrors(referenceErrors);
+        if (referenceErrors.Count > 0)
+        {
+            foreach (string error in referenceErrors) Debug.LogError(error);
+            return;
+        }
 
         // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
         uiRoot.Prepare();
@@ -125,18 +131,26 @@ public class GameInitializer : MonoBehaviour
 #endif
     }
 
-    private bool ValidateReferences()
+    // 씬 구성 전체(이 조립 지점, 실행기, UI와 창 목록)의 오류. 빌드(씬마다)와 테스트가 쓴다. 비어 있으면 게임이 시작할 수 있는 씬이다.
+    // 런타임에는 같은 검사가 두 번에 나뉘어 돈다: 이 객체와 실행기는 Start 처음(CollectReferenceErrors), UI는 Prepare.
+    // 데이터 한 벌의 내용(표가 다 연결됐는지, 값)은 데이터 검사(에디터의 GameDataValidator)가 본다.
+    public void CollectCompositionErrors(List<string> errors)
     {
-        bool ok = true;
-        if (gameData == null) { Debug.LogError("[GameInitializer] gameData(GameDataAssets)가 연결되지 않았습니다."); ok = false; }
-        if (background == null) { Debug.LogError("[GameInitializer] background(BackgroundScroller)가 연결되지 않았습니다."); ok = false; }
-        if (uiRoot == null) { Debug.LogError("[GameInitializer] uiRoot가 연결되지 않았습니다."); ok = false; }
-        if (effects == null) { Debug.LogError("[GameInitializer] effects(CombatEffectManager)가 연결되지 않았습니다."); ok = false; }
-        if (pools == null) { Debug.LogError("[GameInitializer] pools(PoolManager)가 연결되지 않았습니다."); ok = false; }
-        if (playArea == null) { Debug.LogError("[GameInitializer] playArea(PlayAreaBounds)가 연결되지 않았습니다."); ok = false; }
-        if (cameraRig == null) { Debug.LogError("[GameInitializer] cameraRig(CameraRig)가 연결되지 않았습니다."); ok = false; }
-        if (runner == null) { Debug.LogError("[GameInitializer] runner(GameRunner)가 연결되지 않았습니다."); ok = false; }
-        else if (!runner.ValidateReferences()) ok = false;
-        return ok;
+        CollectReferenceErrors(errors);
+        if (uiRoot != null) uiRoot.CollectReferenceErrors(errors);
+    }
+
+    // 이 조립 지점과 실행기의 씬 참조.
+    public void CollectReferenceErrors(List<string> errors)
+    {
+        if (gameData == null) errors.Add("[GameInitializer] gameData(GameDataAssets)가 연결되지 않았습니다.");
+        if (background == null) errors.Add("[GameInitializer] background(BackgroundScroller)가 연결되지 않았습니다.");
+        if (uiRoot == null) errors.Add("[GameInitializer] uiRoot가 연결되지 않았습니다.");
+        if (effects == null) errors.Add("[GameInitializer] effects(CombatEffectManager)가 연결되지 않았습니다.");
+        if (pools == null) errors.Add("[GameInitializer] pools(PoolManager)가 연결되지 않았습니다.");
+        if (playArea == null) errors.Add("[GameInitializer] playArea(PlayAreaBounds)가 연결되지 않았습니다.");
+        if (cameraRig == null) errors.Add("[GameInitializer] cameraRig(CameraRig)가 연결되지 않았습니다.");
+        if (runner == null) errors.Add("[GameInitializer] runner(GameRunner)가 연결되지 않았습니다.");
+        else runner.CollectReferenceErrors(errors);
     }
 }

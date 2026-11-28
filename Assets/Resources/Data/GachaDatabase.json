@@ -1,0 +1,16 @@
+[
+  {
+    "Key": 1,
+    "id": 1,
+    "productName": "장비 뽑기 1회",
+    "pullCount": 1,
+    "gemCost": 300
+  },
+  {
+    "Key": 2,
+    "id": 2,
+    "productName": "장비 뽑기 10회",
+    "pullCount": 10,
+    "gemCost": 2700
+  }
+]

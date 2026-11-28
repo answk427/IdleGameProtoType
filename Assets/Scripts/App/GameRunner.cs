@@ -22,11 +22,10 @@ public class GameRunner : MonoBehaviour
     public Game Game { get; private set; }
     public BattleView View => battleView;
 
-    public bool ValidateReferences()
+    // 씬 참조의 오류(GameInitializer가 모은다).
+    public void CollectReferenceErrors(System.Collections.Generic.List<string> errors)
     {
-        if (battleView != null) return true;
-        Debug.LogError("[GameRunner] battleView가 연결되지 않았습니다.");
-        return false;
+        if (battleView == null) errors.Add("[GameRunner] battleView가 연결되지 않았습니다.");
     }
 
     // GameInitializer가 게임과 뷰를 이은 뒤 부른다. 이때부터 프레임마다 진행하고 저장한다.

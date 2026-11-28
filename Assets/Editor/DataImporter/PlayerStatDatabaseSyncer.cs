@@ -9,13 +9,14 @@ using UnityEngine;
 // ExcelToJsonConverter는 이 클래스를 IDataSyncer 구현체로 리플렉션 탐색해 자동으로 실행한다.
 public class PlayerStatDatabaseSyncer : IDataSyncer
 {
-    private const string DbPath = "Assets/Data/Player/PlayerStatDatabase.asset";
+    // 연결이 비어 있을 때 새로 만들 자리. 쓰는 표는 데이터 한 벌(GameDataAssets)에 연결된 것이다(GameDataRegistry).
+    private const string DefaultPath = "Assets/Data/Player/PlayerStatDatabase.asset";
 
     public Type DataType => typeof(PlayerStatData);
 
     public void Sync(IList dataList, Action<string> log)
     {
-        var db = DatabaseSyncUtility.LoadOrCreateDatabaseAsset<PlayerStatDatabase>(DbPath, log);
+        var db = GameDataRegistry.TableForSync<PlayerStatDatabase>(DefaultPath, log);
 
         var newEntries = new List<PlayerStatData>();
         foreach (PlayerStatData data in dataList)
@@ -24,9 +25,8 @@ public class PlayerStatDatabaseSyncer : IDataSyncer
         }
         newEntries.Sort((a, b) => a.Level.CompareTo(b.Level));
 
-        db.entries = newEntries;
-        EditorUtility.SetDirty(db);
-        AssetDatabase.SaveAssets();
+        db.ReplaceRows(newEntries);
+        GameDataRegistry.Save(db); // 이 표만 저장한다
 
         log?.Invoke($"\u2705 PlayerStatDatabase 동기화 완료: {newEntries.Count}개 레벨");
     }

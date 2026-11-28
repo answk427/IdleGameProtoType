@@ -21,14 +21,14 @@ public sealed class GameData
     public GameData(GameTables tables)
     {
         this.tables = tables ?? throw new ArgumentNullException(nameof(tables));
-        foreach (SkillEntry entry in tables.Skills.GetAll())
+        foreach (SkillEntry entry in tables.Skills.Entries)
         {
             if (entry?.data != null) skillRows.Add(entry.data);
         }
 
         RefreshSpecs();
-        foreach (MonsterEntry entry in tables.Monsters.entries) TimingsOf(entry?.timelines);
-        foreach (CharacterEntry entry in tables.Characters.entries) TimingsOf(entry?.timelines);
+        foreach (MonsterEntry entry in tables.Monsters.Entries) TimingsOf(entry?.timelines);
+        foreach (CharacterEntry entry in tables.Characters.Entries) TimingsOf(entry?.timelines);
     }
 
     // ── 데이터 행 (진행도·UI) ──
@@ -123,7 +123,7 @@ public sealed class GameData
         }
 
         stages.Clear();
-        foreach (StageEntry entry in tables.Stages.entries)
+        foreach (StageEntry entry in tables.Stages.Entries)
         {
             StageData row = entry?.data;
             if (row == null) continue;

@@ -47,8 +47,8 @@ public class SkillTabPresenterTests
     public void SetUp()
     {
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
-        statDatabase.entries.Add(JsonConvert.DeserializeObject<PlayerStatData>(
-            "{\"level\":1,\"requiredExp\":100,\"baseMaxHp\":100,\"baseAttackDamage\":10,\"baseAttackInterval\":1.0}"));
+        statDatabase.ReplaceRows(new[] { JsonConvert.DeserializeObject<PlayerStatData>(
+            "{\"level\":1,\"requiredExp\":100,\"baseMaxHp\":100,\"baseAttackDamage\":10,\"baseAttackInterval\":1.0}") });
         upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
         stats = new PlayerStats();
         stats.Initialize(statDatabase, upgradeConfig);

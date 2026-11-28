@@ -18,6 +18,26 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
         return awaitable;
     }
 
+    // 목록 검사: 빈 칸, 같은 창이 두 번, windowTypes 중 프리팹이 없는 창. 비어 있으면 정상(UIRoot.CollectReferenceErrors가 부른다).
+    public void CollectErrors(IEnumerable<Type> windowTypes, List<string> errors)
+    {
+        var seen = new HashSet<Type>();
+        for (int i = 0; i < prefabs.Count; i++)
+        {
+            if (prefabs[i] == null)
+            {
+                errors.Add($"[WindowRegistry] {name}: {i}번째 칸이 비어 있습니다.");
+                continue;
+            }
+            if (!seen.Add(prefabs[i].GetType())) errors.Add($"[WindowRegistry] {name}: {prefabs[i].GetType().Name}이(가) 두 번 있습니다.");
+        }
+
+        foreach (Type type in windowTypes)
+        {
+            if (!seen.Contains(type)) errors.Add($"[WindowRegistry] {name}에 {type.Name}의 프리팹이 없습니다. 창 프리팹을 목록에 더하세요.");
+        }
+    }
+
     private UIWindow Find(Type windowType)
     {
         foreach (UIWindow prefab in prefabs)

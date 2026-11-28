@@ -72,7 +72,14 @@ public class UIRoot : MonoBehaviour
     public bool Prepare()
     {
         if (windows != null) return true;
-        if (!ValidateReferences()) return false;
+
+        var referenceErrors = new List<string>();
+        CollectReferenceErrors(referenceErrors);
+        if (referenceErrors.Count > 0)
+        {
+            foreach (string error in referenceErrors) Debug.LogError(error);
+            return false;
+        }
 
         UISort.Apply(fadeLayer, UISort.FadeOrder);
         UISort.Apply(hudCanvas, (int)UISortBand.Hud);
@@ -239,20 +246,30 @@ public class UIRoot : MonoBehaviour
         EventSystem.current.sendNavigationEvents = !inputBlocker.IsBlocked.Value && !windows.HasModal.Value;
     }
 
-    private bool ValidateReferences()
+    // 씬 참조와 창 목록의 오류. Prepare가 먼저 보고(로그), 빌드와 테스트는 GameInitializer.CollectCompositionErrors로 같은 것을 본다.
+    // 창 목록: UI 어셈블리의 모든 창 형식에 프리팹이 하나씩 있어야 한다(없으면 그 창을 처음 열 때에야 실패한다).
+    public void CollectReferenceErrors(List<string> errors)
     {
-        bool ok = true;
-        if (registry == null) { Debug.LogError("[UIRoot] registry(WindowRegistry)가 연결되지 않았습니다."); ok = false; }
-        if (fadeLayer == null) { Debug.LogError("[UIRoot] fadeLayer가 연결되지 않았습니다."); ok = false; }
-        if (fadeController == null) { Debug.LogError("[UIRoot] fadeController가 연결되지 않았습니다."); ok = false; }
-        if (toastPrefab == null) { Debug.LogError("[UIRoot] toastPrefab(ToastView)이 연결되지 않았습니다."); ok = false; }
-        if (soundSet == null) { Debug.LogError("[UIRoot] soundSet(UISoundSet)이 연결되지 않았습니다."); ok = false; }
-        if (playerHud == null) { Debug.LogError("[UIRoot] playerHud가 연결되지 않았습니다."); ok = false; }
-        if (hudCanvas == null) { Debug.LogError("[UIRoot] hudCanvas(StaticCanvas)가 연결되지 않았습니다."); ok = false; }
-        if (fxCanvas == null) { Debug.LogError("[UIRoot] fxCanvas(DynamicCanvas)가 연결되지 않았습니다."); ok = false; }
-        if (bossChallengeButton == null) { Debug.LogError("[UIRoot] bossChallengeButton이 연결되지 않았습니다."); ok = false; }
-        if (stageAnnouncement == null) { Debug.LogError("[UIRoot] stageAnnouncement가 연결되지 않았습니다."); ok = false; }
-        if (tabBar == null) { Debug.LogError("[UIRoot] tabBar가 연결되지 않았습니다."); ok = false; }
-        return ok;
+        if (registry == null) errors.Add("[UIRoot] registry(WindowRegistry)가 연결되지 않았습니다.");
+        else registry.CollectErrors(WindowTypes(), errors);
+        if (fadeLayer == null) errors.Add("[UIRoot] fadeLayer가 연결되지 않았습니다.");
+        if (fadeController == null) errors.Add("[UIRoot] fadeController가 연결되지 않았습니다.");
+        if (toastPrefab == null) errors.Add("[UIRoot] toastPrefab(ToastView)이 연결되지 않았습니다.");
+        if (soundSet == null) errors.Add("[UIRoot] soundSet(UISoundSet)이 연결되지 않았습니다.");
+        if (playerHud == null) errors.Add("[UIRoot] playerHud가 연결되지 않았습니다.");
+        if (hudCanvas == null) errors.Add("[UIRoot] hudCanvas(StaticCanvas)가 연결되지 않았습니다.");
+        if (fxCanvas == null) errors.Add("[UIRoot] fxCanvas(DynamicCanvas)가 연결되지 않았습니다.");
+        if (bossChallengeButton == null) errors.Add("[UIRoot] bossChallengeButton이 연결되지 않았습니다.");
+        if (stageAnnouncement == null) errors.Add("[UIRoot] stageAnnouncement가 연결되지 않았습니다.");
+        if (tabBar == null) errors.Add("[UIRoot] tabBar가 연결되지 않았습니다.");
+    }
+
+    // 이 게임의 창 형식 전부(UI 어셈블리의 구체 UIWindow). 시험용 창은 다른 어셈블리라 들어가지 않는다.
+    public static IEnumerable<Type> WindowTypes()
+    {
+        foreach (Type type in typeof(UIWindow).Assembly.GetTypes())
+        {
+            if (!type.IsAbstract && !type.ContainsGenericParameters && typeof(UIWindow).IsAssignableFrom(type)) yield return type;
+        }
     }
 }
