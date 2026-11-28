@@ -6,4 +6,10 @@ public sealed class TestPopupAArgs : IWindowArgs<TestPopupAWindow> { }
 public sealed class TestPopupAWindow : UIWindow<TestPopupAArgs>
 {
     public override WindowOptions Options => WindowOptions.ModalPopup;
+
+    // 초기화 때 받은 화면 설정(WindowManager가 넣는다)과, OnInitialize에서 이미 보였는지.
+    public UISettings ReceivedSettings => Settings;
+    public bool SettingsSeenAtInitialize { get; private set; }
+
+    protected override void OnInitialize() => SettingsSeenAtInitialize = Settings != null;
 }

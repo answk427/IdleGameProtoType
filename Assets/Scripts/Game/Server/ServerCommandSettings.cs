@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// 서버 명령의 시간 규칙(클라이언트 설정, docs/SERVER_DESIGN.md 8-6, 8-13). 조립 지점(GameInitializer)의 직렬화 필드다.
-// 엑셀이 아니다: 게임 밸런스가 아니라 통신 설정이다. 값은 설정이고 기준이 아니다(기본 3초, 자동 재시도 1번, 간격 0.5초).
+// 서버 명령의 시간 규칙(클라이언트 설정, docs/SERVER_DESIGN.md 8-6, 8-13). 값의 원천은 앱의 클라이언트 설정 에셋(ClientSettings의 통신 칸,
+// docs/CONFIG_DESIGN.md)이고 조립 지점이 명령 서비스에 넘긴다. 엑셀이 아니다: 게임 밸런스가 아니라 통신 설정이다.
+// Default는 시험과 새 설정의 출발점이다(3초, 자동 재시도 1번, 간격 0.5초). 게임이 쓰는 값은 에셋에 있다.
 [Serializable]
 public struct ServerCommandSettings
 {
@@ -28,7 +29,7 @@ public struct ServerCommandSettings
     public double RetryIntervalSeconds => retryIntervalSeconds;
 
     // 명령 하나가 결과를 낼 때까지의 최대 대기: (자동 재시도 + 1) × 제한 시간 + 재시도 간격의 합.
-    // 입력 차단 경고(UI의 UITimings.InputBlockWarning, 10초)보다 짧아야 한다(조립 지점의 구성 검사가 본다. 게임 층은 그 값을 모르고 받는다).
+    // 입력 차단 경고(UI의 InputBlocker.WarningSeconds, 10초)보다 짧아야 한다(클라이언트 설정의 구성 검사가 본다. 게임 층은 그 값을 모르고 받는다).
     public double MaxWaitSeconds => (autoRetries + 1) * attemptTimeoutSeconds + autoRetries * retryIntervalSeconds;
 
     public void CollectErrors(List<string> errors, double mustFinishBeforeSeconds)

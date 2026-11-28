@@ -44,11 +44,13 @@ public class GameInitializer : MonoBehaviour
     [Tooltip("대열의 앞장을 따라가는 카메라(Main Camera)")]
     [SerializeField] private CameraRig cameraRig;
 
+    [Header("설정 (docs/CONFIG_DESIGN.md)")]
+    [Tooltip("클라이언트 설정 한 벌(화면 시간 규칙·스타일, 서버 명령의 통신 설정). 칸별로 나눠 넘긴다")]
+    [SerializeField] private ClientSettings clientSettings;
+
     [Header("서버 (docs/SERVER_DESIGN.md 8장)")]
-    [Tooltip("가짜 서버의 설정(계정 규칙, 통신 흉내의 기본값). 진짜 서버라면 서버의 설정이다")]
+    [Tooltip("가짜 서버의 통신 흉내(지연, 유실)의 기본값. 경제 규칙은 엑셀의 서버 전용 표다")]
     [SerializeField] private FakeServerSettings fakeServerSettings;
-    [Tooltip("서버 명령의 시간 규칙(시도 제한, 자동 재시도, 간격). 최대 대기는 입력 차단 경고보다 짧아야 한다")]
-    [SerializeField] private ServerCommandSettings serverCommandSettings = ServerCommandSettings.Default;
 
     // 조립이 끝난 뒤에만 있다(시작에 실패하면 null). 조립 지점이 모르는 쪽(개발 도구, docs/DEV_TOOLS.md T2)이 읽는다.
     public Game Game { get; private set; }
@@ -77,7 +79,7 @@ public class GameInitializer : MonoBehaviour
         }
 
         // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
-        uiRoot.Prepare();
+        uiRoot.Prepare(clientSettings.UI);
 
         // 화면 영역(안전 영역)이 정해졌다: 플레이 영역의 바닥(하단 UI의 윗변)을 다시 잰다. 그 뒤로 바뀌면 UI가 알린다.
         playArea.Refresh();
@@ -140,7 +142,7 @@ public class GameInitializer : MonoBehaviour
         System.Func<double> realtime = () => Time.realtimeSinceStartupAsDouble;
         var fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
             FakeServerRules.From(tables.ServerRules.Settings), fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
-        var serverCommands = new ServerCommandService(fakeServer, game.Server, serverCommandSettings, realtime);
+        var serverCommands = new ServerCommandService(fakeServer, game.Server, clientSettings.Network, realtime);
 
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
         runner.View.Bind(game, presentation, pools, playArea);
@@ -183,7 +185,8 @@ public class GameInitializer : MonoBehaviour
         if (gameData == null) errors.Add("[GameInitializer] gameData(GameDataAssets)가 연결되지 않았습니다.");
         if (fakeServerSettings == null) errors.Add("[GameInitializer] fakeServerSettings(FakeServerSettings)가 연결되지 않았습니다.");
         else fakeServerSettings.CollectErrors(errors);
-        serverCommandSettings.CollectErrors(errors, UITimings.InputBlockWarning);
+        if (clientSettings == null) errors.Add("[GameInitializer] clientSettings(ClientSettings)가 연결되지 않았습니다.");
+        else clientSettings.CollectErrors(errors);
         // 엔진과 게임의 관계(docs/CONFIG_DESIGN.md): Unity는 Time.deltaTime을 Maximum Allowed Timestep으로 먼저 자른다.
         // 그 설정이 시뮬레이션의 한 프레임 상한보다 작으면 엔진 쪽 상한이 소리 없이 이긴다.
         if (!(Time.maximumDeltaTime >= SimulationLoop.StandardMaxFrameSeconds))

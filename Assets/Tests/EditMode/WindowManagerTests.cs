@@ -66,8 +66,8 @@ public class WindowManagerTests
         now = 0f;
         safeRegion = new Rect(0f, 0f, 1f, 1f);
         tabRegion = new Rect(0f, 0f, 1f, 1f);
-        inputBlocker = new InputBlocker(root.transform);
-        windows = new WindowManager(root.transform, loader, inputBlocker, () => now,
+        inputBlocker = new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds);
+        windows = new WindowManager(root.transform, loader, inputBlocker, TestUISettings.Create(), () => now,
             region => region == WindowRegion.TabContent ? tabRegion : safeRegion);
         views = new Dictionary<Type, UIWindow>();
         presenters.Clear();
@@ -439,6 +439,30 @@ public class WindowManagerTests
         Assert.IsFalse(IsClosed(popup), "열지 않았으니 아무것도 닫지 않는다");
     }
 
+    // ── 화면 설정 ──────────────────────────────────────────
+
+    // 창(View)은 화면 설정을 초기화 때 받는다(정적 조회 없이 WindowManager가 넣는다). OnInitialize에서 이미 쓸 수 있다.
+    [Test]
+    public void Windows_ReceiveTheScreenSettings_BeforeTheyInitialize()
+    {
+        UISettings settings = TestUISettings.Create(doubleTapIntervalSeconds: 0.25f);
+        var manager = new WindowManager(root.transform, loader, inputBlocker, settings);
+        manager.Bind<TestPopupAWindow, TestPopupAArgs>((view, _, __) => Present(view));
+
+        manager.Open<TestPopupAWindow>(new TestPopupAArgs());
+
+        var popup = (TestPopupAWindow)views[typeof(TestPopupAWindow)];
+        Assert.AreSame(settings, popup.ReceivedSettings);
+        Assert.IsTrue(popup.SettingsSeenAtInitialize);
+        manager.Dispose();
+    }
+
+    [Test]
+    public void WindowManager_RequiresScreenSettings()
+    {
+        Assert.Throws<ArgumentNullException>(() => new WindowManager(root.transform, loader, inputBlocker, null));
+    }
+
     // ── 바깥 터치의 유예 (팝업 더블탭) ─────────────────────
 
     private void TouchOutside() => Dim.GetComponentInChildren<Button>().onClick.Invoke();
@@ -450,12 +474,12 @@ public class WindowManagerTests
         now = 5f;
         WindowHandle popup = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
 
-        now = 5f + UITimings.DoubleTapInterval * 0.9f;
+        now = 5f + TestUISettings.DoubleTapIntervalSeconds * 0.9f;
         TouchOutside();
         Assert.IsFalse(IsClosed(popup), "더블탭의 둘째 탭");
         Assert.IsTrue(windows.HasModal.Value);
 
-        now = 5f + UITimings.DoubleTapInterval;
+        now = 5f + TestUISettings.DoubleTapIntervalSeconds;
         TouchOutside();
         Assert.IsTrue(IsClosed(popup), "유예가 지나면 바깥 터치로 닫힌다");
         Assert.AreEqual(WindowStatus.Dismissed, StatusOf(popup));
@@ -470,11 +494,11 @@ public class WindowManagerTests
         now = 10f;
         WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
 
-        now = 10f + UITimings.DoubleTapInterval * 0.5f;
+        now = 10f + TestUISettings.DoubleTapIntervalSeconds * 0.5f;
         TouchOutside();
         Assert.IsFalse(IsClosed(b));
 
-        now = 10f + UITimings.DoubleTapInterval;
+        now = 10f + TestUISettings.DoubleTapIntervalSeconds;
         TouchOutside();
         Assert.IsTrue(IsClosed(b));
         Assert.IsFalse(IsClosed(a), "한 번에 맨 위 하나만 닫는다");
@@ -535,15 +559,6 @@ public class WindowManagerTests
         {
             Object.DestroyImmediate(go);
         }
-    }
-
-    // UI의 시간 규칙은 한 곳(UITimings)이고, 서버 명령의 최대 대기는 입력 차단 경고보다 짧다(구성 검사가 같은 관계를 본다).
-    [Test]
-    public void UITimings_KeepTheirRelations()
-    {
-        Assert.Greater(UITimings.DoubleTapInterval, 0f);
-        Assert.Less(UITimings.SpinnerDelay, UITimings.InputBlockWarning);
-        Assert.Less(ServerCommandSettings.Default.MaxWaitSeconds, UITimings.InputBlockWarning);
     }
 
     // ── 닫히지 않는 창 ─────────────────────────────────────

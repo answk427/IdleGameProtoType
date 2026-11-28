@@ -62,7 +62,7 @@ public class TabBarPresenterTests
         AddPrefab<TestPopupAWindow>();
         AddPrefab<TestSystemWindow>();
 
-        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform));
+        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds), TestUISettings.Create());
         windows.Bind<TestTabAWindow, TestTabAArgs>((_, __, ___) => new FakePresenter());
         windows.Bind<TestTabBWindow, TestTabBArgs>((_, __, ___) => new FakePresenter());
         windows.Bind<TestPanelWindow, TestPanelArgs>((_, __, ___) => new FakePresenter());

@@ -329,10 +329,10 @@ public class ServerCommandServiceTests
     public void InvalidSettings_AreRefused_AndTheDefaultFitsBeforeTheInputBlockerWarning()
     {
         var errors = new List<string>();
-        ServerCommandSettings.Default.CollectErrors(errors, UITimings.InputBlockWarning);
+        ServerCommandSettings.Default.CollectErrors(errors, InputBlocker.WarningSeconds);
         CollectionAssert.IsEmpty(errors);
 
-        new ServerCommandSettings(4d, 1, 2.5d).CollectErrors(errors, UITimings.InputBlockWarning); // 10.5초
+        new ServerCommandSettings(4d, 1, 2.5d).CollectErrors(errors, InputBlocker.WarningSeconds); // 10.5초
         Assert.AreEqual(1, errors.Count);
         new ServerCommandSettings(4d, 1, 2d).CollectErrors(errors, 10d); // 정확히 10초도 안 된다
         Assert.AreEqual(2, errors.Count);

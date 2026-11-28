@@ -34,10 +34,12 @@ public class PlayAreaBounds : MonoBehaviour
         Refresh();
     }
 
-    // 하단 UI의 윗변을 다시 잰다. 바뀌었으면 알린다. 에디터(편집 중)는 배경 맞춤이 매번 부른다.
+    // 하단 UI의 윗변을 다시 잰다(그 Canvas 안의 비율, ScreenSpace). 바뀌었으면 알린다. 에디터(편집 중)는 배경 맞춤이 매번 부른다.
+    // 잴 수 없으면(연결이 없거나 Canvas에 아직 크기가 없음) 지난 값을 그대로 둔다.
     public void Refresh()
     {
-        float ratio = bottomUiArea != null && Screen.height > 0 ? Mathf.Clamp01(ScreenSpace.RectOf(bottomUiArea).yMax / Screen.height) : 0f;
+        if (!ScreenSpace.TryNormalizedRect(bottomUiArea, out Rect area)) return;
+        float ratio = Mathf.Clamp01(area.yMax);
         if (ratio == bottomUiScreenRatio) return;
         bottomUiScreenRatio = ratio;
         Changed?.Invoke();

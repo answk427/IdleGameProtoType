@@ -13,10 +13,17 @@ public abstract class UIWindow : MonoBehaviour
 
     public abstract WindowOptions Options { get; }
 
+    // 화면 설정 한 벌(화면 시간 규칙, 스타일. 클라이언트 설정 에셋이 원천). WindowManager가 초기화 때 넣는다(OnInitialize부터 있다).
+    protected UISettings Settings { get; private set; }
+
     // 맨 위 창이 뒤로가기를 먼저 처리할 기회. true면 처리 완료.
     public virtual bool OnBack() => false;
 
-    internal void NotifyInitialized() => OnInitialize();
+    internal void NotifyInitialized(UISettings settings)
+    {
+        Settings = settings;
+        OnInitialize();
+    }
     internal void NotifyOpening() => OnOpening();
     internal void NotifyClosed() => OnClosed();
 

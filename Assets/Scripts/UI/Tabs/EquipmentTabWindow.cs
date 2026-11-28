@@ -29,7 +29,7 @@ public sealed class EquipmentTabWindow : UIWindow<EquipmentTabArgs>, IEquipmentT
         {
             bool used = i < rows.Count;
             items[i].gameObject.SetActive(used);
-            if (used) items[i].Show(rows[i]);
+            if (used) items[i].Show(rows[i], Settings.Style.GradeColor(rows[i].Grade));
         }
     }
 }

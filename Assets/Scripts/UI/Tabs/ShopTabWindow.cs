@@ -83,7 +83,7 @@ public sealed class ShopTabWindow : UIWindow<ShopTabArgs>, IShopTabView
         oddsBuilder.Clear().Append("확률\n");
         foreach (GachaOddsRow row in odds)
         {
-            oddsBuilder.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(EquipmentText.GradeColor(row.Grade))).Append('>')
+            oddsBuilder.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(Settings.Style.GradeColor(row.Grade))).Append('>')
                 .Append(row.Name).Append("</color>  ").Append(row.Percent).Append('\n');
         }
         oddsText.text = oddsBuilder.ToString();

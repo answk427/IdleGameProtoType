@@ -61,7 +61,7 @@ https://answk427.itch.io/unityidlegame
 
 ```mermaid
 flowchart TB
-    GI["GameInitializer.Start()<br/>생성 순서를 한 곳에서"] --> UIP["UIRoot.Prepare()<br/>창 시스템(항상)"]
+    GI["GameInitializer.Start()<br/>생성 순서를 한 곳에서"] --> UIP["UIRoot.Prepare(화면 설정)<br/>창 시스템(항상)"]
     GI --> DATA["GameDataAssets → GameData + Presentation<br/>데이터 한 벌(정적 조회 없음)"]
     GI --> LOAD["ISaveStorage.Load()<br/>+ PlayerSaveFormat(버전·검사)<br/>+ 서버 상태 캐시"]
     LOAD -->|"손상 · 더 새 버전 · 백업만 남음"| ERR["세이브 오류 창<br/>시작 중단, 원본 보존"]

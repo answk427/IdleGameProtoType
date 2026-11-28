@@ -90,13 +90,15 @@ public class UIRoot : MonoBehaviour
         into.Toast = toasts.Current;
     }
 
-    // 창 시스템을 준비한다. 세션이 없어도 된다. 참조가 빠졌으면 false(에러 로그, 창을 띄울 수 없다).
-    public bool Prepare()
+    // 창 시스템을 준비한다. 세션이 없어도 된다. settings는 화면 설정 한 벌(클라이언트 설정 에셋, 조립 지점이 넘긴다. 값 검사는
+    // 조립 지점의 구성 검사). 참조나 설정이 빠졌으면 false(에러 로그, 창을 띄울 수 없다).
+    public bool Prepare(UISettings settings)
     {
         if (windows != null) return true;
 
         var referenceErrors = new List<string>();
         CollectReferenceErrors(referenceErrors);
+        if (settings == null) referenceErrors.Add("[UIRoot] 화면 설정(UISettings)이 없습니다.");
         if (referenceErrors.Count > 0)
         {
             foreach (string error in referenceErrors) Debug.LogError(error);
@@ -108,8 +110,8 @@ public class UIRoot : MonoBehaviour
         UISort.Apply(fxCanvas, (int)UISortBand.Fx);
         ApplySafeArea();
 
-        inputBlocker = new InputBlocker(transform);
-        windows = new WindowManager(transform, registry, inputBlocker, () => Time.unscaledTime, RegionOf);
+        inputBlocker = new InputBlocker(transform, settings.Timings.SpinnerDelaySeconds);
+        windows = new WindowManager(transform, registry, inputBlocker, settings, () => Time.unscaledTime, RegionOf);
         toasts = CreateToasts();
         dialogs = new DialogService(windows);
         backNavigator = new BackNavigator(() => inputBlocker.IsBlocked.Value, windows.Back, dialogs, QuitGame);
@@ -274,7 +276,7 @@ public class UIRoot : MonoBehaviour
         switch (region)
         {
             case WindowRegion.TabContent:
-                return UILayout.Normalize(ScreenSpace.RectOf(tabContentArea), screen);
+                return ScreenSpace.TryNormalizedRect(tabContentArea, out Rect tab) ? UILayout.Clamp01(tab) : new Rect(0f, 0f, 1f, 1f);
             default:
                 return UILayout.Normalize(safeArea(), screen);
         }

@@ -69,7 +69,7 @@ public class DialogTests
         AddPrefab<TestPopupAWindow>();
         AddPrefab<TestSystemWindow>();
 
-        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform));
+        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds), TestUISettings.Create());
         windows.Bind<ConfirmDialogWindow, ConfirmArgs, bool>((_, args, context) =>
         {
             confirm = context;

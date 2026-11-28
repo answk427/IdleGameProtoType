@@ -22,7 +22,7 @@ internal sealed class WindowHost
     public int Order => canvas.sortingOrder;
     public bool IsAlive => root != null;
 
-    public WindowHost(Transform uiRoot, UIWindow prefab)
+    public WindowHost(Transform uiRoot, UIWindow prefab, UISettings settings)
     {
         canvas = UILayerFactory.CreateLayer(prefab.GetType().Name, uiRoot, (int)prefab.Options.Band);
         root = canvas.gameObject;
@@ -37,7 +37,7 @@ internal sealed class WindowHost
         {
             View = Object.Instantiate(prefab, content, false);
             View.gameObject.SetActive(true);
-            View.NotifyInitialized();
+            View.NotifyInitialized(settings);
         }
         catch
         {

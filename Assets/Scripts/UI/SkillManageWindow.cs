@@ -6,11 +6,9 @@ using UnityEngine.UI;
 public sealed class SkillManageArgs : IWindowArgs<SkillManageWindow> { }
 
 // 스킬 관리 창의 View. 표시와 입력 전달만 하고, 무엇을 할지는 SkillManagePresenter가 정한다.
-// 더블탭 "판정"은 제스처라 View가 갖는다.
+// 더블탭 "판정"은 제스처라 View가 갖는다(계산은 DoubleTapGesture, 간격은 화면 설정).
 public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
 {
-    // 모바일 터치는 EventSystem이 clickCount를 1→2로 못 올려주는 경우가 많아서
-    // (PC에서는 더블클릭으로 인식되는데 모바일에서는 항상 1), 직접 시간차로 판정한다(간격은 UITimings.DoubleTapInterval).
 
     [SerializeField] private Transform slotContainer;
     [SerializeField] private SkillSlotWidget slotWidgetPrefab;
@@ -23,9 +21,7 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
     private int visibleItemCount;
 
     // 직전에 누른 "항목"까지 봐야 해서(A→B→A는 더블탭이 아님) 항목이 아니라 창이 기억한다.
-    private int lastTappedSkillId;
-    private float lastTapTime;
-    private bool hasLastTap;
+    private DoubleTapGesture skillTaps;
 
     public override WindowOptions Options => WindowOptions.ModalPopup;
 
@@ -36,12 +32,13 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
 
     protected override void OnInitialize()
     {
+        skillTaps = new DoubleTapGesture(Settings.Timings.DoubleTapIntervalSeconds);
         if (closeButton != null) closeButton.onClick.AddListener(() => CloseTapped?.Invoke());
     }
 
     protected override void OnOpening()
     {
-        hasLastTap = false;
+        skillTaps.Reset();
     }
 
     // 행은 다시 만들지 않고 값만 갈아끼운다.
@@ -102,15 +99,7 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
 
     private void HandleItemTapped(int skillId)
     {
-        float now = Time.unscaledTime;
-        bool isDoubleTap = hasLastTap && skillId == lastTappedSkillId && now - lastTapTime <= UITimings.DoubleTapInterval;
-
-        // 더블탭 뒤의 세 번째 탭은 다시 단일 탭이다.
-        hasLastTap = !isDoubleTap;
-        lastTappedSkillId = skillId;
-        lastTapTime = now;
-
-        if (isDoubleTap) SkillDoubleTapped?.Invoke(skillId);
+        if (skillTaps.Tap(skillId, Time.unscaledTime)) SkillDoubleTapped?.Invoke(skillId);
         else SkillTapped?.Invoke(skillId);
     }
 }

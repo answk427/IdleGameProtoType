@@ -95,21 +95,22 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 ## UI 구조 (→ CODEBASE, 설계는 `docs/UI_DESIGN.md`가 기준)
 
 - **창(탭 내용, 팝업, 치명 오류)은 전부 `WindowManager`(`Assets/Scripts/UI/Core/`)가 열고 닫는다.** 씬에 배치된 것은 HUD 위젯(View + Presenter, `UIRoot.BindHudWidgets`가 만든다)뿐이다. **위젯이 스스로 숨거나 게임 쪽을 직접 부르지 않는다**(값을 보이는 위젯은 Presenter가 켜기 전에는 `Awake`에서 숨는다). **새 창은 전부 이 구조로 만든다**(예외: 개발자 도구 패널은 IMGUI). 창 추가 순서: ① `UIWindow<TArgs>` View(구조는 `Options`로 코드에) + `TArgs : IWindowArgs<그 창>` ② View 인터페이스 + 순수 C# Presenter(구독은 `CompositeDisposable`) ③ 프리팹(Canvas 넣지 않음)을 `Assets/Data/UI/WindowRegistry.asset`에 등록 ④ `UIRoot`에 `Bind`(세션이 필요 없는 창은 `Prepare` 쪽).
-- `UIRoot` 준비는 두 단계: `Prepare()`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만, 실패하면 대신 `ShowSaveError`). 뒤로가기는 `BackNavigator` 하나.
+- `UIRoot` 준비는 두 단계: `Prepare(화면 설정)`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만, 실패하면 대신 `ShowSaveError`). 뒤로가기는 `BackNavigator` 하나.
 - **창은 `Update`를 쓰지 않는다**(숨겨도 돈다). 매 프레임 값은 Presenter의 `Tick()`이고, Tick 예외는 창마다·프레임 할 일마다 격리된다(C4).
 - `InputBlocker`는 참조 카운트 입력 차단. **코루틴 지역변수로 `using`하지 말 것**(끊기면 안 풀림, `FadeController` 참고).
 - **화면 UI의 모든 버튼은 `UIButton`이다**(그냥 `Button`을 쓰지 않는다, 코드로 만드는 버튼도. `UIButtonTests`가 UI 프리팹과 씬을 훑는다). `Available = false`는 모양만 불가(클릭은 전달 → 실패 이유 토스트). 정말 눌리면 안 될 때만 `interactable`을 끈다.
 - **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다).
 - **탭 = Exclusive 창.** 열림 = 창이 연결됨 그리고 게임 쪽 해금(`GameSession.Unlocks`, 저장하지 않는 파생 상태). 탭 창을 여는 함수는 탭바 Presenter만 받는다(잠금 우회 불가). 레드닷 조건은 게임 쪽 파생 상태, 어느 버튼에 묶을지는 `UIRoot`.
 - **창 내용의 자리는 창의 영역(`WindowOptions.Region`)이다**: 안전 영역(`Screen.safeArea`, 기본) 또는 HUD의 탭 내용 영역(탭). 프리팹 루트의 앵커는 그 영역 안의 배치다(탭 창은 꽉 채움). **하단 UI의 높이는 HUD 한 곳**(씬의 `BottomUIRoot`·`TabContent`)이 원천이고, 탭 창과 플레이 영역의 바닥(`PlayAreaBounds`)이 그것을 읽는다. 안전 영역은 HUD Canvas와 창 내용에 적용하고 딤·페이드·전체 화면 배경은 화면 전체를 덮는다.
-- **화면 시간 규칙은 `UITimings` 한 곳**(스피너 지연, 더블탭 간격, 입력 차단 경고). 쓰는 곳에 숫자를 적지 않는다. 뜻이 같으면 한 이름, 숫자만 같으면 묶지 않고, 지켜야 할 관계는 검사로 둔다.
+- **화면 설정(시간 규칙·스타일)은 클라이언트 설정 에셋의 화면 칸**(`UISettings`: 스피너 지연, 더블탭 간격, 장비 등급 색). 조립 지점이 `UIRoot.Prepare`에 넘기고 입력 차단·창 관리자가 받으며, 창(View)은 `UIWindow.Settings`로 받는다(정적 조회 없음). 쓰는 곳에 숫자를 적지 않는다. 입력 차단 경고는 진단 값이라 `InputBlocker.WarningSeconds`(const). 더블탭 판정은 View가 갖고 계산은 `DoubleTapGesture`.
+- **화면 비율 자리는 `ScreenSpace.TryNormalizedRect`**(화면 크기가 아니라 최상위 Canvas 기준. 편집 중에는 Screen이 게임 뷰와 다를 수 있다).
 - **업그레이드 스탯을 더하려면** `UpgradeStatType` 값과 `IUpgradeStat` 구현(단계 = 세이브의 어느 칸)과 `PlayerStats` 등록만으로는 안 된다: 엑셀 `PlayerUpgradeDatabase`의 행(효과·비용·최대 단계, 없으면 데이터 검사가 막는다), 세이브 필드(형식 변경, 아래 "저장 시스템" ⚠️), `PlayerStats.ComputeCombatStats`(효과), 필요하면 `PlayerCombatStats` 필드, `CharacterTabPresenter.FormatStat`(표시), 캐릭터 탭 프리팹의 `upgrades` 목록까지 같이 고친다.
 
 ## 서버 (→ CODEBASE, `docs/SERVER_DESIGN.md` 8장)
 
 - **서버 소유 상태(`Game.Server` = `ServerOwnedState`: 보석, 가진 장비, 무료 보석, 보유 효과)는 바깥에 읽기 전용이고 바꾸는 길은 서버 응답 하나다**(적용 함수 internal, 진행도와 같은 모양). 저장 계기가 아니고 `LoadSnapshot`도 건드리지 않는다. 서버 소유 데이터를 바꾸는 명령은 서버 소유 재화(보석)만 쓴다.
 - **서버 명령은 `ServerCommandService`(`IServerCommands`) 한 곳**: 요청 ID(재시도 = 같은 ID), 시간 제한·자동 재시도, 리비전 순서 규칙, `Retry`/`Abandon`. 결과는 `ServerCall<T>` + `CommandResult<T>`(예외로 끊지 않는다). **서비스를 만드는 것은 조립 지점뿐, `IGameServer` 구현은 FakeServer뿐**(구조 테스트). 응답은 `GameRunner`가 게임을 진행하기 전에 `Tick`으로 처리한다(고정 단계 밖).
-- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(`GameInitializer`의 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
+- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(클라이언트 설정 에셋의 통신 칸 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
 - 가짜 서버 DB(`fake_server.json`)는 진짜 DB처럼 다룬다(원자적, 읽지 못하면 고장 상태로 멈춤, 리비전은 줄지 않음). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
 - 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
 - **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김은 모양만 불가 + 그대로 보냄, 데이터 없음은 "-".
@@ -139,7 +140,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 
 ## 상수·설정의 자리 (→ `docs/CONFIG_DESIGN.md`)
 
-- **자리는 "작성 자리 × 읽는 쪽"으로 정한다.** 작성 자리: 코드 정의(바꾸면 코드도 바뀌는 값, 진단·안전 한도) / 엑셀(기획의 규칙 수치) / 클라이언트 설정 에셋(여러 곳이 쓰거나 관계가 있거나 환경마다 다른 클라이언트 값, 2단계) / 프리팹 필드(한 연출만 쓰는 값) / 서버 응답 / 엔진 설정(게임 값의 원천으로 쓰지 않는다). 읽는 쪽(클라이언트·서버·공유)은 형식이 아니라 어셈블리나 구조 테스트로 막는다.
+- **자리는 "작성 자리 × 읽는 쪽"으로 정한다.** 작성 자리: 코드 정의(바꾸면 코드도 바뀌는 값, 진단·안전 한도) / 엑셀(기획의 규칙 수치) / 클라이언트 설정 에셋(`ClientSettings` 한 벌: 여러 곳이 쓰거나 관계가 있거나 환경마다 다른 클라이언트 값, 칸마다 검사, 조립 지점이 나눠 준다) / 프리팹 필드(한 연출만 쓰는 값) / 서버 응답 / 엔진 설정(게임 값의 원천으로 쓰지 않는다). 읽는 쪽(클라이언트·서버·공유)은 형식이 아니라 어셈블리나 구조 테스트로 막는다.
 - **쓰는 곳에 숫자를 적지 않는다**(수식의 수학 상수는 예외). 단위를 이름에. 뜻이 같으면 한 이름, 숫자만 같으면 따로. 값 사이의 관계(층을 넘는 것, 엔진과 게임)는 검사로 둔다. 0이 틀린 설정은 검사가 거부한다(직렬화 함정을 잡는다).
 - `Constants.cs` 한 통, 키-값 설정 시트, 정적 설정 싱글턴은 만들지 않는다.
 

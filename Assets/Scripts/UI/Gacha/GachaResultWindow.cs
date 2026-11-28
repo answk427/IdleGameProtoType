@@ -30,7 +30,7 @@ public sealed class GachaResultWindow : UIWindow<GachaResultArgs>, IGachaResultV
         builder.Clear();
         foreach (GachaPullRow pull in pulls)
         {
-            builder.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(EquipmentText.GradeColor(pull.Grade))).Append('>')
+            builder.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(Settings.Style.GradeColor(pull.Grade))).Append('>')
                 .Append(pull.Name).Append("</color>");
             if (pull.IsNew) builder.Append("  <color=#FFD84D>").Append(NewMark).Append("</color>");
             builder.Append('\n');

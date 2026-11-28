@@ -42,7 +42,7 @@ UIRoot (화면 UI의 유일한 진입점)
 월드 스페이스 HP바(`HpBar.prefab`)는 UIRoot 밖, 지금처럼 캐릭터에 부착한다.
 
 **UIRoot 준비는 두 단계다.** 시작에 실패하면(세이브를 읽지 못함) 그 사실을 보여 줄 창이 필요한데, 창을 띄울 WindowManager가 세션·플레이어·흐름을 받는 조립 안에 있으면 실패 때는 만들 수 없다.
-- `Prepare()`: 정렬 구분, InputBlocker, WindowManager, 뒤로가기, 세션이 필요 없는 창(세이브 오류 창)의 `Bind`. GameInitializer가 참조 검사 직후 **항상** 부른다.
+- `Prepare(화면 설정)`: 정렬 구분, InputBlocker, WindowManager, 뒤로가기, 세션이 필요 없는 창(세이브 오류 창)의 `Bind`. GameInitializer가 참조 검사 직후 **항상** 부른다.
 - `BindGame(세션, 스킬 목록, 플레이어, 흐름)`: HUD Presenter(탭바 포함), 세션이 필요한 창(탭 내용, 스킬 관리)의 `Bind`, 페이드. 시작에 성공했을 때만.
 - 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 그런 경로는 평소에 실행되지 않아 검증되지 않는다. 이렇게 나누면 창 시스템은 성공과 실패 모두 같은 코드로 준비된다. 기각: `Initialize`에 null 세션을 허용하고 안에서 분기(모든 Presenter 생성에 null 검사가 퍼진다).
 - 값을 보이는 HUD 위젯(HUD, 보스 버튼, 스테이지 안내)은 Presenter가 켜기 전에는 숨어 있다(`Awake`에서 숨고, Presenter가 보이게 한 표시를 본다). 그래서 `BindGame`이 없으면 빈 값이나 씬에 저장된 글("Stage 1")이 보이지 않는다. 탭바는 보일 값이 없어 숨지 않고, Presenter가 없으면 모든 탭이 잠긴 모양이다(10-5).
@@ -261,7 +261,7 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>
 ### 6-5. 시간 규칙
 
 - UI 애니메이션, 지연 스피너, 입력 차단 타임아웃은 `unscaledTime`을 쓴다. 게임 시간이 멈춰도 UI는 움직여야 한다.
-- **화면 시간의 규칙 값은 `UITimings` 한 곳에 이름으로 둔다**(스피너 지연, 더블탭 간격, 입력 차단 경고, 10-7). 쓰는 곳에 숫자를 적지 않는다. 뜻이 같으면 한 이름, 숫자만 같으면 따로 두고, 값 사이의 관계(서버 명령 최대 대기 < 입력 차단 경고)는 검사로 둔다.
+- **화면 시간의 규칙 값은 클라이언트 설정의 화면 칸에 이름으로 둔다**(스피너 지연, 더블탭 간격. 10-7에서는 코드 const `UITimings`였고 2026-11-28 같은 날 설정 에셋으로 옮겼다, [CONFIG_DESIGN.md](CONFIG_DESIGN.md) 9장. 입력 차단 경고는 진단 값이라 `InputBlocker.WarningSeconds`). 쓰는 곳에 숫자를 적지 않는다. 뜻이 같으면 한 이름, 숫자만 같으면 따로 두고, 값 사이의 관계(서버 명령 최대 대기 < 입력 차단 경고)는 검사로 둔다.
 - 스킬 쿨다운의 "끝나는 시각" 같은 게임 쪽 시간은 게임 시간(scaled)을 쓴다. 게임이 멈추면 같이 멈춰야 한다.
 - **창은 `timeScale`을 바꾸지 않는다.** 방치형은 팝업이 떠 있어도 전투가 계속된다.
 - **실제 시각(날짜, 경과 시간)이 필요하면 `IClock`을 통해서만 얻는다.** `DateTime.Now`를 직접 쓰지 않는다. 오프라인 보상처럼 시간 기반 보상은 서버 시간을 기준으로 하기 때문이다([SERVER_DESIGN.md](SERVER_DESIGN.md) 1장 규칙 3). 지금은 해당 코드가 없어 규칙만 둔다.
@@ -278,7 +278,7 @@ using (inputBlocker.Acquire("StageTransition"))   // 스코프를 벗어나면 �
 - 참조 카운트: 여러 곳에서 동시에 걸어도 마지막 해제 때 풀린다.
 - 스코프 기반 해제: 예외가 나도 잠긴 채 남지 않는다.
   - **코루틴의 지역변수로 `using`하지 않는다.** `StopCoroutine`이나 오브젝트 파괴로 끊기면 `finally`가 실행되지 않는다. `async` + `destroyCancellationToken`에서 쓰거나, 수명이 있는 객체가 필드로 들고 `OnDisable`에서도 해제한다.
-- 지연 스피너: 차단은 즉시, 스피너는 일정 시간(`UITimings.SpinnerDelay`, 0.3초) 넘을 때만 표시해 깜빡임을 없앤다.
+- 지연 스피너: 차단은 즉시, 스피너는 일정 시간(화면 설정의 스피너 지연, 0.3초) 넘을 때만 표시해 깜빡임을 없앤다.
 - 이유 기록 + 타임아웃 경고: 영구 잠금 디버깅용.
 - 사용처: 창 전환(자동), 화면 페이드(현재 `FadeController`의 `blocksRaycasts`를 대체), 서버가 필요한 명령(결제 등, 생길 때) 대기, 튜토리얼(전체 차단에 구멍 하나를 뚫는 변형, 2차 이후).
 
@@ -528,9 +528,9 @@ GameInitializer.Start()  — 씬에 하나, [DefaultExecutionOrder(-1000)]로 �
 | **하단 UI 높이의 원천 = HUD 하나**(씬의 `BottomUIRoot`, 그 안의 `TabBar`·`TabContent`). 탭 창은 `UIRoot.tabContentArea`로, 플레이 영역의 바닥은 `PlayAreaBounds.bottomUiArea`로 같은 HUD를 읽는다 | 같은 0.35가 `BottomUIRoot`, 탭 창 프리팹 루트, `PlayAreaBounds`의 숫자 세 곳에 있었고, 하나만 고치면 에러 없이 어긋났다(10-5 한계). 숫자를 한 곳으로 모으는 대신 "읽는 쪽이 원천의 사각형을 잰다"로 바꿔 둘째 숫자 자체를 없앴다 |
 | **안전 영역은 HUD Canvas와 창 내용 칸에 적용**, 딤·페이드·데미지 숫자 층·전체 화면 배경은 화면 전체 | 9장 3차 보충의 원안 그대로. 하단 UI가 안전 영역 안으로 들어가므로 바닥(`PlayAreaBounds`)도 같이 올라간다 |
 | **바뀌면 다시 맞춘다**: UIRoot의 프레임 할 일(`CheckLayout`)이 안전 영역·화면 크기를 보고, 바뀌면 HUD와 열린 창을 다시 맞추고 `LayoutChanged`를 낸다. 조립 지점이 그것을 `PlayAreaBounds.Refresh`에 잇고, 바닥이 바뀌면 `PlayAreaBounds.Changed` → 배경 맞춤 | 회전·분할 화면·접는 기기에서 안전 영역이 바뀐다. 바닥은 View 층이라 UI를 모르므로 조립 지점이 잇는다(어셈블리 방향) |
-| 화면 픽셀 사각형 계산은 `ScreenSpace.RectOf`(View), 비율 변환·앵커 맞춤은 `UILayout`(UI, 순수 계산) | View(바닥)와 UI(탭 자리)가 같이 쓰는 것은 아래 층에 둔다 |
+| 화면 픽셀 사각형 계산은 `ScreenSpace.RectOf`(View), 비율 변환·앵커 맞춤은 `UILayout`(UI, 순수 계산) | View(바닥)와 UI(탭 자리)가 같이 쓰는 것은 아래 층에 둔다. (같은 날 바뀜: 화면 크기로 나누면 편집 중 게임 뷰가 그려지지 않을 때 Screen이 640×480이라 틀렸다. 최상위 Canvas 기준 비율 `ScreenSpace.TryNormalizedRect`로, CONFIG_DESIGN 9장) |
 | **모달이 보인 뒤 더블탭 간격 동안은 바깥 터치로 닫지 않는다**(`WindowManager`, 그 터치는 딤이 먹기만 한다). 시각은 창이 Open이 된 화면 시간(`OpenedAt`) | 팝업을 여는 버튼을 빠르게 두 번 누르면 둘째 탭이 방금 뜬 딤에 떨어져 팝업이 바로 닫혔다(S24 2026-11-27). 버튼 쪽에서 막으면 모든 여는 버튼이 알아야 한다. 판정은 "바깥 터치로 닫기"의 주인인 WindowManager 한 곳 |
-| **화면 시간 규칙 값은 `UITimings` 한 곳**: `SpinnerDelay`(0.3), `DoubleTapInterval`(0.3: 스킬 관리 창 슬롯 더블탭 인식 + 위의 유예), `InputBlockWarning`(10). 뜻이 같으면 한 이름, 숫자만 같으면 따로, 관계는 검사(`UITimings_KeepTheirRelations`, 서버 명령 설정의 구성 검사) | 유예는 "더블탭의 둘째 탭"을 거르는 것이라 슬롯 더블탭 인식과 뜻이 같다(전에는 `SkillManageWindow.DoubleTapSeconds`에 따로 있었다). 스피너 지연은 숫자만 같다: 스피너를 늦추려고 바꿨을 때 더블탭 판정이 따라 바뀌면 안 된다 |
+| **화면 시간 규칙 값은 `UITimings` 한 곳**(같은 날 바뀜: 클라이언트 설정 에셋의 화면 칸, 입력 차단 경고는 `InputBlocker` const, CONFIG_DESIGN 9장): `SpinnerDelay`(0.3), `DoubleTapInterval`(0.3: 스킬 관리 창 슬롯 더블탭 인식 + 위의 유예), `InputBlockWarning`(10). 뜻이 같으면 한 이름, 숫자만 같으면 따로, 관계는 검사(`UITimings_KeepTheirRelations`, 서버 명령 설정의 구성 검사) | 유예는 "더블탭의 둘째 탭"을 거르는 것이라 슬롯 더블탭 인식과 뜻이 같다(전에는 `SkillManageWindow.DoubleTapSeconds`에 따로 있었다). 스피너 지연은 숫자만 같다: 스피너를 늦추려고 바꿨을 때 더블탭 판정이 따라 바뀌면 안 된다 |
 
 **알려진 한계:**
 - Android 몰입 모드에서 가장자리를 쓸면 잠깐 나오는 시스템 바는 OS가 화면 위에 덮는 것이라 안전 영역으로 막지 못한다(안전 영역은 노치·카메라 구멍·상시 바를 피한다).
@@ -589,3 +589,6 @@ GameInitializer.Start()  — 씬에 하나, [DefaultExecutionOrder(-1000)]로 �
 | 탭 창 프리팹 루트가 탭 내용 영역 자리를 앵커로 가짐, 바닥은 `PlayAreaBounds`의 비율 숫자(10-5) | 창의 영역(`WindowOptions.Region`)으로 WindowManager가 내용 칸을 맞추고, 바닥과 탭 자리 모두 HUD의 사각형을 잰다 | 같은 하단 비율이 세 곳에 있어 하나만 고치면 에러 없이 어긋났다. SafeArea가 HUD를 옮기면 숫자로 든 자리는 따라갈 수 없다(10-7) |
 | 모달의 바깥 터치는 언제나 닫기 | 보인 뒤 더블탭 간격 동안은 먹기만 한다 | 여는 버튼의 더블탭이 방금 뜬 팝업을 닫았다(10-7) |
 | 화면 시간 숫자를 쓰는 곳마다(`InputBlocker`, `SkillManageWindow`) | `UITimings` 한 곳, 뜻으로 이름을 나눔 | 같은 뜻이 두 곳에 있으면 한쪽만 바뀌고, 숫자가 같다고 묶으면 다른 규칙이 따라 바뀐다(10-7) |
+| 화면 시간 규칙 = 코드 const `UITimings`(10-7) | 클라이언트 설정 에셋의 화면 칸(`UISettings`), 창은 `UIWindow.Settings`로 받는다. 입력 차단 경고만 `InputBlocker` const | 스피너 지연·더블탭 간격은 정의가 아니라 튜닝 값이고, 진단 임계값과 섞여 있었다([CONFIG_DESIGN.md](CONFIG_DESIGN.md) 9장) |
+| 장비 등급 색 = `EquipmentText.GradeColor`의 switch | 화면 설정의 스타일 칸(등급마다 행, 구성 검사) | 세 창이 같이 쓰는 스타일이 코드에 있었다(CONFIG_DESIGN 9장) |
+| UI 자리를 화면 크기로 나눠 잰다(`Screen`) | 최상위 Canvas 기준 비율(`ScreenSpace.TryNormalizedRect`) | 편집 중 게임 뷰가 그려지지 않으면 Screen이 640×480이라 바닥이 꼭대기로 가고 배경 높이 0이 씬에 저장됐다 |

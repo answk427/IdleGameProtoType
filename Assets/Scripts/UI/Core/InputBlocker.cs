@@ -12,6 +12,10 @@ using UnityEngine.UI;
 // 그때는 수명이 있는 객체가 필드로 들고 OnDisable에서도 해제한다(FadeController 참고).
 public sealed class InputBlocker
 {
+    // 입력 차단이 이보다 오래 풀리지 않으면 경고한다(영구 잠금 디버깅). 튜닝 값이 아니라 진단 임계값이라 코드 정의다
+    // (docs/CONFIG_DESIGN.md). 서버 명령 하나의 최대 대기와 스피너 지연은 이것보다 짧아야 한다(구성 검사).
+    public const float WarningSeconds = 10f;
+
     private const float SpinnerSize = 80f;
     private const float SpinnerDegreesPerSecond = 180f;
 
@@ -19,13 +23,16 @@ public sealed class InputBlocker
     private readonly GraphicRaycaster raycaster;
     private readonly Image spinner;
 
+    private readonly float spinnerDelaySeconds;
     private readonly List<Lease> leases = new List<Lease>();
     private readonly ReactiveProperty<bool> isBlocked = new ReactiveProperty<bool>();
 
     public IReadOnlyReactiveProperty<bool> IsBlocked => isBlocked;
 
-    public InputBlocker(Transform uiRoot)
+    // spinnerDelaySeconds: 클라이언트 설정의 스피너 지연(UITimingSettings, 구성 검사가 범위를 본다).
+    public InputBlocker(Transform uiRoot, float spinnerDelaySeconds)
     {
+        this.spinnerDelaySeconds = spinnerDelaySeconds;
         canvas = UILayerFactory.CreateLayer("InputBlocker", uiRoot, UISort.InputBlockOrder);
         raycaster = canvas.gameObject.AddComponent<GraphicRaycaster>();
 
@@ -43,7 +50,7 @@ public sealed class InputBlocker
         raycaster.enabled = false;
     }
 
-    // 차단은 즉시, 스피너는 UITimings.SpinnerDelay를 넘을 때만. 자체 연출이 있는 차단(화면 페이드)은 스피너를 끈다.
+    // 차단은 즉시, 스피너는 스피너 지연을 넘을 때만. 자체 연출이 있는 차단(화면 페이드)은 스피너를 끈다.
     // warnIfLong: 오래 풀리지 않으면 경고한다(영구 잠금 디버깅용). 사용자가 닫을 때까지 쥐는 차단
     // (개발 도구 패널, 이후 튜토리얼)은 길어도 정상이라 끈다.
     public IDisposable Acquire(string reason, bool showSpinner = true, bool warnIfLong = true)
@@ -72,13 +79,13 @@ public sealed class InputBlocker
         foreach (Lease lease in leases)
         {
             float elapsed = now - lease.StartedAt;
-            if (lease.ShowSpinner && elapsed >= UITimings.SpinnerDelay) showSpinner = true;
+            if (lease.ShowSpinner && elapsed >= spinnerDelaySeconds) showSpinner = true;
 
-            if (!lease.Warned && elapsed >= UITimings.InputBlockWarning)
+            if (!lease.Warned && elapsed >= WarningSeconds)
             {
                 lease.Warned = true;
                 string all = string.Join(", ", leases.Select(item => item.Reason));
-                Debug.LogWarning($"[InputBlocker] '{lease.Reason}' 차단이 {UITimings.InputBlockWarning}초 넘게 풀리지 않았습니다. 현재 차단: {all}");
+                Debug.LogWarning($"[InputBlocker] '{lease.Reason}' 차단이 {WarningSeconds}초 넘게 풀리지 않았습니다. 현재 차단: {all}");
             }
         }
 

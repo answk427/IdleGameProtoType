@@ -17,13 +17,14 @@ using UnityEngine;
 // - 어떤 창이 있고 무엇이 필요한지는 모른다. 조립은 UIRoot가 Bind로 한다.
 // - 창 내용의 자리는 창의 영역(WindowOptions.Region)이고 사각형은 UIRoot가 준다(regionOf: 안전 영역, HUD의 탭 내용 영역).
 //   열 때마다 맞추고, 안전 영역이 바뀌면 UIRoot가 RefreshRegions를 부른다.
-// - 모달이 보인 뒤 더블탭 간격(UITimings.DoubleTapInterval) 안의 바깥 터치로는 닫지 않는다(더블탭의 둘째 탭이 방금 뜬 딤에 떨어져 바로 닫히던 것).
+// - 모달이 보인 뒤 더블탭 간격(UITimingSettings.DoubleTapIntervalSeconds) 안의 바깥 터치로는 닫지 않는다(더블탭의 둘째 탭이 방금 뜬 딤에 떨어져 바로 닫히던 것).
 public sealed class WindowManager : IDisposable
 {
     private readonly Transform root;
     private readonly IWindowLoader loader;
     private readonly InputBlocker inputBlocker;
     private readonly WindowDim dim;
+    private readonly UISettings settings;
     private readonly Func<float> screenTime;
     private readonly Func<WindowRegion, Rect> regionOf;
 
@@ -44,13 +45,15 @@ public sealed class WindowManager : IDisposable
 
     public IReadOnlyReactiveProperty<bool> HasModal => hasModal;
 
-    // screenTime: 화면 시간(초, 기본 Time.unscaledTime). regionOf: 영역의 화면 비율 사각형(기본은 화면 전체). 시험이 주입한다.
-    public WindowManager(Transform root, IWindowLoader loader, InputBlocker inputBlocker,
+    // settings: 화면 설정 한 벌(창에 넘기고, 바깥 터치 유예에 쓴다). screenTime: 화면 시간(초, 기본 Time.unscaledTime).
+    // regionOf: 영역의 화면 비율 사각형(기본은 화면 전체). 시험이 주입한다.
+    public WindowManager(Transform root, IWindowLoader loader, InputBlocker inputBlocker, UISettings settings,
         Func<float> screenTime = null, Func<WindowRegion, Rect> regionOf = null)
     {
         this.root = root;
         this.loader = loader;
         this.inputBlocker = inputBlocker;
+        this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
         this.screenTime = screenTime ?? (() => Time.unscaledTime);
         this.regionOf = regionOf ?? (_ => new Rect(0f, 0f, 1f, 1f));
         dim = new WindowDim(root, HandleOutsideClicked);
@@ -235,7 +238,7 @@ public sealed class WindowManager : IDisposable
                     return;
                 }
 
-                host = new WindowHost(root, prefab);
+                host = new WindowHost(root, prefab, settings);
                 hosts[entry.WindowType] = host;
             }
 
@@ -332,7 +335,7 @@ public sealed class WindowManager : IDisposable
         if (topModal == null || topModal.State != WindowState.Open || !topModal.Options.CloseOnOutside) return;
 
         // 보인 직후의 바깥 터치는 그 창을 연 탭에 이어진 둘째 탭이다. 딤이 먹기만 한다.
-        if (screenTime() - topModal.OpenedAt < UITimings.DoubleTapInterval) return;
+        if (screenTime() - topModal.OpenedAt < settings.Timings.DoubleTapIntervalSeconds) return;
 
         Close(topModal, WindowStatus.Dismissed);
     }
