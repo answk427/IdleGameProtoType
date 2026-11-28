@@ -15,6 +15,7 @@ public static class GameDataChecks
         }
 
         errors.AddRange(PlayerStatDatabase.Validate(tables.PlayerStats));
+        errors.AddRange(PlayerUpgradeDatabase.Validate(tables.Upgrades));
         errors.AddRange(MonsterDatabase.Validate(tables.Monsters, tables.Skills));
         errors.AddRange(CharacterDatabase.Validate(tables.Characters));
         errors.AddRange(StageDatabase.Validate(tables.Stages, tables.Monsters));
@@ -23,7 +24,7 @@ public static class GameDataChecks
             stage => tables.Stages != null && tables.Stages.GetByNumber(stage) != null));
         errors.AddRange(EquipmentDatabase.Validate(tables.Equipment));
         errors.AddRange(GachaDatabase.Validate(tables.Gacha));
-        ValidateFlowTimings(tables.Balance, errors);
+        errors.AddRange(BalanceDatabase.Validate(tables.Balance)); // 성장 곡선, 흐름 시간, 공격 간격 하한
         return errors;
     }
 
@@ -32,25 +33,5 @@ public static class GameDataChecks
     {
         if (!(halfWidth > 0f) || float.IsInfinity(halfWidth))
             errors.Add($"{where}: halfWidth(판정 몸의 반너비)는 0보다 커야 합니다: {halfWidth}");
-    }
-
-    // 흐름의 대기 시간(D24): 0 이상의 유한한 값. 0이면 그 대기가 없다.
-    private static void ValidateFlowTimings(BalanceConfig balance, List<string> errors)
-    {
-        if (balance == null)
-        {
-            errors.Add("[GameData] BalanceConfig가 없습니다(흐름 시간과 성장 곡선).");
-            return;
-        }
-
-        RequireWait(balance.encounterClearDelay, "encounterClearDelay", errors);
-        RequireWait(balance.bossIntroDelay, "bossIntroDelay", errors);
-        RequireWait(balance.transitionDuration, "transitionDuration", errors);
-    }
-
-    private static void RequireWait(double seconds, string name, List<string> errors)
-    {
-        if (!(seconds >= 0.0) || double.IsInfinity(seconds))
-            errors.Add($"[GameData] BalanceConfig: {name}는 0 이상이어야 합니다(0 = 대기 없음): {seconds}");
     }
 }

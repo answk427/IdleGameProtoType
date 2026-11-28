@@ -11,7 +11,8 @@ using UnityEngine;
 public class ProgressReloadTests
 {
     private PlayerStatDatabase statDatabase;
-    private PlayerUpgradeConfig upgradeConfig;
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
 
     private static PlayerStatData MakeLevel(int level, int requiredExp, int baseMaxHp, int baseAttackDamage, float interval)
     {
@@ -36,23 +37,25 @@ public class ProgressReloadTests
             MakeLevel(3, requiredExp: 300, baseMaxHp: 90, baseAttackDamage: 18, interval: 0.8f),
         });
 
-        upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
-        upgradeConfig.settings.hpPerUpgrade = 20;
-        upgradeConfig.settings.attackPerUpgrade = 3;
-        upgradeConfig.settings.attackSpeedPerUpgrade = 0.05f;
-        upgradeConfig.maxUpgradeLevel = 0;
+        upgrades = TestTables.Upgrades(
+            hp: (20f, TestTables.DefaultHp.baseCost, TestTables.DefaultHp.multiplier),
+            attack: (3f, TestTables.DefaultAttack.baseCost, TestTables.DefaultAttack.multiplier),
+            attackSpeed: (0.05f, TestTables.DefaultAttackSpeed.baseCost, TestTables.DefaultAttackSpeed.multiplier),
+            maxLevel: 0);
+        balance = TestTables.Balance(minAttackInterval: 0.1f);
     }
 
     [TearDown]
     public void TearDown()
     {
         Object.DestroyImmediate(statDatabase);
-        Object.DestroyImmediate(upgradeConfig);
+        Object.DestroyImmediate(upgrades);
+        Object.DestroyImmediate(balance);
     }
 
     private GameSession NewSession(PlayerSaveData data)
     {
-        var session = new GameSession(statDatabase, upgradeConfig);
+        var session = new GameSession(statDatabase, upgrades, balance);
         session.Apply(data);
         return session;
     }

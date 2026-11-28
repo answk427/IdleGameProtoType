@@ -33,7 +33,8 @@ public class PlayerHudPresenterTests
     }
 
     private PlayerStatDatabase statDatabase;
-    private PlayerUpgradeConfig upgradeConfig;
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
     private PlayerStats stats;
     private GoldWallet wallet;
     private ReactiveProperty<HpState> hp;
@@ -55,10 +56,11 @@ public class PlayerHudPresenterTests
             MakeLevel(2, 200),
             MakeLevel(3, 300),
         });
-        upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
+        upgrades = TestTables.Upgrades();
+        balance = TestTables.Balance();
 
         stats = new PlayerStats();
-        stats.Initialize(statDatabase, upgradeConfig);
+        stats.Initialize(statDatabase, upgrades, balance);
         wallet = new GoldWallet();
         hp = new ReactiveProperty<HpState>(new HpState((GameNumber)80, (GameNumber)100));
         view = new FakeView();
@@ -70,7 +72,8 @@ public class PlayerHudPresenterTests
     public void TearDown()
     {
         Object.DestroyImmediate(statDatabase);
-        Object.DestroyImmediate(upgradeConfig);
+        Object.DestroyImmediate(upgrades);
+        Object.DestroyImmediate(balance);
     }
 
     private PlayerHudPresenter Bind() => new PlayerHudPresenter(view, stats, wallet.Gold, hp, () => deadline, () => now);

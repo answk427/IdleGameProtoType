@@ -34,9 +34,9 @@ public sealed class GameData
     // ── 데이터 행 (진행도·UI) ──
 
     public PlayerStatDatabase PlayerStats => tables.PlayerStats;
-    public PlayerUpgradeConfig Upgrades => tables.Upgrades;
+    public PlayerUpgradeDatabase Upgrades => tables.Upgrades;
     public ContentUnlockDatabase Unlocks => tables.Unlocks;
-    public BalanceConfig Balance => tables.Balance;
+    public BalanceDatabase Balance => tables.Balance;
 
     // 스킬 표의 데이터 행 전부(학습 조건, 배울 스킬 있음)
     public IReadOnlyList<SkillData> SkillRows => skillRows;
@@ -52,9 +52,15 @@ public sealed class GameData
     // 스킬 사양. 없으면 null.
     public SkillSpec Skill(int id) => skills.TryGetValue(id, out SkillSpec spec) ? spec : null;
 
-    // 흐름의 대기 시간(D24)
-    public FlowTimings FlowTimings =>
-        new FlowTimings(tables.Balance.encounterClearDelay, tables.Balance.bossIntroDelay, tables.Balance.transitionDuration);
+    // 흐름의 대기 시간(D24, 밸런스 설정). 흐름은 시작할 때 한 번 받는다(튜닝 덮어쓰기는 다음 플레이부터).
+    public FlowTimings FlowTimings
+    {
+        get
+        {
+            BalanceData s = tables.Balance.Settings;
+            return new FlowTimings(s.EncounterClearDelay, s.BossIntroDelay, s.TransitionDuration);
+        }
+    }
 
     // 몬스터 하나의 사양(일반, 보스 공통). 차이는 데이터다: 공격 간격 > 0이면 기본 공격, movePolicy가 이동 방식.
     // 능력치와 골드는 스테이지 배율로 지수적으로 커진다(double로 계산해 GameNumber로, float 지수는 큰 스테이지에서 정밀도를 잃는다).
@@ -75,10 +81,11 @@ public sealed class GameData
             return false;
         }
 
-        BalanceConfig balance = tables.Balance;
-        double hp = Math.Pow(balance.hpGrowthBase, stageNumber);
-        double damage = Math.Pow(balance.damageGrowthBase, stageNumber);
-        double gold = Math.Pow(balance.goldGrowthBase, stageNumber);
+        // 성장 계수는 밸런스 설정(float, 예전 BalanceConfig와 같은 형식이라 배율이 비트 단위로 같다). 스폰할 때마다 읽어 튜닝이 다음 스폰에 들어간다.
+        BalanceData balance = tables.Balance.Settings;
+        double hp = Math.Pow(balance.HpGrowthBase, stageNumber);
+        double damage = Math.Pow(balance.DamageGrowthBase, stageNumber);
+        double gold = Math.Pow(balance.GoldGrowthBase, stageNumber);
 
         var stats = new CombatantStats
         {

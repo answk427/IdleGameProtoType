@@ -37,7 +37,7 @@ Excel(DataTables/GameData.xlsx) → ExcelToJsonConverter(Editor, 메뉴 Tools/Ex
             → *DatabaseSyncer.cs → ScriptableObject(.asset)로 동기화 (게임이 읽는 것은 .asset뿐)
 ```
 
-- **원본은 `DataTables/GameData.xlsx`**(데이터 시트 8개 + `설명` 시트, 시트 이름 = JSON 이름 = 데이터베이스 에셋 이름). **데이터를 고칠 때는 엑셀을 고치고 변환한다.** `.asset`의 데이터 값을 직접 고치면 다음 변환에서 엑셀 값으로 덮어써진다. 엑셀을 Claude가 고치는 PC별 방법(Excel COM 등)은 Claude 메모리에 있다.
+- **원본은 `DataTables/GameData.xlsx`**(데이터 시트 10개 + `설명` 시트, 시트 이름 = JSON 이름 = 데이터베이스 에셋 이름). **밸런스 값은 모두 엑셀에 있다**(A6: 업그레이드 `PlayerUpgradeDatabase`, 성장 배율·흐름 시간·공격 간격 하한 `BalanceDatabase`의 설정 행 하나). 엑셀 밖 설정 에셋이나 코드 상수로 밸런스 값을 새로 두지 않는다(검사·튜닝 밖이 된다). **데이터를 고칠 때는 엑셀을 고치고 변환한다.** `.asset`의 데이터 값을 직접 고치면 다음 변환에서 엑셀 값으로 덮어써진다. 엑셀을 Claude가 고치는 PC별 방법(Excel COM 등)은 Claude 메모리에 있다.
 - 데이터 클래스(`IData`, `Assets/Scripts/Game/Data/`)는 `[SerializeField] private` 필드 + PascalCase 프로퍼티 + `[JsonProperty("camelCase")]`. **엑셀 열 이름 = C# 필드 이름.** 표 SO는 공통 기반 `GameDataTable<항목, 행>`(행을 바꾸는 길은 `ReplaceRows`, 새 표도 이 기반, `DataSetTests`가 본다).
 - **변환기는 검사를 모두 통과해야만 JSON과 `.asset`을 바꾼다**: 없는 열, 같은 열 두 번, 직렬화 필드에 해당하는 열이 없음, 형식 오류(정수 칸의 소수, 숫자 칸의 글자, enum 칸은 정의된 이름 하나만), 같은 키 → 거부. 빈 칸은 기본값. 새 데이터 타입은 데이터 클래스와 `IDataSyncer` 구현 하나로 더한다(변환기는 고치지 않는다).
 - Syncer의 자동 연결(자리는 `DatabaseSyncUtility`의 상수): 몬스터 프리팹 `Assets/Prefabs/Monsters/<monsterName>.prefab`, 캐릭터 프리팹 `Assets/Prefabs/Player/<characterName>.prefab`, 배경 `Assets/<bgTexturePath>.png`, 행동 시간표 `Assets/Data/Combat/Timelines/<이름>.asset`. **찾지 못하면 기존 연결을 유지한다**(경고). 엑셀에 없는 값(`groundOffset`, 시간표, 스킬 아이콘·VFX·SFX)은 보존한다. 쓰는 표는 데이터 한 벌에 연결된 것이고(`GameDataRegistry`, 프로젝트에 `GameDataAssets`는 하나뿐), 저장은 그 표만(`SaveAssetIfDirty`, `SaveAssets`를 쓰지 않는다).
@@ -66,7 +66,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **`EncounterDirector`(순수 C#, 고정 단계 ①)가 인카운터·보스·스테이지 흐름 전체를 갖는다.** 상태는 단계 값 하나(`FlowPhase`), 대기는 끝나는 단계 번호로 저장.
 - **명령은 검사·결과는 즉시, 실행은 다음 ①**(D23): `RequestBossChallenge()`, `RestartAt(스테이지)`. 보스 버튼, 개발자 도구, `LoadSnapshot`이 모두 이것만 부른다.
 - 바깥으로 내는 값과 사건은 처리 밖에서만 바뀐다(D48). 흐름 안의 판단은 반응형 값이 아니라 자기 필드를 읽는다.
-- 스폰 규칙은 디렉터, 전투원은 `IEnemyRoster`. **흐름 시간은 데이터**(`BalanceConfig`, 스테이지 `bossTimeLimit`)이고 **double**이다(float면 단계 수가 어긋난다).
+- 스폰 규칙은 디렉터, 전투원은 `IEnemyRoster`. **흐름 시간은 데이터**(`BalanceDatabase`의 설정 행, 스테이지 `bossTimeLimit`)이고 **double**이다(float면 단계 수가 어긋난다). 흐름은 시작할 때 한 번 받는다(튜닝 덮어쓰기는 다음 플레이부터).
 
 ## 매니저/유틸리티 (→ CODEBASE)
 
@@ -101,7 +101,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다).
 - **탭 = Exclusive 창.** 열림 = 창이 연결됨 그리고 게임 쪽 해금(`GameSession.Unlocks`, 저장하지 않는 파생 상태). 탭 창을 여는 함수는 탭바 Presenter만 받는다(잠금 우회 불가). 레드닷 조건은 게임 쪽 파생 상태, 어느 버튼에 묶을지는 `UIRoot`.
 - **탭 창 프리팹의 루트는 HUD의 탭 내용 영역**(화면 아래 10.5~35%)**에 맞춰 놓는다.** **하단 UI 비율이 세 곳에 있다**(`BottomUIRoot`, 탭 창 프리팹 루트, `PlayAreaBounds.bottomUiScreenRatio`, `docs/TODO.md` "UI"). 하단 비율을 바꾸면 셋 다 고칠 것.
-- **업그레이드 스탯을 더하려면** `IUpgradeStat` 구현(단계 = 세이브의 어느 칸, 비용 공식)과 `PlayerStats` 등록만으로는 안 된다: 세이브 필드(형식 변경, 아래 "저장 시스템" ⚠️), `PlayerStats.ComputeCombatStats`(효과), 필요하면 `PlayerCombatStats` 필드, `CharacterTabPresenter.FormatStat`(표시), 캐릭터 탭 프리팹의 `upgrades` 목록까지 같이 고친다.
+- **업그레이드 스탯을 더하려면** `UpgradeStatType` 값과 `IUpgradeStat` 구현(단계 = 세이브의 어느 칸)과 `PlayerStats` 등록만으로는 안 된다: 엑셀 `PlayerUpgradeDatabase`의 행(효과·비용·최대 단계, 없으면 데이터 검사가 막는다), 세이브 필드(형식 변경, 아래 "저장 시스템" ⚠️), `PlayerStats.ComputeCombatStats`(효과), 필요하면 `PlayerCombatStats` 필드, `CharacterTabPresenter.FormatStat`(표시), 캐릭터 탭 프리팹의 `upgrades` 목록까지 같이 고친다.
 
 ## 이벤트 버스 (→ CODEBASE)
 

@@ -128,6 +128,33 @@ public class DataSetTests
         Assert.AreEqual(Slots().Count(), errors.Count, string.Join("\n", errors));
     }
 
+    // 밸런스 설정은 행 하나가 필수 데이터다(구조 점검 A6): 표가 있어도 설정 행이 없으면 준비하지 않는다(기본값으로 대신하지 않는다).
+    [Test]
+    public void DataSet_WithoutTheBalanceSettingsRow_DoesNotPrepare()
+    {
+        var set = Make<GameDataAssets>();
+        foreach (FieldInfo slot in Slots())
+        {
+            var table = (ScriptableObject)ScriptableObject.CreateInstance(slot.FieldType);
+            created.Add(table);
+            slot.SetValue(set, table);
+        }
+        var errors = new List<string>();
+
+        Assert.IsNull(set.Prepare(errors), "빈 밸런스 표");
+        Assert.AreEqual(1, errors.Count, string.Join("\n", errors));
+        StringAssert.Contains("설정 행", errors[0]);
+
+        var balance = (BalanceDatabase)Slots().Single(s => s.FieldType == typeof(BalanceDatabase)).GetValue(set);
+        balance.ReplaceRows(new[] { TestTables.BalanceRow(id: 2) });
+        errors.Clear();
+        Assert.IsNull(set.Prepare(errors), "id가 1이 아닌 행");
+
+        balance.ReplaceRows(new[] { TestTables.BalanceRow() });
+        errors.Clear();
+        Assert.IsNotNull(set.Prepare(errors), string.Join("\n", errors));
+    }
+
     [Test]
     public void RealDataSet_IsTheOnlyOne_HasEverySlotLinked_AndPassesTheDataRules()
     {

@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1cad52828937ea34c9682c29249aea7c, type: 3}
+  m_Name: PlayerUpgradeDatabase
+  m_EditorClassIdentifier: IdleGameProtoType.Game::PlayerUpgradeDatabase
+  entries:
+  - stat: 0
+    amountPerLevel: 20
+    baseCost: 50
+    costMultiplier: 1.15
+    maxLevel: 29
+  - stat: 1
+    amountPerLevel: 3
+    baseCost: 80
+    costMultiplier: 1.18
+    maxLevel: 29
+  - stat: 2
+    amountPerLevel: 0.02
+    baseCost: 80
+    costMultiplier: 1.18
+    maxLevel: 29

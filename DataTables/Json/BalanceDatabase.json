@@ -1,0 +1,13 @@
+[
+  {
+    "Key": 1,
+    "id": 1,
+    "hpGrowthBase": 1.15,
+    "damageGrowthBase": 1.1,
+    "goldGrowthBase": 1.05,
+    "encounterClearDelay": 0.5,
+    "bossIntroDelay": 1.0,
+    "transitionDuration": 1.0,
+    "minAttackInterval": 0.1
+  }
+]

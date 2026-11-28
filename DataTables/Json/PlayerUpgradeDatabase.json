@@ -1,0 +1,26 @@
+[
+  {
+    "Key": 0,
+    "stat": 0,
+    "amountPerLevel": 20.0,
+    "baseCost": 50,
+    "costMultiplier": 1.15,
+    "maxLevel": 29
+  },
+  {
+    "Key": 1,
+    "stat": 1,
+    "amountPerLevel": 3.0,
+    "baseCost": 80,
+    "costMultiplier": 1.18,
+    "maxLevel": 29
+  },
+  {
+    "Key": 2,
+    "stat": 2,
+    "amountPerLevel": 0.02,
+    "baseCost": 80,
+    "costMultiplier": 1.18,
+    "maxLevel": 29
+  }
+]

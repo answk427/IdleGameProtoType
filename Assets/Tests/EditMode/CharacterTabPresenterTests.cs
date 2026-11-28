@@ -44,7 +44,8 @@ public class CharacterTabPresenterTests
     }
 
     private PlayerStatDatabase statDatabase;
-    private PlayerUpgradeConfig upgradeConfig;
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
     private GameSession session;
     private FakeView view;
     private CharacterTabPresenter presenter;
@@ -65,19 +66,14 @@ public class CharacterTabPresenterTests
             MakeLevel(3, 300, 90, 18),
         });
 
-        upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
-        upgradeConfig.settings.hpPerUpgrade = 20;
-        upgradeConfig.settings.attackPerUpgrade = 3;
-        upgradeConfig.settings.attackSpeedPerUpgrade = 0.25f; // 1.0 → 0.75 → 0.5 → 0.25 → 하한 0.1
-        upgradeConfig.settings.hpBaseCost = 50;
-        upgradeConfig.settings.hpCostMultiplier = 2f;
-        upgradeConfig.settings.attackBaseCost = 80;
-        upgradeConfig.settings.attackCostMultiplier = 2f;
-        upgradeConfig.settings.attackSpeedBaseCost = 10;
-        upgradeConfig.settings.attackSpeedCostMultiplier = 2f;
-        upgradeConfig.maxUpgradeLevel = 0;
+        upgrades = TestTables.Upgrades(
+            hp: (20f, 50, 2f),
+            attack: (3f, 80, 2f),
+            attackSpeed: (0.25f, 10, 2f), // 1.0 → 0.75 → 0.5 → 0.25 → 하한 0.1
+            maxLevel: 0);
+        balance = TestTables.Balance(minAttackInterval: 0.1f);
 
-        session = new GameSession(statDatabase, upgradeConfig);
+        session = new GameSession(statDatabase, upgrades, balance);
         view = new FakeView();
         toasts = new FakeToasts();
     }
@@ -88,7 +84,8 @@ public class CharacterTabPresenterTests
         presenter?.Dispose();
         presenter = null;
         Object.DestroyImmediate(statDatabase);
-        Object.DestroyImmediate(upgradeConfig);
+        Object.DestroyImmediate(upgrades);
+        Object.DestroyImmediate(balance);
     }
 
     private void Bind() => presenter = new CharacterTabPresenter(view, session, toasts);
@@ -185,7 +182,7 @@ public class CharacterTabPresenterTests
     [Test]
     public void MaxedRow_ShowsMaxAndOnlyCurrentValue()
     {
-        upgradeConfig.maxUpgradeLevel = 2;
+        TestTables.SetMaxLevel(upgrades, 2);
         session.Apply(new PlayerSaveData { stats = new PlayerStatsSaveData { level = 1, hpUpgradeLevel = 2 }, gold = 1e9 });
         Bind();
 
@@ -230,7 +227,7 @@ public class CharacterTabPresenterTests
     [Test]
     public void AtTheLimits_SaysMaxLevelAndMaxUpgrade()
     {
-        upgradeConfig.maxUpgradeLevel = 1;
+        TestTables.SetMaxLevel(upgrades, 1);
         session.Apply(new PlayerSaveData
         {
             stats = new PlayerStatsSaveData { level = 3, hpUpgradeLevel = 1 },

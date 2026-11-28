@@ -16,7 +16,8 @@ using Object = UnityEngine.Object;
 public class ProgressRulesTests
 {
     private PlayerStatDatabase statDatabase;
-    private PlayerUpgradeConfig upgradeConfig;
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
     private readonly List<Object> assets = new List<Object>();
 
     private static PlayerStatData MakeLevel(int level, int requiredExp) =>
@@ -74,20 +75,16 @@ public class ProgressRulesTests
         for (int level = 1; level <= 5; level++) levels.Add(MakeLevel(level, 100));
         statDatabase.ReplaceRows(levels);
 
-        upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
-        upgradeConfig.settings.hpPerUpgrade = 20;
-        upgradeConfig.settings.attackPerUpgrade = 3;
-        upgradeConfig.settings.attackSpeedPerUpgrade = 0.05f;
-        upgradeConfig.settings.hpBaseCost = 50;
-        upgradeConfig.settings.hpCostMultiplier = 2f;
-        upgradeConfig.settings.attackBaseCost = 80;
-        upgradeConfig.settings.attackCostMultiplier = 2f;
-        upgradeConfig.settings.attackSpeedBaseCost = 120;
-        upgradeConfig.settings.attackSpeedCostMultiplier = 2f;
-        upgradeConfig.maxUpgradeLevel = 0;
+        upgrades = TestTables.Upgrades(
+            hp: (20f, 50, 2f),
+            attack: (3f, 80, 2f),
+            attackSpeed: (0.05f, 120, 2f),
+            maxLevel: 0);
+        balance = TestTables.Balance(minAttackInterval: 0.1f);
 
         assets.Add(statDatabase);
-        assets.Add(upgradeConfig);
+        assets.Add(upgrades);
+        assets.Add(balance);
     }
 
     [TearDown]
@@ -99,7 +96,7 @@ public class ProgressRulesTests
 
     private GameSession Session(ContentUnlockDatabase unlocks = null, IReadOnlyList<SkillData> skills = null, int level = 1, int stage = 1, double gold = 0)
     {
-        var session = new GameSession(statDatabase, upgradeConfig, skills, unlocks);
+        var session = new GameSession(statDatabase, upgrades, balance, skills, unlocks);
         session.Apply(new PlayerSaveData { stats = new PlayerStatsSaveData { level = level }, currentStageNumber = stage, gold = gold });
         return session;
     }
@@ -215,7 +212,7 @@ public class ProgressRulesTests
     [Test]
     public void CanBuyUpgrade_FalseWhenEverythingIsMaxed_EvenWithHugeGold()
     {
-        upgradeConfig.maxUpgradeLevel = 1;
+        TestTables.SetMaxLevel(upgrades, 1);
         GameSession session = Session(gold: 1e300);
         foreach (UpgradeStatType type in Enum.GetValues(typeof(UpgradeStatType))) session.TryUpgrade(type);
 

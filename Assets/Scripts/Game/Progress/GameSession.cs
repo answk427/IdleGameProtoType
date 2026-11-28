@@ -41,13 +41,13 @@ public sealed class GameSession
     // 지금 골드로 살 수 있는 업그레이드가 있다(레드닷 조건). 판정은 TryUpgrade와 같은 CheckUpgrade다.
     public IReadOnlyReactiveProperty<bool> CanBuyUpgrade => canBuyUpgrade;
 
-    // skills: 스킬 표, unlockRules: 콘텐츠 해금 조건 표. 시험에서 쓰지 않으면 비워도 된다
-    // (스킬이 없으면 배울 스킬도 없고, 해금 표가 없으면 묻는 콘텐츠가 잠기며 에러를 남긴다).
-    // 만드는 쪽은 Game.TryCreate 하나다.
-    internal GameSession(PlayerStatDatabase statData, PlayerUpgradeConfig upgradeConfig,
+    // upgrades: 업그레이드 표, balance: 밸런스 설정(공격 간격 하한). skills: 스킬 표, unlockRules: 콘텐츠 해금 조건 표.
+    // 시험에서 쓰지 않으면 balance부터는 비워도 된다(하한이 0이 되고, 스킬이 없으면 배울 스킬도 없고, 해금 표가 없으면 묻는 콘텐츠가
+    // 잠기며 에러를 남긴다). 만드는 쪽은 Game.TryCreate 하나다.
+    internal GameSession(PlayerStatDatabase statData, PlayerUpgradeDatabase upgrades, BalanceDatabase balance = null,
         IReadOnlyList<SkillData> skills = null, ContentUnlockDatabase unlockRules = null)
     {
-        Stats.Initialize(statData, upgradeConfig, skills);
+        Stats.Initialize(statData, upgrades, balance, skills);
         Unlocks = new ContentUnlocks(unlockRules, Stats.Level, currentStageNumber);
 
         var sources = new List<IChangeSignal> { Wallet.Gold };

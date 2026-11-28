@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
+// 업그레이드 종류. 업그레이드 표(PlayerUpgradeDatabase)의 키라 .asset에 정수로 저장된다. 번호를 바꾸지 않는다(CLAUDE.md "직렬화 함정").
+// 엑셀에는 이름으로 쓴다. 종류를 더하면 엑셀에 행도 더한다(없으면 데이터 검사가 막는다).
 public enum UpgradeStatType
 {
-    Hp,
-    Attack,
-    AttackSpeed
+    Hp = 0,
+    Attack = 1,
+    AttackSpeed = 2,
 }
 
 public enum LevelUpResult
@@ -71,7 +73,9 @@ public sealed class PlayerStats
 
     // ── 참조 ────────────────────────────────────────────────
     private PlayerStatDatabase statData;
-    private PlayerUpgradeConfig upgradeConfig;
+    // 업그레이드 표와 밸런스 설정(공격 간격 하한). 행은 쓸 때마다 표에서 찾는다(튜닝 덮어쓰기가 행 값을 바꾸면 RecomputeFromData로 따라온다).
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
     private PlayerStatsSaveData saveData = new PlayerStatsSaveData();
 
     // 배울 수 있는 스킬 전부(스킬 표). 학습 조건과 "배울 스킬 있음"이 이것을 본다.
@@ -131,11 +135,14 @@ public sealed class PlayerStats
 
     // 이동속도처럼 저장되지 않는 캐릭터 속성은 여기(진행도)가 아니라 캐릭터가 갖는다.
     // skills: 스킬 표의 데이터 행(GameData가 넘긴다, 그림 자산은 모른다). 없으면 배울 스킬이 없다.
-    internal void Initialize(PlayerStatDatabase statData, PlayerUpgradeConfig upgradeConfig, IReadOnlyList<SkillData> skills = null)
+    // upgrades: 업그레이드 표. 종류의 행이 없으면 그 업그레이드는 살 수 없고 효과가 0이다(데이터 검사가 먼저 막는다, 여기서는 에러만 남긴다).
+    // balance: 밸런스 설정(공격 간격 하한). 설정 행이 없으면 게임이 시작하지 않는다(GameDataAssets.Prepare). 시험에서 없으면 하한 0.
+    internal void Initialize(PlayerStatDatabase statData, PlayerUpgradeDatabase upgrades, BalanceDatabase balance, IReadOnlyList<SkillData> skills = null)
     {
         if (upgradeStats != null) throw new InvalidOperationException("PlayerStats는 한 번만 초기화한다.");
         this.statData = statData;
-        this.upgradeConfig = upgradeConfig;
+        this.upgrades = upgrades;
+        this.balance = balance;
 
         this.skills = skills ?? Array.Empty<SkillData>();
         foreach (SkillData skill in this.skills)
@@ -145,9 +152,9 @@ public sealed class PlayerStats
 
         IUpgradeStat[] stats =
         {
-            new HpUpgradeStat(this, upgradeConfig),
-            new AttackUpgradeStat(this, upgradeConfig),
-            new AttackSpeedUpgradeStat(this, upgradeConfig),
+            new HpUpgradeStat(this),
+            new AttackUpgradeStat(this),
+            new AttackSpeedUpgradeStat(this),
         };
 
         upgradeStats = new Dictionary<UpgradeStatType, IUpgradeStat>();
@@ -155,6 +162,8 @@ public sealed class PlayerStats
         {
             upgradeStats[stat.Type] = stat;
             upgradeLevels[stat.Type] = new ReactiveProperty<int>(0);
+            if (upgrades != null && upgrades.Get(stat.Type) == null)
+                Debug.LogError($"[PlayerStats] PlayerUpgradeDatabase에 {stat.Type}의 행이 없어 그 업그레이드를 살 수 없습니다.");
         }
 
         requiredExp = new DerivedProperty<int>(() => statData != null ? statData.GetRequiredExp(saveData.level) : 0, level);
@@ -232,16 +241,18 @@ public sealed class PlayerStats
 
     // ── 업그레이드 (돈은 GameSession.TryUpgrade가 검사) ─────
 
+    // 지금 단계에서 한 단계 올리는 비용(업그레이드 표의 공식). 행이 없으면 0(살 수 없다: IsUpgradeMaxed).
     public GameNumber GetNextUpgradeCost(UpgradeStatType type)
     {
-        IUpgradeStat stat = upgradeStats[type];
-        return stat.GetCost(stat.GetLevel());
+        PlayerUpgradeData row = UpgradeRow(type);
+        return row != null ? row.CostAt(upgradeStats[type].GetLevel()) : GameNumber.Zero;
     }
 
+    // 더 올릴 수 없다: 최대 단계(0 = 제한 없음)에 닿았거나 표에 그 종류의 행이 없다.
     public bool IsUpgradeMaxed(UpgradeStatType type)
     {
-        if (upgradeConfig.maxUpgradeLevel <= 0) return false;
-        return upgradeStats[type].GetLevel() >= upgradeConfig.maxUpgradeLevel;
+        PlayerUpgradeData row = UpgradeRow(type);
+        return row == null || row.IsMaxedAt(upgradeStats[type].GetLevel());
     }
 
     // 이 업그레이드를 한 단계 더 했을 때의 전투 능력치(캐릭터 탭의 "현재 → 다음" 표시용).
@@ -367,21 +378,30 @@ public sealed class PlayerStats
 
     private int RequiredExpOf(int atLevel) => statData != null ? statData.GetRequiredExp(atLevel) : 0;
 
+    private PlayerUpgradeData UpgradeRow(UpgradeStatType type) => upgrades != null ? upgrades.Get(type) : null;
+
+    // 한 단계의 효과(표의 amountPerLevel). 행이 없으면 0.
+    private float AmountPerLevel(UpgradeStatType type) => UpgradeRow(type)?.AmountPerLevel ?? 0f;
+
+    // 공격 간격의 하한(밸런스 설정). 설정이 없으면(시험) 0.
+    private float MinAttackInterval => balance != null && balance.Settings != null ? balance.Settings.MinAttackInterval : 0f;
+
     // HP·공격력은 전투 수치라 GameNumber다(D14, 계산은 double이라 int처럼 넘치지 않는다).
     private PlayerCombatStats ComputeCombatStats() => ComputeCombatStats(null);
 
     // plusOne: 그 업그레이드만 한 단계 더 한 것으로 계산한다(미리보기). 실제 능력치와 미리보기가 이 한 함수를 쓴다.
     // 단계는 long으로 센다(int 최대 단계에서 +1이 넘치지 않게). 공격 간격은 예전과 같은 float 계산(정수 × float)이라
-    // 전투 시각이 비트 단위로 그대로다.
+    // 전투 시각이 비트 단위로 그대로다. 증가량과 하한은 데이터(업그레이드 표, 밸런스 설정, 구조 점검 A6)이고 형식도 예전과 같다
+    // (HP·공격력 증가량은 예전 int였지만 float로 정확히 같은 정수라 계산 결과가 같다).
     private PlayerCombatStats ComputeCombatStats(UpgradeStatType? plusOne)
     {
         long LevelOf(UpgradeStatType type) => (long)upgradeStats[type].GetLevel() + (plusOne == type ? 1 : 0);
 
         PlayerStatData baseStat = statData.GetByLevel(saveData.level);
         return new PlayerCombatStats(
-            GameNumber.FromDouble((double)baseStat.BaseMaxHp + (double)LevelOf(UpgradeStatType.Hp) * upgradeConfig.settings.hpPerUpgrade),
-            GameNumber.FromDouble((double)baseStat.BaseAttackDamage + (double)LevelOf(UpgradeStatType.Attack) * upgradeConfig.settings.attackPerUpgrade),
-            Mathf.Max(0.1f, baseStat.BaseAttackInterval - LevelOf(UpgradeStatType.AttackSpeed) * upgradeConfig.settings.attackSpeedPerUpgrade));
+            GameNumber.FromDouble((double)baseStat.BaseMaxHp + (double)LevelOf(UpgradeStatType.Hp) * AmountPerLevel(UpgradeStatType.Hp)),
+            GameNumber.FromDouble((double)baseStat.BaseAttackDamage + (double)LevelOf(UpgradeStatType.Attack) * AmountPerLevel(UpgradeStatType.Attack)),
+            Mathf.Max(MinAttackInterval, baseStat.BaseAttackInterval - LevelOf(UpgradeStatType.AttackSpeed) * AmountPerLevel(UpgradeStatType.AttackSpeed)));
     }
 
     // 지금 저장 데이터 그 자체(사본이 아님). 업그레이드 단계 칸(IUpgradeStat)과 세이브 조립(GameSession.ToSaveData, 사본을 만든다)만 쓴다.

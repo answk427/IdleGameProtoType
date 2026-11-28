@@ -54,7 +54,7 @@ public enum RestartResult
     NoSuchStage,
 }
 
-// 흐름의 대기 시간(초). 데이터(BalanceConfig, D24)에서 GameData.FlowTimings가 만든다. 0이면 그 대기가 없다(같은 ①에서 다음 단계로).
+// 흐름의 대기 시간(초). 데이터(엑셀 BalanceDatabase의 설정 행, D24)에서 GameData.FlowTimings가 만든다. 0이면 그 대기가 없다(같은 ①에서 다음 단계로).
 public readonly struct FlowTimings
 {
     public readonly double EncounterClearDelay;

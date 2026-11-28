@@ -4,7 +4,7 @@
 public sealed class GameTables
 {
     public readonly PlayerStatDatabase PlayerStats;
-    public readonly PlayerUpgradeConfig Upgrades;
+    public readonly PlayerUpgradeDatabase Upgrades;
     public readonly MonsterDatabase Monsters;
     public readonly StageDatabase Stages;
     public readonly SkillDatabase Skills;
@@ -12,11 +12,11 @@ public sealed class GameTables
     public readonly ContentUnlockDatabase Unlocks;
     public readonly EquipmentDatabase Equipment; // 4차(가챠): 보유 효과·장비 탭(docs/SERVER_DESIGN.md 8-3)
     public readonly GachaDatabase Gacha;         // 4차(가챠): 뽑기 상품
-    public readonly BalanceConfig Balance;
+    public readonly BalanceDatabase Balance;     // 설정 행 하나(성장 곡선, 흐름 시간, 공격 간격 하한)
 
-    public GameTables(PlayerStatDatabase playerStats, PlayerUpgradeConfig upgrades, MonsterDatabase monsters, StageDatabase stages,
+    public GameTables(PlayerStatDatabase playerStats, PlayerUpgradeDatabase upgrades, MonsterDatabase monsters, StageDatabase stages,
         SkillDatabase skills, CharacterDatabase characters, ContentUnlockDatabase unlocks,
-        EquipmentDatabase equipment, GachaDatabase gacha, BalanceConfig balance)
+        EquipmentDatabase equipment, GachaDatabase gacha, BalanceDatabase balance)
     {
         PlayerStats = playerStats;
         Upgrades = upgrades;
@@ -29,6 +29,7 @@ public sealed class GameTables
         Gacha = gacha;
         Balance = balance;
 
+        upgrades.EnsureLookup();
         monsters.EnsureLookup();
         stages.EnsureLookup();
         skills.EnsureLookup();
@@ -36,5 +37,6 @@ public sealed class GameTables
         unlocks.EnsureLookup();
         equipment.EnsureLookup();
         gacha.EnsureLookup();
+        balance.EnsureLookup();
     }
 }

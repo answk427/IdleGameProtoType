@@ -20,7 +20,7 @@ public sealed class Game : IDisposable
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
 
-        var session = new GameSession(data.PlayerStats, data.Upgrades, data.SkillRows, data.Unlocks);
+        var session = new GameSession(data.PlayerStats, data.Upgrades, data.Balance, data.SkillRows, data.Unlocks);
         session.Apply(save);
 
         int savedStage = session.CurrentStageNumber.Value;

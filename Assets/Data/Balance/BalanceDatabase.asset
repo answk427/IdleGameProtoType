@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3493a11c2579f204593043f2b16ce3d5, type: 3}
+  m_Name: BalanceDatabase
+  m_EditorClassIdentifier: IdleGameProtoType.Game::BalanceDatabase
+  entries:
+  - id: 1
+    hpGrowthBase: 1.15
+    damageGrowthBase: 1.1
+    goldGrowthBase: 1.05
+    encounterClearDelay: 0.5
+    bossIntroDelay: 1
+    transitionDuration: 1
+    minAttackInterval: 0.1

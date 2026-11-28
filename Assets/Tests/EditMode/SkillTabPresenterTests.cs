@@ -34,7 +34,8 @@ public class SkillTabPresenterTests
     }
 
     private PlayerStatDatabase statDatabase;
-    private PlayerUpgradeConfig upgradeConfig;
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
     private PlayerStats stats;
     private FakeView view;
     private SkillTabPresenter presenter;
@@ -50,9 +51,10 @@ public class SkillTabPresenterTests
         statDatabase = ScriptableObject.CreateInstance<PlayerStatDatabase>();
         statDatabase.ReplaceRows(new[] { JsonConvert.DeserializeObject<PlayerStatData>(
             "{\"level\":1,\"requiredExp\":100,\"baseMaxHp\":100,\"baseAttackDamage\":10,\"baseAttackInterval\":1.0}") });
-        upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
+        upgrades = TestTables.Upgrades();
+        balance = TestTables.Balance();
         stats = new PlayerStats();
-        stats.Initialize(statDatabase, upgradeConfig);
+        stats.Initialize(statDatabase, upgrades, balance);
 
         fireball = TestSkills.CreateEntry(id: 1);
         fireball.icon = MakeSprite();
@@ -81,7 +83,8 @@ public class SkillTabPresenterTests
         sprites.Clear();
         textures.Clear();
         Object.DestroyImmediate(statDatabase);
-        Object.DestroyImmediate(upgradeConfig);
+        Object.DestroyImmediate(upgrades);
+        Object.DestroyImmediate(balance);
     }
 
     private Sprite MakeSprite()

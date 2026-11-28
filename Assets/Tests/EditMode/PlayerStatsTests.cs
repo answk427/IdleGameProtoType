@@ -10,7 +10,8 @@ using UnityEngine;
 public class PlayerStatsTests
 {
     private PlayerStatDatabase statDatabase;
-    private PlayerUpgradeConfig upgradeConfig;
+    private PlayerUpgradeDatabase upgrades;
+    private BalanceDatabase balance;
     private PlayerStats stats;
 
     private static PlayerStatData MakeLevel(int level, int requiredExp, int baseMaxHp, int baseAttackDamage)
@@ -36,25 +37,23 @@ public class PlayerStatsTests
             MakeLevel(3, requiredExp: 300, baseMaxHp: 90, baseAttackDamage: 18),
         });
 
-        upgradeConfig = ScriptableObject.CreateInstance<PlayerUpgradeConfig>();
-        upgradeConfig.settings.hpPerUpgrade = 20;
-        upgradeConfig.settings.attackPerUpgrade = 3;
-        upgradeConfig.settings.attackSpeedPerUpgrade = 0.05f;
-        upgradeConfig.settings.hpBaseCost = 50;
-        upgradeConfig.settings.hpCostMultiplier = 1.15f;
-        upgradeConfig.settings.attackBaseCost = 80;
-        upgradeConfig.settings.attackCostMultiplier = 1.18f;
-        upgradeConfig.maxUpgradeLevel = 0;
+        upgrades = TestTables.Upgrades(
+            hp: (20f, 50, 1.15f),
+            attack: (3f, 80, 1.18f),
+            attackSpeed: (0.05f, TestTables.DefaultAttackSpeed.baseCost, TestTables.DefaultAttackSpeed.multiplier),
+            maxLevel: 0);
+        balance = TestTables.Balance(minAttackInterval: 0.1f);
 
         stats = new PlayerStats();
-        stats.Initialize(statDatabase, upgradeConfig);
+        stats.Initialize(statDatabase, upgrades, balance);
     }
 
     [TearDown]
     public void TearDown()
     {
         Object.DestroyImmediate(statDatabase);
-        Object.DestroyImmediate(upgradeConfig);
+        Object.DestroyImmediate(upgrades);
+        Object.DestroyImmediate(balance);
     }
 
     // 구독 직후의 현재 값은 빼고, 그 뒤에 온 값만 모은다.
@@ -193,7 +192,7 @@ public class PlayerStatsTests
                 MakeLevel(3, requiredExp: 0, baseMaxHp: 90, baseAttackDamage: 18),
             });
             var s = new PlayerStats();
-            s.Initialize(zero, upgradeConfig);
+            s.Initialize(zero, upgrades, balance);
 
             Assert.IsTrue(s.CanLevelUp.Value);
             Assert.AreEqual(LevelUpResult.Success, s.TryLevelUp());
@@ -229,29 +228,29 @@ public class PlayerStatsTests
 
         stats.Upgrade(UpgradeStatType.Attack);
 
-        Assert.AreEqual(before + upgradeConfig.settings.attackPerUpgrade, stats.CombatStats.Value.AttackDamage);
+        Assert.AreEqual(before + GameNumber.FromDouble(upgrades.Get(UpgradeStatType.Attack).AmountPerLevel), stats.CombatStats.Value.AttackDamage);
         Assert.AreEqual(1, stats.UpgradeLevel(UpgradeStatType.Attack).Value);
         Assert.AreEqual(0, stats.UpgradeLevel(UpgradeStatType.Hp).Value);
         CollectionAssert.AreEqual(new[] { UpgradeStatType.Attack }, upgraded);
     }
 
     [Test]
-    public void GetNextUpgradeCost_MatchesConfigFormula_AndRisesAfterPurchase()
+    public void GetNextUpgradeCost_MatchesTableFormula_AndRisesAfterPurchase()
     {
         GameNumber firstCost = stats.GetNextUpgradeCost(UpgradeStatType.Hp);
-        Assert.AreEqual(upgradeConfig.GetHpUpgradeCost(0), firstCost);
+        Assert.AreEqual(upgrades.Get(UpgradeStatType.Hp).CostAt(0), firstCost);
 
         stats.Upgrade(UpgradeStatType.Hp);
 
         GameNumber secondCost = stats.GetNextUpgradeCost(UpgradeStatType.Hp);
-        Assert.AreEqual(upgradeConfig.GetHpUpgradeCost(1), secondCost);
+        Assert.AreEqual(upgrades.Get(UpgradeStatType.Hp).CostAt(1), secondCost);
         Assert.Greater(secondCost, firstCost);
     }
 
     [Test]
     public void IsUpgradeMaxed_BlocksFurtherUpgrades_WhenCapReached()
     {
-        upgradeConfig.maxUpgradeLevel = 2;
+        TestTables.SetMaxLevel(upgrades, 2);
 
         stats.Upgrade(UpgradeStatType.AttackSpeed);
         stats.Upgrade(UpgradeStatType.AttackSpeed);
@@ -295,7 +294,7 @@ public class PlayerStatsTests
 
         PlayerCombatStats preview = stats.PreviewUpgrade(UpgradeStatType.Hp);
 
-        Assert.AreEqual(before.MaxHp + upgradeConfig.settings.hpPerUpgrade, preview.MaxHp);
+        Assert.AreEqual(before.MaxHp + GameNumber.FromDouble(upgrades.Get(UpgradeStatType.Hp).AmountPerLevel), preview.MaxHp);
         Assert.AreEqual(before.AttackDamage, preview.AttackDamage, "다른 능력치는 그대로");
         Assert.AreEqual(before, stats.CombatStats.Value);
         Assert.AreEqual(0, stats.UpgradeLevel(UpgradeStatType.Hp).Value);
@@ -313,7 +312,7 @@ public class PlayerStatsTests
         PlayerCombatStats preview = stats.PreviewUpgrade(UpgradeStatType.Hp);
 
         Assert.Greater(preview.MaxHp, now.MaxHp, "한 단계 더하면 커진다(int로 세면 음수 단계가 된다)");
-        Assert.AreEqual(GameNumber.FromDouble(50d + ((double)int.MaxValue + 1d) * upgradeConfig.settings.hpPerUpgrade), preview.MaxHp);
+        Assert.AreEqual(GameNumber.FromDouble(50d + ((double)int.MaxValue + 1d) * upgrades.Get(UpgradeStatType.Hp).AmountPerLevel), preview.MaxHp);
     }
 
     // ── 스킬 장착 ──

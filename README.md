@@ -108,7 +108,7 @@ DataTables/GameData.xlsx (원본, 시트 이름 = JSON 이름 = 데이터베이�
 DataTables/Json/*.json (Newtonsoft.Json, 게임은 읽지 않는 중간 결과 = git 비교용)
         │  IDataSyncer 구현체를 리플렉션으로 탐색해 타입별로 디스패치
         ▼
-ScriptableObject 데이터베이스 (Monster / Stage / Skill / PlayerStat / Character / ContentUnlock / Equipment / Gacha)
+ScriptableObject 데이터베이스 (Monster / Stage / Skill / PlayerStat / Character / ContentUnlock / Equipment / Gacha / PlayerUpgrade / Balance)
         │  프리팹(Assets/Prefabs)·배경(Assets/Textures)은 이름·경로로 자동 연결(못 찾으면 기존 연결 유지 + 경고)
         │  아이콘·VFX·SFX 등 엑셀에 없는 값은 보존
         ▼

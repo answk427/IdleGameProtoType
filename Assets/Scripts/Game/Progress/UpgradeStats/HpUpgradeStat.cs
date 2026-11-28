@@ -1,17 +1,15 @@
+// Hp 업그레이드의 단계가 저장 데이터의 어느 칸인지(hpUpgradeLevel). 효과와 비용은 업그레이드 표(PlayerUpgradeDatabase)에 있다.
 internal sealed class HpUpgradeStat : IUpgradeStat
 {
     private readonly PlayerStats stats;
-    private readonly PlayerUpgradeConfig config;
 
-    public HpUpgradeStat(PlayerStats stats, PlayerUpgradeConfig config)
+    public HpUpgradeStat(PlayerStats stats)
     {
         this.stats = stats;
-        this.config = config;
     }
 
     public UpgradeStatType Type => UpgradeStatType.Hp;
 
     public int GetLevel() => stats.GetSaveData().hpUpgradeLevel;
     public void IncrementLevel() => stats.GetSaveData().hpUpgradeLevel++;
-    public GameNumber GetCost(int level) => config.GetHpUpgradeCost(level);
 }

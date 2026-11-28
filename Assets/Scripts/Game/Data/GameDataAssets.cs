@@ -8,7 +8,7 @@ using UnityEngine;
 public class GameDataAssets : ScriptableObject
 {
     [SerializeField] private PlayerStatDatabase playerStats;
-    [SerializeField] private PlayerUpgradeConfig upgrades;
+    [SerializeField] private PlayerUpgradeDatabase upgrades;
     [SerializeField] private MonsterDatabase monsters;
     [SerializeField] private StageDatabase stages;
     [SerializeField] private SkillDatabase skills;
@@ -16,10 +16,11 @@ public class GameDataAssets : ScriptableObject
     [SerializeField] private ContentUnlockDatabase unlocks;
     [SerializeField] private EquipmentDatabase equipment;
     [SerializeField] private GachaDatabase gacha;
-    [SerializeField] private BalanceConfig balance;
+    [SerializeField] private BalanceDatabase balance;
 
     // 게임이 쓸 표를 준비한다. 에디터 플레이에서는 튜닝 덮어쓰기를 적용한 사본(8-7), 그 밖에서는 원본이다.
-    // 빠진 표가 있으면 errors에 이유를 담고 null을 돌려준다(필수 데이터라 기본값으로 대신하지 않는다).
+    // 빠진 표가 있거나 밸런스 설정 행이 없으면 errors에 이유를 담고 null을 돌려준다(필수 데이터라 기본값으로 대신하지 않는다).
+    // 그 밖의 값 검사는 데이터 검사(GameDataChecks: 에디터가 열릴 때, 빌드 직전)가 한다.
     public GameTables Prepare(List<string> errors)
     {
         int before = errors.Count;
@@ -34,11 +35,16 @@ public class GameDataAssets : ScriptableObject
         Require(gacha, nameof(gacha), errors);
         Require(balance, nameof(balance), errors);
         if (errors.Count > before) return null;
+        if (balance.Settings == null)
+        {
+            errors.Add($"{name}의 balance({balance.name})에 설정 행(id {BalanceData.SettingsId})이 없습니다.");
+            return null;
+        }
 
         return new GameTables(
-            DataTuning.Prepare(playerStats), upgrades, DataTuning.Prepare(monsters), DataTuning.Prepare(stages),
+            DataTuning.Prepare(playerStats), DataTuning.Prepare(upgrades), DataTuning.Prepare(monsters), DataTuning.Prepare(stages),
             DataTuning.Prepare(skills), DataTuning.Prepare(characters), DataTuning.Prepare(unlocks),
-            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), balance);
+            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), DataTuning.Prepare(balance));
     }
 
     private void Require(Object table, string field, List<string> errors)
