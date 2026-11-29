@@ -7,7 +7,8 @@ using UnityEngine.Serialization;
 // - 화면 프레임마다: 흐른 게임 시간(Time.deltaTime, 배속 포함)만큼 게임을 진행하고(고정 단계는 SimulationLoop가 센다),
 //   전투의 그림(BattleView)을 직전 두 단계 사이로 보간한다. 다른 Update보다 먼저 돈다(예전 FixedUpdate가 Update보다 먼저였던 순서).
 //   카메라와 배경은 그 뒤(CameraRig.LateUpdate).
-// - 저장: 게임이 저장할 때가 됐다고 알리면(SaveRequested) 저장소에 쓴다. 일시정지·종료 때는 그 자리에서 끝까지 쓴다.
+// - 저장: 게임이 저장할 때가 됐다고 알리면(SaveRequested) 저장소에 쓴다. 일시정지·종료 때는 그 자리에서 끝까지 쓰고, 저장소에 지금 보낼 것은
+//   보내라고 한다(Flush: 서버 사본, 응답은 기다리지 않음). 저장소의 뒤에서 할 일(묶은 올리기)은 프레임마다 명령 서비스 다음에 돌린다.
 // - 서버(docs/SERVER_DESIGN.md 8-7): 프레임마다 게임을 진행하기 전에 명령 서비스의 Tick(서버 Pump → 응답 처리 → 시간 초과 → 재시도).
 //   응답은 고정 단계 처리 밖에서 적용된다(D48, 업그레이드 명령과 같은 자리). 서버 소유 상태가 바뀌면 캐시를 쓴다(저장 계기가 아니다).
 // 전투 쪽에서 Time.deltaTime을 읽는 곳은 여기 한 곳이고, 루프의 입력일 뿐이다.
@@ -57,6 +58,8 @@ public class GameRunner : MonoBehaviour
 
         // 서버의 도착한 결과를 먼저 적용한다(실제 시간, 배속과 무관). 보유 효과가 바뀌면 플레이어 능력치가 구독으로 따라온다.
         serverCommands.Tick();
+        // 세이브 저장소의 뒤에서 할 일(서버 사본의 묶은 올리기, docs/SERVER_DESIGN.md 8-17). 명령 서비스가 방금 낸 결과를 받는다.
+        storage.Tick();
 
         // 흐른 게임 시간만큼 고정 단계를 돌린다(배속과 한 프레임 상한이 들어 있다). 단계 밖의 사건도 여기서 배달된다.
         Game.Advance(Time.deltaTime);
@@ -97,6 +100,7 @@ public class GameRunner : MonoBehaviour
         IEnumerator routine = BuildSaveRoutine();
         if (routine == null) return;
         while (routine.MoveNext()) { }
+        storage.Flush();
     }
 
     private IEnumerator BuildSaveRoutine() =>

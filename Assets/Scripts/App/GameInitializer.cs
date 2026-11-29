@@ -8,17 +8,18 @@ using UnityEngine.Serialization;
 //      빠지면 개발 오류(콘솔 에러만)라 창 시스템도 만들지 않는다.
 //   1. 창 시스템 준비(UIRoot.Prepare: 화면 설정, 화면 글). 시작에 실패해도(2·3) 안내창을 띄울 수 있게 세이브보다 먼저 한다.
 //      화면 글이 데이터 한 벌에 있어서 0 다음이다(docs/UI_DESIGN.md 10-11).
-//   2. 저장소를 만들고 세이브 로드. 저장소를 고르는 곳은 여기 한 곳이다(정적 스위치 없음)
+//   2. 저장소를 만들고 세이브 로드. 저장소를 고르는 곳은 여기 한 곳이다(정적 스위치 없음). 읽기와 복구는 로컬 파일이고,
+//      시작한 뒤의 저장은 4에서 그 로컬을 감싼 세이브 저장소(로컬 + 서버 사본, docs/SERVER_DESIGN.md 8-17)가 한다
 //      이어서 서버 상태 캐시 로드(docs/SERVER_DESIGN.md 8-7 S4. 읽지 못하면 경고만 남기고 빈 상태: 캐시라서)
 //   3. 게임 생성(Game.TryCreate: 진행도 + 서버 소유 상태 + 전투 + 흐름)
 //      2·3에서 세이브를 지키려고 멈추면(읽지 못함, 저장된 스테이지가 데이터에 없음) 세이브 오류 창을 띄우고 사용자의 선택을 기다린다.
 //      고른 복구(백업으로 되돌리기, 새로 시작, 다시 시도)를 저장소에 시키고 2부터 다시 한다(docs/UI_DESIGN.md 10-8).
 //      씬을 다시 읽지 않는다: 1까지는 이미 성공했고, 실패한 2·3은 게임 쪽에 아무것도 만들지 않으므로 같은 자리에서 다시 할 수 있다.
 //      (개발자 도구는 플레이 시작의 첫 씬 로드 때 한 번만 붙는다: 씬을 다시 읽으면 붙지 않는다.)
-//   4. 서버(지금은 가짜 서버)와 명령 서비스. 서버를 고르는 곳도 여기 한 곳이다. 게임을 만든 뒤에만 만든다
+//   4. 서버(지금은 가짜 서버)와 명령 서비스, 세이브 저장소(로컬 + 서버 사본). 서버를 고르는 곳도 여기 한 곳이다. 게임을 만든 뒤에만 만든다
 //   5. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다(명령 서비스의 Tick도)
 //   6. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
-//   7. 서버 상태 조회(뒤에서. 캐시로 바로 시작하고 응답이 오면 서버 값으로 맞춘다)
+//   7. 서버 상태 조회(뒤에서. 캐시로 바로 시작하고 응답이 오면 서버 값으로 맞춘다)와 세이브 올리기(지난 실행의 마지막 올리기가 끊겼을 수 있다)
 //
 // 실패는 게임을 만들기 전에 판정한다. 세이브를 지키려고 멈추는 경우(2, 3)는 사용자에게 안내하고, 참조·데이터 누락은
 // 개발 오류라 콘솔 에러만 낸다. 어느 쪽이든 게임이 없으므로 저장 경로(종료·일시정지 저장 포함)가 아무것도 쓰지 않아
@@ -71,6 +72,8 @@ public class GameInitializer : MonoBehaviour
     public IServerCommands ServerCommands { get; private set; }
     // 가짜 서버(관리 명령: 개발자 도구가 쓴다). 진짜 서버로 바꾸면 null이다.
     public FakeGameServer FakeServer { get; private set; }
+    // 세이브 저장소(로컬 + 서버 사본). 개발자 도구의 상태 줄이 서버 사본의 번호를 본다. 시작에 성공해야 생긴다.
+    public ServerSaveStorage SaveStorage { get; private set; }
 
     // 조립이 끝났을 때 한 번 알린다. 시작에 실패하면 알리지 않는다.
     public event System.Action<GameInitializer> Initialized;
@@ -109,7 +112,7 @@ public class GameInitializer : MonoBehaviour
         playArea.Refresh();
         uiRoot.LayoutChanged += playArea.Refresh;
 
-        // 저장 백엔드를 바꿀 때(서버 저장) 이 한 줄만 바뀐다. 실행기(GameRunner)는 넘겨받은 저장소에 쓴다.
+        // 세이브 읽기와 복구는 로컬 파일이다. 게임이 시작한 뒤에는 이것을 감싼 세이브 저장소(서버 사본)가 쓴다(StartGame).
         ISaveStorage storage = new LocalFileSaveStorage();
         var serverCache = new ServerStateCache();
 
@@ -208,6 +211,8 @@ public class GameInitializer : MonoBehaviour
         var fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
             FakeServerRules.From(tables.ServerRules.Settings), fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
         var serverCommands = new ServerCommandService(fakeServer, game.Server, clientSettings.Network, realtime);
+        // 세이브: 로컬에 바로 쓰고 서버 사본은 간격마다 묶어서 올린다(docs/SERVER_DESIGN.md 8-17). 실행기는 이 저장소에 쓴다.
+        var saveStorage = new ServerSaveStorage(storage, serverCommands, realtime, clientSettings.SaveUpload.IntervalSeconds);
 
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
         runner.View.Bind(game, presentation, pools, playArea);
@@ -215,15 +220,18 @@ public class GameInitializer : MonoBehaviour
         cameraRig.Bind(game.World, runner.View.Views);
         background.Bind(game.Flow.CurrentStageNumber, presentation);
         uiRoot.BindGame(game, presentation, serverCommands);
-        runner.Run(game, storage, serverCommands, serverCache);
+        runner.Run(game, saveStorage, serverCommands, serverCache);
 
         game.Begin();
         // 서버 소유 상태를 다시 받는다(3장 복구 규칙: 앱이 꺼졌거나 응답이 사라졌어도 서버가 기준이라 이것으로 맞는다, S8).
         serverCommands.RefreshState();
+        // 지금 진행도를 서버 사본으로 올린다(다음 프레임). 지난 실행의 마지막 올리기가 끊겼어도 이것으로 맞는다.
+        saveStorage.RequestUpload(game.CreateSaveData());
 
         Game = game;
         ServerCommands = serverCommands;
         FakeServer = fakeServer;
+        SaveStorage = saveStorage;
         Initialized?.Invoke(this);
     }
 

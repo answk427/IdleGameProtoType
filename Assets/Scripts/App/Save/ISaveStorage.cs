@@ -1,7 +1,7 @@
 using System.Collections;
 
-// 저장 데이터를 "어디에" 두는지에 대한 추상화. 로컬 파일/서버 등 백엔드를 갈아끼울 때
-// 이 인터페이스 구현체를 새로 만들고 조립 지점(GameInitializer)에서 만드는 한 줄만 바꾼다. 실행기(GameRunner)는 넘겨받은 것을 쓴다.
+// 저장 데이터를 "어디에" 두는지에 대한 추상화. 구현체는 로컬 파일(LocalFileSaveStorage)과 로컬 + 서버 사본(ServerSaveStorage,
+// docs/SERVER_DESIGN.md 8-17)이다. 조립 지점(GameInitializer)이 고르고 실행기(GameRunner)는 넘겨받은 것을 쓴다.
 // 정적 스위치(예전 SaveStorageProvider.Current)는 두지 않는다(정적 조회 없음, docs/COMBAT_ARCHITECTURE.md 12절 D46).
 //
 // Load()는 동기: GameInitializer가 그 자리에서 결과로 게임(Game.TryCreate)을 만들어야 하기 때문.
@@ -22,4 +22,10 @@ public interface ISaveStorage
 
     IEnumerator Save(PlayerSaveData data);
     void Delete();
+
+    // 뒤에서 할 일(서버 사본: 묶은 올리기 보내기·응답 받기). 실행기가 프레임마다 명령 서비스 다음에 부른다. 로컬 파일은 할 일이 없다.
+    void Tick();
+
+    // 기다리지 않고 지금 보낼 것은 보낸다(일시정지·종료의 즉시 저장 뒤). 응답은 기다리지 않는다. 로컬 파일은 할 일이 없다.
+    void Flush();
 }

@@ -144,6 +144,11 @@ public class LocalFileSaveStorage : ISaveStorage
         GameLog.Trace($"[LocalFileSaveStorage] 저장 완료: {path}");
     }
 
+    // 파일은 Save 안에서 다 쓴다. 뒤에서 할 일이 없다.
+    public void Tick() { }
+
+    public void Flush() { }
+
     // 직전 정상본(.bak)과 남은 임시 파일도 지운다. .bak만 남으면 다음 Load가 새로 시작하지 않는다.
     // 복구 때 보관한 폴더(broken/)는 지우지 않는다.
     public void Delete()

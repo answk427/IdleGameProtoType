@@ -31,3 +31,5 @@ MonoBehaviour:
     retryIntervalSeconds: 0.5
   display:
     targetFrameRate: 60
+  saveUpload:
+    intervalSeconds: 30

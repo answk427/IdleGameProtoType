@@ -5,6 +5,8 @@ using System.Collections.Generic;
 // 클라이언트는 서버 접점(IGameServer)만 안다. 진짜 서버로 바꿀 때 바뀌는 것은 조립 지점의 한 줄이다.
 //
 // - 판정: 보석 차감, 뽑기(GachaOdds의 정수 굴림, 뽑기 난수), 무료 보석(서버 시각 IClock 기준)을 여기서 한다.
+// - 계정의 세이브(8-17): 받은 세이브를 세이브 형식으로 읽을 수 있으면 보관하고 번호를 +1 한다(앞의 세이브는 기록으로 남긴다).
+//   읽을 수 없으면 InvalidSave(판정). 서버 소유 상태는 바뀌지 않는다(리비전 그대로).
 // - 시각: 요청은 보낸 시각 + 지연의 절반에 처리되고, 응답은 보낸 시각 + 지연에 도착한다. 도착한 결과는 Pump에서 콜백으로 낸다.
 //   지연·유실은 통신 흉내(NetworkSimulation)이고 유실을 정하는 난수는 뽑기 난수와 따로다(유실률을 바꿔도 같은 시드의 뽑기가 같다).
 // - 요청 ID: 처리한 요청의 ID → 요청 내용과 응답, 최근 RequestLogCapacity개. 같은 ID가 다시 오면 다시 처리하지 않고 처음 응답을 준다.
@@ -36,6 +38,7 @@ public sealed class FakeGameServer : IGameServer
     private readonly Subject<FakeServerCommit> committed = new Subject<FakeServerCommit>();
 
     private ServerStateData state; // 고장이면 null
+    private FakeServerSaveRecord saveRecord; // 계정의 세이브(받은 적 없으면 빈 기록). 고장이면 null
     private NetworkSimulation network;
 
     // realtime: 단조 실제 시간(초, 앱은 Time.realtimeSinceStartupAsDouble). 보낸 시각과 Pump의 지금이 같은 원천이어야 한다.
@@ -78,6 +81,12 @@ public sealed class FakeGameServer : IGameServer
 
     // 지금 서버 상태의 사본(고장이면 null). 관리용 읽기다. 클라이언트는 응답으로만 받는다.
     public ServerStateData CreateSnapshot() => state?.Clone();
+
+    // 계정 세이브의 사본(고장이면 null). 관리용 읽기다(시험, 사본 플레이). 클라이언트는 받아오기 단계 전까지 읽지 않는다.
+    public FakeServerSaveRecord CreateSaveSnapshot() => saveRecord?.Clone();
+
+    // 지금 보관한 세이브의 번호(없거나 고장이면 0). 개발자 도구의 상태 줄이 자주 읽어서 사본을 만들지 않는다.
+    public long SavedNumber => saveRecord != null && saveRecord.hasSave ? saveRecord.saveNumber : 0;
 
     // ── 서버 접점 ──
 
@@ -146,17 +155,24 @@ public sealed class FakeGameServer : IGameServer
         return true;
     }
 
-    // 보석·장비·무료 보석을 처음 계정으로 되돌린다. 먼저 지금 DB 파일을 backupPath로 복사하고, 백업하지 못하면 바꾸지 않는다.
-    // 리비전은 이어서 +1이다. 고장 상태에서도 된다(고장 난 파일을 백업하고 새 계정으로 쓴다).
+    // 보석·장비·무료 보석과 계정의 세이브를 처음 계정으로 되돌린다. 먼저 DB 파일 둘을 백업하고(계정 세이브는 backupPath에 .save를 붙인 자리),
+    // 백업하지 못하면 바꾸지 않는다. 리비전과 세이브 번호는 이어서 센다. 고장 상태에서도 된다(고장 난 파일을 백업하고 새 계정으로 쓴다).
+    // 클라이언트의 진행도는 그대로라, 다음에 올리는 세이브가 계정의 세이브가 된다.
     public bool TryResetAccount(string backupPath, out string error)
     {
         if (string.IsNullOrEmpty(backupPath)) { error = "백업 경로가 없습니다."; return false; }
         if (!database.TryBackup(backupPath, out error)) return false;
 
+        // 계정 세이브부터 비운다. 상태 파일을 쓰지 못하면 초기화는 실패지만, 이미 쓴 계정 세이브는 메모리도 따라간다(메모리 = 파일).
+        // 고장 상태였다면(state == null) 상태 파일을 쓰기 전까지 고장 그대로다.
+        var clearedSave = new FakeServerSaveRecord { saveNumber = saveRecord != null ? saveRecord.saveNumber : 0 };
+        if (!database.TrySaveSave(clearedSave, out error)) return false;
+        if (state != null) saveRecord = clearedSave;
         ServerStateData next = NewAccount(state != null ? state.revision + 1 : 0);
         if (!database.TrySave(next, out error)) return false;
 
         state = next;
+        saveRecord = clearedSave;
         BrokenReason = null;
         records.Clear();
         recordOrder.Clear();
@@ -189,6 +205,9 @@ public sealed class FakeGameServer : IGameServer
                 break;
             case ServerRequestKind.ClaimFreeGems:
                 response = HandleFreeGems(request);
+                break;
+            case ServerRequestKind.UploadSave:
+                response = HandleUploadSave(request);
                 break;
             default:
                 response = Reject(request, ServerRejectReason.RequestMismatch, withState: true);
@@ -260,6 +279,28 @@ public sealed class FakeGameServer : IGameServer
         return TryCommit(next, request, response, out string error) ? response : CommitFailed(request, error);
     }
 
+    // 계정의 세이브를 보관한다. 세이브 형식으로 읽을 수 없으면 받지 않는다(판정: 같은 것을 다시 보내면 같은 답). 쓰지 못하면 ServerError.
+    private ServerResponse HandleUploadSave(ServerRequest request)
+    {
+        if (PlayerSaveFormat.TryRead(request.saveJson, out PlayerSaveData _, out string readError) != SaveReadStatus.Ok)
+        {
+            GameLog.Warning($"[FakeGameServer] 읽을 수 없는 세이브라 받지 않았습니다: {readError}");
+            return Reject(request, ServerRejectReason.InvalidSave, withState: true);
+        }
+
+        FakeServerSaveRecord next = saveRecord.Accept(request.saveJson, clock.UtcNowMilliseconds);
+        if (!database.TrySaveSave(next, out string error))
+        {
+            GameLog.Error($"[FakeGameServer] 계정 세이브를 저장하지 못해 받지 않았습니다: {error}");
+            return CommitFailed(request, error);
+        }
+        saveRecord = next;
+
+        ServerResponse response = Accept(request, state);
+        response.saveNumber = next.saveNumber;
+        return response;
+    }
+
     // DB에 쓰고 나서 확정한다. 쓰지 못하면 상태는 그대로다.
     private bool TryCommit(ServerStateData next, ServerRequest request, ServerResponse response, out string error)
     {
@@ -324,11 +365,27 @@ public sealed class FakeGameServer : IGameServer
                 Break(error);
                 break;
         }
+        if (state == null) return;
+
+        // 계정의 세이브(표 둘째). 읽지 못하면 서버 전체가 고장이다(진짜 서버의 DB 하나처럼, 파일은 그대로).
+        switch (database.LoadSave(out FakeServerSaveRecord record, out string saveError))
+        {
+            case FakeServerLoad.Ok:
+                saveRecord = record;
+                break;
+            case FakeServerLoad.Missing:
+                saveRecord = new FakeServerSaveRecord(); // 처음 받을 때 파일이 생긴다
+                break;
+            default:
+                Break(saveError);
+                break;
+        }
     }
 
     private void Break(string reason)
     {
         state = null;
+        saveRecord = null;
         BrokenReason = reason;
         GameLog.Error($"[FakeGameServer] 서버 DB를 쓸 수 없어 고장 상태로 시작합니다(파일은 그대로, 모든 요청을 Unavailable로 거절): {reason}");
     }

@@ -28,11 +28,21 @@ public interface IServerCommands
     bool Abandon<T>(ServerCall<T> unknown);
 }
 
+// 세이브 올리기의 접점(docs/SERVER_DESIGN.md 8-17). 쓰는 쪽은 앱의 세이브 저장소(ServerSaveStorage) 하나다. 화면(IServerCommands)에는 없다.
+public interface ISaveUploads
+{
+    // 세이브 형식의 JSON을 계정의 세이브로 보관한다. 값 = 서버가 보관한 세이브의 번호. 진행 중인 올리기가 있으면 바로 Busy.
+    // 입력을 막지 않고 뒤에서 돈다(명령과 따로 하나까지: 뽑기가 진행 중이어도 보낸다). 결과를 모르고 끝나도 다시 시도할 명령으로 남기지 않는다
+    // (부르는 쪽이 다음 간격에 그때의 세이브를 새로 보낸다).
+    ServerCall<long> UploadSave(string saveJson);
+}
+
 // 서버 명령 서비스(docs/SERVER_DESIGN.md 3장, 8-6). 요청 ID, 시간 제한, 자동 재시도, 응답 적용을 한 곳에서 한다.
 // 응답으로 서버 소유 상태(ServerOwnedState)를 바꾸는 유일한 길이다(적용 함수가 internal이라 같은 어셈블리에 둔다).
 // 만드는 쪽은 조립 지점(App) 하나다(구조 테스트가 본다: 서버를 고르는 것은 조립 지점의 일이다).
 //
 // - 동시에: 명령(뽑기, 무료 보석)은 한 번에 하나, 진행 중에 또 오면 바로 Busy. 상태 조회는 따로 하나까지이고 겹치면 진행 중인 것을 준다.
+//   세이브 올리기도 따로 하나까지다(겹치면 Busy: 내용이 다르다, 8-17).
 // - 요청 ID: 명령 하나에 하나. 자동 재시도와 사용자의 "다시 시도"(Retry)가 같은 ID를 쓴다. 새 ID는 새 명령을 부를 때만.
 // - 시간: 실제 시간(단조, 주입). 배속·게임 정지와 무관하다. 시도마다 제한 시간이 있고 넘으면 간격 뒤 같은 ID로 다시 보낸다.
 //   명령 하나의 최대 대기 = ServerCommandSettings.MaxWaitSeconds(입력 차단 경고보다 짧다).
@@ -43,7 +53,7 @@ public interface IServerCommands
 // - Tick 순서: 서버 Pump(도착한 결과를 받아 둔다) → 도착한 응답·실패 처리 → 시간 초과 → 다시 보내기. 같은 Tick이면 도착이 시간 초과보다
 //   먼저다(제한 시각에 딱 맞춰 온 응답은 받는다). 응답 하나의 처리는 상태 적용 → 서버 시각·연결 상태 → 결과 완료 순서다.
 //   콜백은 Pump 안에서 받아 두기만 하고 Pump가 끝난 뒤 처리한다: 결과를 기다리던 코드가 새 명령을 보내도 서버의 Pump와 겹치지 않는다.
-public sealed class ServerCommandService : IServerCommands, IDisposable
+public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDisposable
 {
     private readonly IGameServer server;
     private readonly ServerOwnedState state;
@@ -60,6 +70,7 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
 
     private Operation command;    // 진행 중인 명령(뽑기, 무료 보석)
     private Operation stateQuery; // 진행 중인 상태 조회
+    private Operation upload;     // 진행 중인 세이브 올리기
     private Operation unresolved; // 결과를 모르는 채 끝난 마지막 명령(Retry/Abandon 대기)
     private bool disposed;
 
@@ -105,6 +116,18 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
 
         var operation = new Operation<long>(new ServerRequest(newRequestId(), ServerRequestKind.StateQuery), r => r.hasState ? r.state.revision : 0);
         stateQuery = operation;
+        SendAttempt(operation);
+        return operation.Call;
+    }
+
+    public ServerCall<long> UploadSave(string saveJson)
+    {
+        if (string.IsNullOrEmpty(saveJson)) throw new ArgumentException("올릴 세이브가 비어 있습니다.", nameof(saveJson));
+        if (disposed) return Finished<long>(CommandStatus.NetworkError);
+        if (upload != null) return Finished<long>(CommandStatus.Busy);
+
+        var operation = new Operation<long>(new ServerRequest(newRequestId(), ServerRequestKind.UploadSave, saveJson: saveJson), r => r.saveNumber);
+        upload = operation;
         SendAttempt(operation);
         return operation.Call;
     }
@@ -158,8 +181,10 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
         // 시간 초과(도착보다 뒤). 그 다음 다시 보내기.
         CheckTimeout(command, now);
         CheckTimeout(stateQuery, now);
+        CheckTimeout(upload, now);
         ResendIfDue(command, now);
         ResendIfDue(stateQuery, now);
+        ResendIfDue(upload, now);
 
         UpdateFreeGemReady();
     }
@@ -239,7 +264,7 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
         }
 
         Finish(operation);
-        if (operation.Request.kind != ServerRequestKind.StateQuery) unresolved = operation;
+        if (IsUserCommand(operation.Request.kind)) unresolved = operation; // 조회·올리기는 다시 시도할 명령으로 남기지 않는다
         operation.CompleteUnknown(status);
     }
 
@@ -255,7 +280,10 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
         SendAttempt(operation);
     }
 
-    private bool IsActive(Operation operation) => operation == command || operation == stateQuery;
+    private bool IsActive(Operation operation) => operation == command || operation == stateQuery || operation == upload;
+
+    // 사용자가 누른 명령(결과를 모르면 확인창에서 다시 시도하거나 포기한다).
+    private static bool IsUserCommand(ServerRequestKind kind) => kind == ServerRequestKind.Gacha || kind == ServerRequestKind.ClaimFreeGems;
 
     // 응답이 왔다: 서버가 요청을 받지 않는다고 했으면 Unavailable, 아니면(받음이든 판정으로 거절이든) Online.
     private static ServerConnection ConnectionAfter(ServerResponse response) =>
@@ -265,6 +293,7 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
     {
         if (operation == command) command = null;
         if (operation == stateQuery) stateQuery = null;
+        if (operation == upload) upload = null;
     }
 
     private void UpdateFreeGemReady()

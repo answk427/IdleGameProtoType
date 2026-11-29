@@ -185,6 +185,7 @@ public class ClientSettingsTests
         Assert.IsTrue(errors.Exists(e => e.Contains("더블탭")), string.Join("\n", errors));
         Assert.IsTrue(errors.Exists(e => e.Contains("시도 제한 시간")), string.Join("\n", errors));
         Assert.IsTrue(errors.Exists(e => e.Contains("목표 프레임률")), string.Join("\n", errors));
+        Assert.IsTrue(errors.Exists(e => e.Contains("세이브 올리기")), string.Join("\n", errors));
     }
 
     // 목표 프레임률: 0(빈 값)과 -1(플랫폼 기본값)은 거부한다. 정한 값을 명시한다.
@@ -208,6 +209,7 @@ public class ClientSettingsTests
         so.FindProperty("network.autoRetries").intValue = retries;
         so.FindProperty("network.retryIntervalSeconds").doubleValue = interval;
         so.FindProperty("display.targetFrameRate").intValue = 60;
+        so.FindProperty("saveUpload.intervalSeconds").doubleValue = 30d;
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 
@@ -247,5 +249,30 @@ public class ClientSettingsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new DoubleTapGesture(0f));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DoubleTapGesture(float.NaN));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DoubleTapGesture(float.PositiveInfinity));
+    }
+
+    // ── 세이브 올리기(docs/SERVER_DESIGN.md 8-17) ──
+
+    [TestCase(0.001d)]
+    [TestCase(30d)]
+    [TestCase(1e9d)]
+    public void SaveUpload_AcceptsAnyPositiveFiniteInterval(double seconds)
+    {
+        var errors = new List<string>();
+        new SaveUploadSettings(seconds).CollectErrors(errors);
+        CollectionAssert.IsEmpty(errors);
+    }
+
+    // 0이면 저장할 때마다 보낸다. 필드 이름을 바꿔 값이 0으로 돌아간 경우(직렬화 함정)도 여기서 잡힌다.
+    [TestCase(0d)]
+    [TestCase(-1d)]
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    public void SaveUpload_RejectsAnUnusableInterval(double seconds)
+    {
+        var errors = new List<string>();
+        new SaveUploadSettings(seconds).CollectErrors(errors);
+        Assert.AreEqual(1, errors.Count, string.Join("\n", errors));
+        StringAssert.Contains("세이브 올리기", errors[0]);
     }
 }

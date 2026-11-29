@@ -198,7 +198,10 @@ public sealed class DevCommands
         string gems = server.HasData.Value ? server.Gems.Value.ToString() : "-";
         string broken = fakeServer.IsBroken ? " · 서버 고장" : "";
         string busy = serverCommands.IsBusy ? " · 명령 중" : "";
-        return $"보석 {gems} · 장비 {server.Equipment.Value.Count}종 · 리비전 {server.Revision.Value} · {serverCommands.Connection.Value}{busy}{broken}";
+        // 서버가 보관한 계정 세이브의 번호(docs/SERVER_DESIGN.md 8-17). 아직 없으면 "-".
+        long saved = fakeServer.SavedNumber;
+        string saveNumber = saved > 0 ? $"#{saved}" : "-";
+        return $"보석 {gems} · 장비 {server.Equipment.Value.Count}종 · 리비전 {server.Revision.Value} · 세이브 {saveNumber} · {serverCommands.Connection.Value}{busy}{broken}";
     }
 
     // ── 시간 ──────────────────────────────────────────────
