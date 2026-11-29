@@ -166,6 +166,7 @@ public class SaveErrorPresenterTests
         Assert.AreEqual("새로 시작할까요?", view.Title);
         StringAssert.Contains("처음부터", view.Body);
         StringAssert.Contains("보관해 둡니다", view.Body);
+        StringAssert.Contains("서버에 저장된 진행도가 있으면 그것으로 이어집니다", view.Body, "새로 시작하면 서버의 진행도를 받는다(SERVER_DESIGN 8-19)");
         StringAssert.Contains("보석과 장비는 서버에 있어 그대로", view.Body);
 
         view.Tap(Right);

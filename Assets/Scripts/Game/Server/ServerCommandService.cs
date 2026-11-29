@@ -32,22 +32,25 @@ public interface IServerCommands
 public interface ISaveUploads
 {
     // 세이브 형식의 JSON을 계정의 세이브로 보관한다. 값 = 서버가 보관한 세이브의 번호. 진행 중인 올리기가 있으면 바로 Busy.
-    // 서버가 진행도를 받지 않으면(ProgressRejected, 8-18) 거절에도 값이 실린다: 되돌릴 세이브.
+    // baseSaveNumber: 이 세이브가 이어진 서버 세이브의 번호(서버의 지금 번호와 다르면 SaveConflict, 8-19).
+    // 서버가 받지 않으면(ProgressRejected 8-18, SaveConflict 8-19) 거절에도 값이 실린다: 서버의 세이브.
     // 입력을 막지 않고 뒤에서 돈다(명령과 따로 하나까지: 뽑기가 진행 중이어도 보낸다). 결과를 모르고 끝나도 다시 시도할 명령으로 남기지 않는다
     // (부르는 쪽이 다음 간격에 그때의 세이브를 새로 보낸다).
-    ServerCall<SaveUploadResult> UploadSave(string saveJson);
+    ServerCall<SaveUploadResult> UploadSave(string saveJson, long baseSaveNumber);
 }
 
 // 세이브 올리기의 결과 값.
 public readonly struct SaveUploadResult
 {
-    public readonly long SaveNumber;         // 받았으면 새 번호, 거절이면 서버가 지금 보관한 번호
-    public readonly string RestoredSaveJson; // ProgressRejected면 되돌릴 세이브(서버가 마지막으로 받은 세이브), 아니면 null
+    public readonly long SaveNumber;       // 받았으면 새 번호, 거절이면 서버가 지금 보관한 번호
+    public readonly string ServerSaveJson; // ProgressRejected·SaveConflict면 서버가 지금 보관한 세이브, 아니면 null
+    public readonly long ServerSavedAt;    // 그 세이브를 서버가 받은 시각(UTC, Unix 밀리초). 없으면 0
 
-    public SaveUploadResult(long saveNumber, string restoredSaveJson)
+    public SaveUploadResult(long saveNumber, string serverSaveJson, long serverSavedAt = 0)
     {
         SaveNumber = saveNumber;
-        RestoredSaveJson = string.IsNullOrEmpty(restoredSaveJson) ? null : restoredSaveJson;
+        ServerSaveJson = string.IsNullOrEmpty(serverSaveJson) ? null : serverSaveJson;
+        ServerSavedAt = ServerSaveJson != null ? serverSavedAt : 0;
     }
 }
 
@@ -134,15 +137,18 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         return operation.Call;
     }
 
-    public ServerCall<SaveUploadResult> UploadSave(string saveJson)
+    public ServerCall<SaveUploadResult> UploadSave(string saveJson, long baseSaveNumber)
     {
         if (string.IsNullOrEmpty(saveJson)) throw new ArgumentException("올릴 세이브가 비어 있습니다.", nameof(saveJson));
         if (disposed) return Finished<SaveUploadResult>(CommandStatus.NetworkError);
         if (upload != null) return Finished<SaveUploadResult>(CommandStatus.Busy);
 
-        // 거절(ProgressRejected)에도 값을 싣는다: 되돌릴 세이브.
-        Func<ServerResponse, SaveUploadResult> convert = r => new SaveUploadResult(r.saveNumber, r.restoredSaveJson);
-        var operation = new Operation<SaveUploadResult>(new ServerRequest(newRequestId(), ServerRequestKind.UploadSave, saveJson: saveJson), convert, convert);
+        if (baseSaveNumber < 0) throw new ArgumentOutOfRangeException(nameof(baseSaveNumber), baseSaveNumber, "기준 번호는 0 이상입니다.");
+
+        // 거절(ProgressRejected, SaveConflict)에도 값을 싣는다: 서버의 세이브.
+        Func<ServerResponse, SaveUploadResult> convert = r => new SaveUploadResult(r.saveNumber, r.serverSaveJson, r.serverSavedAt);
+        var request = new ServerRequest(newRequestId(), ServerRequestKind.UploadSave, saveJson: saveJson, baseSaveNumber: baseSaveNumber);
+        var operation = new Operation<SaveUploadResult>(request, convert, convert);
         upload = operation;
         SendAttempt(operation);
         return operation.Call;

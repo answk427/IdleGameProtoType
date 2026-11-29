@@ -18,6 +18,8 @@ using UnityEngine;
 public sealed class DevCommands
 {
     public static readonly float[] TimeScales = { 1f, 2f, 5f, 10f };
+    // "다른 기기 흉내"가 다른 기기의 진행도로 둘 때 지금 진행도에 더하는 골드(둘 다 진행한 충돌을 만든다).
+    public const double OtherDeviceExtraGold = 1000d;
 
     private readonly Game game;
     private readonly GameSession session;
@@ -176,6 +178,18 @@ public sealed class DevCommands
         return Report(true, $"서버 초기화함(백업 {System.IO.Path.GetFileName(backupPath)}). 상태를 조회합니다", "");
     }
 
+    // 다른 기기가 지금 진행도에서 조금 더 진행해 서버에 올린 것처럼 둔다(가짜 서버의 관리 명령, docs/SERVER_DESIGN.md 8-19). 이 기기의 기준 번호는
+    // 그대로라 다음 올리기(곧 보낸다)가 충돌을 받는다: 둘 다 진행했으므로 이번 실행의 올리기가 멈춘다(고르는 창은 B2).
+    public bool SimulateOtherDevice()
+    {
+        if (!HasFakeServer) return Report(false, "", "가짜 서버가 없습니다.");
+        PlayerSaveData other = game.CreateSaveData();
+        other.gold += OtherDeviceExtraGold;
+        if (!fakeServer.TrySimulateOtherDevice(other, out string error)) return Report(false, "", $"다른 기기의 세이브를 두지 못했습니다: {error}");
+        saveStorage?.RequestUpload(game.CreateSaveData());
+        return Report(true, $"서버에 다른 기기의 세이브 #{fakeServer.SavedNumber}(골드 +{OtherDeviceExtraGold:0})를 두었습니다. 다음 올리기가 충돌합니다", "");
+    }
+
     // 통신 흉내(지연, 요청·응답 유실, 오프라인). 그 뒤에 보내는 요청부터 따른다.
     public bool SetNetwork(NetworkSimulation network)
     {
@@ -209,7 +223,15 @@ public sealed class DevCommands
         // 서버가 보관한 계정 세이브의 번호(docs/SERVER_DESIGN.md 8-17). 아직 없으면 "-".
         long saved = fakeServer.SavedNumber;
         string saveNumber = saved > 0 ? $"#{saved}" : "-";
-        return $"보석 {gems} · 장비 {server.Equipment.Value.Count}종 · 리비전 {server.Revision.Value} · 세이브 {saveNumber} · {serverCommands.Connection.Value}{busy}{broken}";
+        // 이 기기의 기준 번호(이어진 서버 세이브, 8-19)와 맞추지 못한 상태.
+        string sync = "";
+        if (saveStorage != null)
+        {
+            sync = $" (기기 기준 #{saveStorage.ConfirmedNumber})";
+            if (saveStorage.HasUnresolvedConflict) sync += " · 충돌: 올리기 멈춤";
+            else if (saveStorage.UploadsStopped) sync += " · 올리기 멈춤";
+        }
+        return $"보석 {gems} · 장비 {server.Equipment.Value.Count}종 · 리비전 {server.Revision.Value} · 세이브 {saveNumber}{sync} · {serverCommands.Connection.Value}{busy}{broken}";
     }
 
     // ── 시간 ──────────────────────────────────────────────

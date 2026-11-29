@@ -115,7 +115,7 @@ public class LocalFileSaveStorageTests
     [Test]
     public void NewerVersion_IsRefused_NoRecovery_AndFileIsUntouched()
     {
-        WriteRaw(path, SaveVersionTests.WithVersion("2"));
+        WriteRaw(path, SaveVersionTests.WithVersion("3"));
         WriteRaw(Backup, SaveVersionTests.PreVersionSave);
         byte[] before = File.ReadAllBytes(path);
 
@@ -158,7 +158,7 @@ public class LocalFileSaveStorageTests
     public void Corrupt_WithUnusableBackup_OffersOnlyFresh(string backup)
     {
         WriteRaw(path, CorruptJson);
-        WriteRaw(Backup, backup == "TOO_NEW" ? SaveVersionTests.WithVersion("2") : backup);
+        WriteRaw(Backup, backup == "TOO_NEW" ? SaveVersionTests.WithVersion("3") : backup);
 
         SaveLoadResult result = LoadFailed(SaveProblem.Corrupt);
 
@@ -325,7 +325,7 @@ public class LocalFileSaveStorageTests
 
         Run(storage.Save(data));
 
-        Assert.AreEqual(1, (int)JObject.Parse(File.ReadAllText(path))["saveVersion"], "다음 저장부터 버전이 적힌다");
+        Assert.AreEqual(PlayerSaveFormat.CurrentVersion, (int)JObject.Parse(File.ReadAllText(path))["saveVersion"], "다음 저장부터 지금 버전이 적힌다");
         CollectionAssert.AreEqual(original, File.ReadAllBytes(Backup), "원래 파일이 그대로 .bak으로 남는다");
         Assert.IsFalse(File.Exists(Temp));
         Assert.AreEqual(JsonUtility.ToJson(data), JsonUtility.ToJson(LoadOk()));
@@ -390,7 +390,7 @@ public class LocalFileSaveStorageTests
         byte[] save = File.ReadAllBytes(path);
 
         LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
-        Assert.IsTrue(storage.TryArchive(Sample(9), out string error), error);
+        Assert.IsTrue(storage.TryArchive(Sample(9), SaveReplaceReason.Rejected, out string error), error);
 
         Assert.AreEqual(9, LevelIn(Rejected()), "넘겨받은 진행도를 세이브 형식 그대로");
         CollectionAssert.AreEqual(save, File.ReadAllBytes(path), "세이브 파일은 그대로");
@@ -407,8 +407,8 @@ public class LocalFileSaveStorageTests
     {
         LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
         LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
-        Assert.IsTrue(storage.TryArchive(Sample(1), out string error), error);
-        Assert.IsTrue(storage.TryArchive(Sample(2), out error), error);
+        Assert.IsTrue(storage.TryArchive(Sample(1), SaveReplaceReason.Rejected, out string error), error);
+        Assert.IsTrue(storage.TryArchive(Sample(2), SaveReplaceReason.Rejected, out error), error);
 
         Assert.AreEqual(1, LevelIn(Rejected()));
         Assert.AreEqual(2, LevelIn(Rejected(NowStamp + "-2")));
@@ -423,7 +423,7 @@ public class LocalFileSaveStorageTests
         WriteRaw(Path.Combine(root, LocalFileSaveStorage.RejectedFolderName), "폴더를 만들 수 없게 막는 파일");
 
         LogAssert.Expect(LogType.Error, new Regex("보관하지 못함"));
-        Assert.IsFalse(storage.TryArchive(Sample(9), out string error));
+        Assert.IsFalse(storage.TryArchive(Sample(9), SaveReplaceReason.Rejected, out string error));
 
         StringAssert.Contains("보관하지 못했습니다", error);
         StringAssert.DoesNotContain(root, error);
@@ -433,8 +433,20 @@ public class LocalFileSaveStorageTests
     [Test]
     public void AnInvalidProgress_IsNotArchived()
     {
-        Assert.IsFalse(storage.TryArchive(Sample(0), out string error), "레벨 0은 형식 검사가 거부한다");
+        Assert.IsFalse(storage.TryArchive(Sample(0), SaveReplaceReason.Rejected, out string error), "레벨 0은 형식 검사가 거부한다");
         StringAssert.Contains("검사를 통과하지 못했습니다", error);
         Assert.IsFalse(Directory.Exists(Path.Combine(root, LocalFileSaveStorage.RejectedFolderName)));
+    }
+
+    // 서버의 진행도를 받기 전의 보관은 rejected가 아니라 replaced 폴더다(docs/SERVER_DESIGN.md 8-19).
+    [Test]
+    public void Archive_BeforeReceivingTheServersProgress_GoesToItsOwnFolder()
+    {
+        LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
+        Assert.IsTrue(storage.TryArchive(Sample(4), SaveReplaceReason.Received, out string error), error);
+
+        Assert.AreEqual(4, LevelIn(Path.Combine(root, LocalFileSaveStorage.ReplacedFolderName, NowStamp, LocalFileSaveStorage.FileName)));
+        Assert.IsFalse(Directory.Exists(Path.Combine(root, LocalFileSaveStorage.RejectedFolderName)));
+        Assert.AreNotEqual(LocalFileSaveStorage.ArchiveFolderName(SaveReplaceReason.Rejected), LocalFileSaveStorage.ArchiveFolderName(SaveReplaceReason.Received));
     }
 }

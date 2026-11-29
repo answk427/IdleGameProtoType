@@ -7,7 +7,8 @@ using System.Collections.Generic;
 // - 판정: 보석 차감, 뽑기(GachaOdds의 정수 굴림, 뽑기 난수), 무료 보석(서버 시각 IClock 기준)을 여기서 한다.
 // - 계정의 세이브(8-17): 받은 세이브를 세이브 형식으로 읽을 수 있으면 보관하고 번호를 +1 한다(앞의 세이브는 기록으로 남긴다).
 //   읽을 수 없으면 InvalidSave(판정). 서버 소유 상태는 바뀌지 않는다(리비전 그대로).
-//   받기 전에 이상치 검사(ProgressCheck, 8-18)를 지난다: 통과하지 못하면 ProgressRejected와 되돌릴 세이브(마지막으로 받은 세이브).
+//   먼저 기준 번호를 본다(8-19): 보관한 세이브가 있는데 올린 세이브의 기준 번호가 지금 번호가 아니면 받지 않고 SaveConflict와 서버의 세이브.
+//   그다음 이상치 검사(ProgressCheck, 8-18): 통과하지 못하면 ProgressRejected와 되돌릴 세이브(마지막으로 받은 세이브).
 //   되돌릴 세이브가 없으면 InvalidSave다. 받으면 검사 기준을 올린다.
 // - 시각: 요청은 보낸 시각 + 지연의 절반에 처리되고, 응답은 보낸 시각 + 지연에 도착한다. 도착한 결과는 Pump에서 콜백으로 낸다.
 //   지연·유실은 통신 흉내(NetworkSimulation)이고 유실을 정하는 난수는 뽑기 난수와 따로다(유실률을 바꿔도 같은 시드의 뽑기가 같다).
@@ -176,6 +177,24 @@ public sealed class FakeGameServer : IGameServer
         return true;
     }
 
+    // 다른 기기가 올린 것처럼 이 진행도를 계정의 지금 세이브로 둔다(관리 명령, 개발자 도구의 "다른 기기 흉내", 8-19). 이 기기의 기준 번호는
+    // 그대로라 다음 올리기가 SaveConflict를 받는다. 검사 기준도 올린다(다른 기기가 그만큼 진행했다).
+    public bool TrySimulateOtherDevice(PlayerSaveData progress, out string error)
+    {
+        if (progress == null) { error = "진행도가 없습니다."; return false; }
+        if (IsBroken) { error = $"서버가 고장 상태입니다: {BrokenReason}"; return false; }
+        string range = progressCheck.FindRangeError(progress);
+        if (range != null) { error = $"데이터 범위 밖의 진행도입니다: {range}"; return false; }
+        if (!PlayerSaveFormat.TrySerialize(progress, prettyPrint: false, out string json, out error)) return false;
+
+        long now = clock.UtcNowMilliseconds;
+        FakeServerSaveRecord next = saveRecord.Accept(json, now);
+        next.checkBase = progressCheck.Raise(saveRecord.checkBase, progress, now);
+        if (!database.TrySaveSave(next, out error)) return false;
+        saveRecord = next;
+        return true;
+    }
+
     // 보석·장비·무료 보석과 계정의 세이브를 처음 계정으로 되돌린다. 먼저 DB 파일 둘을 백업하고(계정 세이브는 backupPath에 .save를 붙인 자리),
     // 백업하지 못하면 바꾸지 않는다. 리비전과 세이브 번호는 이어서 센다. 고장 상태에서도 된다(고장 난 파일을 백업하고 새 계정으로 쓴다).
     // 클라이언트의 진행도는 그대로라, 다음에 올리는 세이브가 계정의 세이브가 된다.
@@ -301,7 +320,7 @@ public sealed class FakeGameServer : IGameServer
     }
 
     // 계정의 세이브를 보관한다. 세이브 형식으로 읽을 수 없으면 받지 않는다(판정: 같은 것을 다시 보내면 같은 답). 쓰지 못하면 ServerError.
-    // 받기 전에 이상치 검사를 지난다(8-18). 통과하지 못하면 마지막으로 받은 세이브를 돌려준다(클라이언트가 그것으로 되돌린다).
+    // 받기 전에 기준 번호(8-19)와 이상치 검사(8-18)를 지난다. 통과하지 못하면 서버의 세이브를 돌려준다(클라이언트가 그것으로 정한다).
     private ServerResponse HandleUploadSave(ServerRequest request)
     {
         if (PlayerSaveFormat.TryRead(request.saveJson, out PlayerSaveData save, out string readError) != SaveReadStatus.Ok)
@@ -310,17 +329,20 @@ public sealed class FakeGameServer : IGameServer
             return Reject(request, ServerRejectReason.InvalidSave, withState: true);
         }
 
+        // 이 기기가 모르는 세이브가 서버에 있다(다른 기기가 올렸거나, 이 기기가 맞춘 적이 없다). 덮지 않는다. 보관한 세이브가 없으면 비교할 것이 없다.
+        if (saveRecord.hasSave && request.baseSaveNumber != saveRecord.saveNumber)
+        {
+            GameLog.Warning($"[FakeGameServer] 기준 번호 #{request.baseSaveNumber}이(가) 지금 세이브 #{saveRecord.saveNumber}가 아니라 받지 않았습니다(충돌).");
+            return WithServerSave(Reject(request, ServerRejectReason.SaveConflict, withState: true));
+        }
+
         long now = clock.UtcNowMilliseconds;
         string rejection = progressCheck.FindRejection(saveRecord.checkBase, save, now);
         if (rejection != null)
         {
             GameLog.Warning($"[FakeGameServer] 진행도가 검사를 통과하지 못해 받지 않았습니다: {rejection}");
             if (!saveRecord.hasSave) return Reject(request, ServerRejectReason.InvalidSave, withState: true); // 되돌릴 세이브가 없다
-
-            ServerResponse rejected = Reject(request, ServerRejectReason.ProgressRejected, withState: true);
-            rejected.saveNumber = saveRecord.saveNumber;
-            rejected.restoredSaveJson = saveRecord.saveJson;
-            return rejected;
+            return WithServerSave(Reject(request, ServerRejectReason.ProgressRejected, withState: true));
         }
 
         FakeServerSaveRecord next = saveRecord.Accept(request.saveJson, now);
@@ -334,6 +356,15 @@ public sealed class FakeGameServer : IGameServer
 
         ServerResponse response = Accept(request, state);
         response.saveNumber = next.saveNumber;
+        return response;
+    }
+
+    // 거절 응답에 서버가 지금 보관한 세이브(번호, 세이브, 받은 시각)를 싣는다.
+    private ServerResponse WithServerSave(ServerResponse response)
+    {
+        response.saveNumber = saveRecord.saveNumber;
+        response.serverSaveJson = saveRecord.saveJson;
+        response.serverSavedAt = saveRecord.savedAt;
         return response;
     }
 

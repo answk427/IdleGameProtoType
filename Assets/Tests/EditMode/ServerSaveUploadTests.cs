@@ -30,7 +30,9 @@ public class ServerSaveUploadTests
         return json;
     }
 
-    private static ServerRequest Upload(string id, string json) => new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: json);
+    // baseNumber: 그 세이브가 이어진 서버 세이브의 번호(8-19). 서버가 이미 보관한 세이브 위에 올릴 때는 그 번호여야 받는다.
+    private static ServerRequest Upload(string id, string json, long baseNumber = 0) =>
+        new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: json, baseSaveNumber: baseNumber);
 
     private string SaveFilePath => Path.Combine(kit.Folder, FakeServerDatabase.SaveFileName);
 
@@ -72,7 +74,7 @@ public class ServerSaveUploadTests
         for (int i = 1; i <= 8; i++)
         {
             kit.Advance(1);
-            Assert.AreEqual(i, Call(server, Upload("u" + i, Json(i))).saveNumber);
+            Assert.AreEqual(i, Call(server, Upload("u" + i, Json(i), baseNumber: i - 1)).saveNumber);
         }
 
         FakeServerSaveRecord record = server.CreateSaveSnapshot();
@@ -165,7 +167,7 @@ public class ServerSaveUploadTests
     {
         FakeGameServer server = kit.NewServer();
         Call(server, Upload("a", Json(1)));
-        Call(server, Upload("b", Json(2))); // .bak이 생긴다
+        Call(server, Upload("b", Json(2), baseNumber: 1)); // .bak이 생긴다
         File.Delete(SaveFilePath);
         LogAssert.Expect(LogType.Error, new Regex("고장 상태로 시작"));
 
@@ -177,7 +179,7 @@ public class ServerSaveUploadTests
     {
         FakeGameServer server = kit.NewServer();
         Call(server, Upload("a", Json(1)));
-        Call(server, Upload("b", Json(2)));
+        Call(server, Upload("b", Json(2), baseNumber: 1));
         string backup = Path.Combine(kit.Folder, "backups", "reset.json");
 
         Assert.IsTrue(server.TryResetAccount(backup, out string error), error);
@@ -201,7 +203,7 @@ public class ServerSaveUploadTests
         FakeGameServer server = kit.NewServer();
         Assert.AreEqual(0, server.SavedNumber, "없으면 0");
         Call(server, Upload("a", Json(1)));
-        Call(server, Upload("b", Json(2)));
+        Call(server, Upload("b", Json(2), baseNumber: 1));
         Assert.AreEqual(2, server.SavedNumber);
         Assert.IsTrue(server.TryResetAccount(Path.Combine(kit.Folder, "backups", "r.json"), out string error), error);
         Assert.AreEqual(0, server.SavedNumber, "초기화하면 보관한 세이브가 없다(번호는 다음 세이브에 이어진다)");
@@ -309,8 +311,8 @@ public class ServerSaveUploadTests
         ServerCommandService service = kit.NewService(sent, kit.NewState());
 
         ServerCall<GachaReward> gacha = service.Gacha(1);
-        ServerCall<SaveUploadResult> upload = service.UploadSave(Json(5));
-        ServerCall<SaveUploadResult> second = service.UploadSave(Json(6));
+        ServerCall<SaveUploadResult> upload = service.UploadSave(Json(5), 0);
+        ServerCall<SaveUploadResult> second = service.UploadSave(Json(6), 0);
 
         Assert.IsTrue(second.IsCompleted);
         Assert.AreEqual(CommandStatus.Busy, second.Result.Status, "올리기는 하나까지");
@@ -322,7 +324,7 @@ public class ServerSaveUploadTests
         Assert.IsTrue(gacha.Result.IsSuccess);
         Assert.IsTrue(upload.Result.IsSuccess);
         Assert.AreEqual(1, upload.Result.Value.SaveNumber, "값 = 서버가 보관한 번호");
-        Assert.IsNull(upload.Result.Value.RestoredSaveJson, "받았으면 되돌릴 세이브가 없다");
+        Assert.IsNull(upload.Result.Value.ServerSaveJson, "받았으면 서버의 세이브를 싣지 않는다");
         Assert.AreEqual(ServerConnection.Online, service.Connection.Value);
         service.Dispose();
     }
@@ -334,7 +336,7 @@ public class ServerSaveUploadTests
         var sent = new CountingServer(server);
         ServerCommandService service = kit.NewService(sent, kit.NewState());
 
-        ServerCall<SaveUploadResult> upload = service.UploadSave(Json(5));
+        ServerCall<SaveUploadResult> upload = service.UploadSave(Json(5), 0);
         kit.RunUntil(service, 10.0);
 
         Assert.AreEqual(CommandStatus.NetworkError, upload.Result.Status);
@@ -352,8 +354,9 @@ public class ServerSaveUploadTests
     public void EmptySave_IsACodeError()
     {
         ServerCommandService service = kit.NewService(kit.NewServer(), kit.NewState());
-        Assert.Throws<System.ArgumentException>(() => service.UploadSave(""));
-        Assert.Throws<System.ArgumentException>(() => service.UploadSave(null));
+        Assert.Throws<System.ArgumentException>(() => service.UploadSave("", 0));
+        Assert.Throws<System.ArgumentException>(() => service.UploadSave(null, 0));
+        Assert.Throws<System.ArgumentOutOfRangeException>(() => service.UploadSave(Json(1), -1), "기준 번호는 0 이상");
         service.Dispose();
     }
 
@@ -365,7 +368,7 @@ public class ServerSaveUploadTests
         FakeGameServer server = kit.NewServer(TestServer.Latency(0.2));
         ServerCommandService service = kit.NewService(server, kit.NewState());
         var local = new LocalFileSaveStorage(() => kit.Folder, kit.Clock);
-        var storage = new ServerSaveStorage(local, service, new FakeProgressRestorer(), () => kit.Now, 30d);
+        var storage = new ServerSaveStorage(local, service, new FakeProgressRestorer(), () => kit.Now, 30d, new PlayerSaveData());
 
         var data = new PlayerSaveData { gold = 1234, currentStageNumber = 2 };
         data.stats.level = 3;

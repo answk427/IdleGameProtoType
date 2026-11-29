@@ -118,8 +118,9 @@ public class GameInitializer : MonoBehaviour
 
         // 세이브를 지키려고 멈추면 사용자가 고른 복구를 저장소에 시키고 다시 읽는다. 사용자가 고를 때마다 한 번씩 돈다.
         Game game;
+        PlayerSaveData loadedSave;
         string recoveryError = null;
-        while ((game = TryCreateGame(data, storage, serverCache, out SaveErrorArgs failure)) == null)
+        while ((game = TryCreateGame(data, storage, serverCache, out loadedSave, out SaveErrorArgs failure)) == null)
         {
             if (failure == null) return; // 개발 오류(콘솔 에러만)
 
@@ -131,13 +132,15 @@ public class GameInitializer : MonoBehaviour
             recoveryError = TryRecover(storage, answer.Value);
         }
 
-        StartGame(game, data, tables, presentation, storage, serverCache);
+        StartGame(game, data, tables, presentation, storage, serverCache, loadedSave);
     }
 
     // 세이브를 읽고 게임을 만든다. 세이브를 지키려고 멈추면 null과 창의 인자(failure), 개발 오류면 null과 null.
-    private Game TryCreateGame(GameData data, ISaveStorage storage, ServerStateCache serverCache, out SaveErrorArgs failure)
+    // loadedSave: 읽은 세이브(세이브 저장소가 서버 세이브 번호의 처음 값과 "이 기기가 올린 것인가"의 비교에 쓴다, docs/SERVER_DESIGN.md 8-19).
+    private Game TryCreateGame(GameData data, ISaveStorage storage, ServerStateCache serverCache, out PlayerSaveData loadedSave, out SaveErrorArgs failure)
     {
         failure = null;
+        loadedSave = null;
         SaveLoadResult loaded;
         try
         {
@@ -174,6 +177,7 @@ public class GameInitializer : MonoBehaviour
                 Debug.LogError($"[GameInitializer] 캐릭터 표에 id {characterId}가 없거나 그 행동 시간표가 연결되지 않았습니다.");
                 return null;
         }
+        loadedSave = loaded.Data;
         return start.Game;
     }
 
@@ -196,7 +200,8 @@ public class GameInitializer : MonoBehaviour
     }
 
     // 4~7. 게임이 만들어진 뒤에만, 한 번.
-    private void StartGame(Game game, GameData data, GameTables tables, Presentation presentation, ISaveStorage storage, ServerStateCache serverCache)
+    private void StartGame(Game game, GameData data, GameTables tables, Presentation presentation, ISaveStorage storage, ServerStateCache serverCache,
+        PlayerSaveData loadedSave)
     {
 #if UNITY_EDITOR
         // 플레이 중에 튜닝 덮어쓰기가 바뀌면 진행도의 파생 상태(전투 능력치, 필요 경험치, 레드닷 조건, 해금)를 다시 계산한다.
@@ -214,9 +219,10 @@ public class GameInitializer : MonoBehaviour
             fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
         var serverCommands = new ServerCommandService(fakeServer, game.Server, clientSettings.Network, realtime);
         // 세이브: 로컬에 바로 쓰고 서버 사본은 간격마다 묶어서 올린다(docs/SERVER_DESIGN.md 8-17). 실행기는 이 저장소에 쓴다.
-        // 서버가 진행도를 받지 않으면 저장소가 게임의 진행도 교체와 UI의 안내로 되돌린다(8-18).
+        // 서버가 진행도를 받지 않거나(8-18) 서버의 진행도를 받을 때(8-19) 저장소가 게임의 진행도 교체와 UI의 안내로 바꾼다.
+        // 기준 번호(이어진 서버 세이브의 번호)는 읽은 세이브에서 시작한다.
         var saveStorage = new ServerSaveStorage(storage, serverCommands, new GameProgressRestorer(game, uiRoot), realtime,
-            clientSettings.SaveUpload.IntervalSeconds);
+            clientSettings.SaveUpload.IntervalSeconds, loadedSave);
 
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
         runner.View.Bind(game, presentation, pools, playArea);
@@ -229,7 +235,8 @@ public class GameInitializer : MonoBehaviour
         game.Begin();
         // 서버 소유 상태를 다시 받는다(3장 복구 규칙: 앱이 꺼졌거나 응답이 사라졌어도 서버가 기준이라 이것으로 맞는다, S8).
         serverCommands.RefreshState();
-        // 지금 진행도를 서버 사본으로 올린다(다음 프레임). 지난 실행의 마지막 올리기가 끊겼어도 이것으로 맞는다.
+        // 지금 진행도를 서버 사본으로 올린다(다음 프레임). 지난 실행의 마지막 올리기가 끊겼어도 이것으로 맞고, 서버 세이브와 맞추는 확인도 된다
+        // (서버에 이 기기가 모르는 세이브가 있으면 충돌로 알린다, 8-19).
         saveStorage.RequestUpload(game.CreateSaveData());
 
         Game = game;

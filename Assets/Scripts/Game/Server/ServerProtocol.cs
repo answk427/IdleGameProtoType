@@ -24,7 +24,8 @@ public enum ServerRejectReason
     ServerError = 5,     // 이 요청을 처리하지 못함(DB에 쓰지 못함 등). 서버는 요청을 받고 있다
     Unavailable = 6,     // 서버가 요청을 받지 않는 상태(점검, 고장: 가짜 서버 DB를 읽지 못함). 상태를 주지 않는다
     InvalidSave = 7,     // 서버가 받을 수 없는 세이브(세이브 형식 검사 실패, 더 새 형식, 되돌릴 세이브가 없는데 검사를 통과하지 못함). 판정이다
-    ProgressRejected = 8, // 진행도가 서버의 검사(범위, 증가 상한)를 통과하지 못함. 응답에 되돌릴 세이브(restoredSaveJson)가 있다. 판정이다(8-18)
+    ProgressRejected = 8, // 진행도가 서버의 검사(범위, 증가 상한)를 통과하지 못함. 응답에 되돌릴 세이브(serverSaveJson)가 있다. 판정이다(8-18)
+    SaveConflict = 9,     // 올린 세이브의 기준 번호가 서버의 지금 세이브 번호가 아님(서버에 이 기기가 모르는 세이브가 있다). 응답에 서버의 세이브. 판정이다(8-19)
 }
 
 // ServerError와 Unavailable은 판정이 아니다(서버가 결정하지 못했다). 서버는 이 둘을 요청 ID 기록에 남기지 않아서,
@@ -40,27 +41,31 @@ public class ServerRequest
     public int productId; // 뽑기 상품(GachaDatabase id). 다른 명령은 0
     // 올리는 세이브(UploadSave): 세이브 형식(PlayerSaveFormat)의 JSON 문자열. 세이브 형식이 바뀌어도 프로토콜은 그대로다. 다른 명령은 빈 글
     public string saveJson = "";
+    // 올리는 세이브가 이어진 서버 세이브의 번호(UploadSave, 8-19). 서버의 지금 번호와 다르면 SaveConflict. 0 = 서버와 맞춘 적 없음
+    public long baseSaveNumber;
 
     public ServerRequest() { }
 
-    public ServerRequest(string requestId, ServerRequestKind kind, int productId = 0, string saveJson = null)
+    public ServerRequest(string requestId, ServerRequestKind kind, int productId = 0, string saveJson = null, long baseSaveNumber = 0)
     {
         this.requestId = requestId;
         this.kind = kind;
         this.productId = productId;
         this.saveJson = saveJson ?? "";
+        this.baseSaveNumber = baseSaveNumber;
     }
 
     // 같은 요청 ID로 온 두 요청의 내용이 같은가(다르면 RequestMismatch). JsonUtility는 null을 빈 글로 쓰므로 둘을 같게 본다.
     public bool SameContentAs(ServerRequest other) =>
-        other != null && kind == other.kind && productId == other.productId && (saveJson ?? "") == (other.saveJson ?? "");
+        other != null && kind == other.kind && productId == other.productId && (saveJson ?? "") == (other.saveJson ?? "") &&
+        baseSaveNumber == other.baseSaveNumber;
 
     public override string ToString()
     {
         switch (kind)
         {
             case ServerRequestKind.Gacha: return $"{kind}({productId}) #{requestId}";
-            case ServerRequestKind.UploadSave: return $"{kind}({(saveJson ?? "").Length}자) #{requestId}";
+            case ServerRequestKind.UploadSave: return $"{kind}({(saveJson ?? "").Length}자, 기준 #{baseSaveNumber}) #{requestId}";
             default: return $"{kind} #{requestId}";
         }
     }
@@ -75,7 +80,9 @@ public class ServerResponse
     public GachaPullData[] pulls = new GachaPullData[0]; // 뽑기 결과(뽑은 순서)
     public long gemsReceived;            // 무료 보석으로 받은 양
     public long saveNumber;              // 세이브를 받으면 서버가 보관한 그 세이브의 번호(계정마다 1부터, 받을 때마다 +1). 거절이면 지금 보관한 번호
-    public string restoredSaveJson = ""; // ProgressRejected면 되돌릴 세이브(서버가 마지막으로 받은 세이브, 세이브 형식 JSON). 아니면 빈 글
+    // ProgressRejected·SaveConflict면 서버가 지금 보관한 세이브(세이브 형식 JSON)와 그것을 받은 서버 시각. 아니면 빈 글과 0
+    public string serverSaveJson = "";
+    public long serverSavedAt;
     // 바뀐 뒤의 전체 상태. 거절에도 실린다(캐시가 낡아 보석이 모자랐다면 실제 값으로 맞춘다).
     // 서버가 상태를 줄 수 없으면(고장) hasState가 false다(JsonUtility는 null을 쓰지 않는다).
     public bool hasState;

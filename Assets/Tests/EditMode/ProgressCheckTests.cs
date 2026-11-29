@@ -365,7 +365,9 @@ public class ProgressCheckTests
 
     // ── 가짜 서버 ──
 
-    private static ServerRequest Upload(string id, PlayerSaveData save) => new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: Json(save));
+    // baseNumber: 그 세이브가 이어진 서버 세이브의 번호(8-19). 보관한 세이브 위에 올릴 때는 그 번호여야 기준 번호 비교를 지나 검사에 닿는다.
+    private static ServerRequest Upload(string id, PlayerSaveData save, long baseNumber = 0) =>
+        new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: Json(save), baseSaveNumber: baseNumber);
 
     private ServerResponse Call(FakeGameServer server, ServerRequest request)
     {
@@ -384,15 +386,16 @@ public class ProgressCheckTests
         Assert.IsTrue(Call(server, Upload("a", Save(gold: 10d))).accepted);
         string before = JsonUtility.ToJson(server.CreateSaveSnapshot());
 
-        ServerResponse rejected = Call(server, Upload("b", Save(gold: Impossible)));
+        ServerResponse rejected = Call(server, Upload("b", Save(gold: Impossible), baseNumber: 1));
 
         Assert.IsFalse(rejected.accepted);
         Assert.AreEqual(ServerRejectReason.ProgressRejected, rejected.reason);
         Assert.AreEqual(1, rejected.saveNumber, "지금 보관한 번호");
-        Assert.AreEqual(Json(Save(gold: 10d)), rejected.restoredSaveJson, "마지막으로 받은 세이브 그대로");
+        Assert.AreEqual(Json(Save(gold: 10d)), rejected.serverSaveJson, "마지막으로 받은 세이브 그대로");
+        Assert.AreEqual(server.CreateSaveSnapshot().savedAt, rejected.serverSavedAt, "그것을 받은 서버 시각");
         Assert.IsTrue(rejected.hasState, "다른 응답처럼 서버 소유 상태가 실린다");
         Assert.AreEqual(before, JsonUtility.ToJson(server.CreateSaveSnapshot()), "세이브·기록·기준 그대로");
-        Assert.AreEqual(ServerRejectReason.ProgressRejected, Call(server, Upload("b", Save(gold: Impossible))).reason, "같은 ID는 같은 답");
+        Assert.AreEqual(ServerRejectReason.ProgressRejected, Call(server, Upload("b", Save(gold: Impossible), baseNumber: 1)).reason, "같은 ID는 같은 답");
     }
 
     [Test]
@@ -405,7 +408,7 @@ public class ProgressCheckTests
         ServerResponse response = Call(server, Upload("a", Save(gold: Impossible)));
 
         Assert.AreEqual(ServerRejectReason.InvalidSave, response.reason, "되돌릴 세이브가 없다");
-        Assert.AreEqual("", response.restoredSaveJson);
+        Assert.AreEqual("", response.serverSaveJson);
     }
 
     [Test]
@@ -434,13 +437,13 @@ public class ProgressCheckTests
     {
         FakeGameServer server = kit.NewServer();
         Call(server, Upload("a", Save(gold: 10d)));
-        Assert.AreEqual(ServerRejectReason.ProgressRejected, Call(server, Upload("jump", Save(gold: Impossible))).reason, "관리 명령 없이는 거절");
+        Assert.AreEqual(ServerRejectReason.ProgressRejected, Call(server, Upload("jump", Save(gold: Impossible), baseNumber: 1)).reason, "관리 명령 없이는 거절");
 
         kit.Advance(5);
         Assert.IsTrue(server.TryRaiseCheckBase(Save(gold: Impossible), out string error), error);
-        Assert.IsTrue(Call(server, Upload("old", Save(gold: 20d))).accepted, "늦게 온 옛 세이브(감소)도 받는다");
+        Assert.IsTrue(Call(server, Upload("old", Save(gold: 20d), baseNumber: 1)).accepted, "늦게 온 옛 세이브(감소)도 받는다");
         Assert.AreEqual(Impossible, server.CreateSaveSnapshot().checkBase.maxEarnedGold, "기준은 그대로");
-        Assert.IsTrue(Call(server, Upload("now", Save(gold: Impossible))).accepted, "지금 세이브");
+        Assert.IsTrue(Call(server, Upload("now", Save(gold: Impossible), baseNumber: 2)).accepted, "지금 세이브");
     }
 
     [Test]
@@ -483,7 +486,7 @@ public class ProgressCheckTests
         File.WriteAllText(SaveFilePath, v1);
         FakeGameServer server = kit.NewServer();
         Assert.IsFalse(server.IsBroken);
-        Assert.IsTrue(Call(server, Upload("a", Save(gold: Impossible))).accepted, "기준이 없으니 범위만 보고 받는다");
+        Assert.IsTrue(Call(server, Upload("a", Save(gold: Impossible), baseNumber: 2)).accepted, "기준이 없으니 범위만 보고 받는다");
         Assert.AreEqual(Impossible, server.CreateSaveSnapshot().checkBase.maxEarnedGold, "받은 세이브로 기준이 생긴다");
         Assert.AreEqual(2, JObject.Parse(File.ReadAllText(SaveFilePath))["version"].Value<int>(), "다음 쓰기는 v2");
     }
@@ -568,7 +571,7 @@ public class ProgressCheckTests
         FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
         ServerCommandService service = kit.NewService(server, kit.NewState());
         var restorer = new FakeProgressRestorer { Current = Save(gold: 10d) };
-        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d);
+        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d, new PlayerSaveData());
         try
         {
             Write(storage, Save(gold: 10d));
@@ -605,7 +608,7 @@ public class ProgressCheckTests
         ServerCommandService service = kit.NewService(server, kit.NewState());
         Game game = NewGame(new PlayerSaveData());
         var restorer = new FakeProgressRestorer();
-        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d);
+        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d, new PlayerSaveData());
         var commands = new DevCommands(game, new DevBackupStore(Path.Combine(kit.Folder, "dev")), service, server, storage);
         try
         {

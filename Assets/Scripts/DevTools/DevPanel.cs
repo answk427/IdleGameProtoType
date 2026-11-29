@@ -137,6 +137,7 @@ public sealed class DevPanel
         DevUi.Button(row, $"보석 +{GemsPerGrant}", () => Act(() => commands.GrantGems(GemsPerGrant)));
         DevUi.Button(row, "상태 조회", () => Act(() => commands.RefreshServerState()));
         ConfirmButton(row, "server-reset", "서버 초기화", () => commands.ResetServer());
+        ConfirmButton(row, "other-device", "다른 기기 흉내", () => commands.SimulateOtherDevice());
 
         ChoiceRow(content, "지연", Latencies, v => $"{v:0.#}초",
             v => commands.Network.LatencySeconds == v, v => commands.SetNetwork(commands.Network.WithLatency(v)));

@@ -178,19 +178,24 @@ public class UIRoot : MonoBehaviour
         return windows.Open(args).Closed;
     }
 
-    // 서버가 진행도를 받지 않아 서버에 마지막으로 저장된 진행도로 되돌렸다는 안내(docs/SERVER_DESIGN.md 8-18). 버튼 하나, 답은 쓰지 않는다.
-    // 다른 확인창이 떠 있으면(종료 확인 등) 열리지 않는다(DialogService가 경고). 되돌리기와 보관은 이미 끝났다.
+    // 서버가 진행도를 받지 않아 서버에 마지막으로 저장된 진행도로 되돌렸다는 안내(docs/SERVER_DESIGN.md 8-18).
+    public void ShowProgressRestored() => ShowNotice(TextKeys.ProgressRestored.Title, TextKeys.ProgressRestored.Message);
+
+    // 이 기기는 처음 상태이고 서버에 진행도가 있어 그것을 받았다는 안내(docs/SERVER_DESIGN.md 8-19).
+    public void ShowProgressReceived() => ShowNotice(TextKeys.ProgressReceived.Title, TextKeys.ProgressReceived.Message);
+
+    // 버튼 하나인 안내, 답은 쓰지 않는다. 다른 확인창이 떠 있으면(종료 확인 등) 열리지 않는다(DialogService가 경고). 알릴 일은 이미 끝났다.
     // 예외는 여기서 로그로 바꾸므로 async void로 시작해도 새지 않는다.
-    public async void ShowProgressRestored()
+    private async void ShowNotice(string titleKey, string messageKey)
     {
         if (dialogs == null)
         {
-            Debug.LogError("[UIRoot] Prepare가 끝나지 않아 진행도 되돌림 안내를 띄울 수 없습니다.");
+            Debug.LogError($"[UIRoot] Prepare가 끝나지 않아 안내({titleKey})를 띄울 수 없습니다.");
             return;
         }
         try
         {
-            await dialogs.Confirm(ConfirmArgs.Notice(text.Get(TextKeys.ProgressRestored.Title), text.Get(TextKeys.ProgressRestored.Message)));
+            await dialogs.Confirm(ConfirmArgs.Notice(text.Get(titleKey), text.Get(messageKey)));
         }
         catch (Exception e)
         {

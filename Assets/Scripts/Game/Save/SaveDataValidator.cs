@@ -59,6 +59,7 @@ internal static class SaveDataValidator
         switch (version)
         {
             case 1: return FindErrorV1(root);
+            case 2: return FindErrorV1(root) ?? CheckLong(root, nameof(PlayerSaveData.serverSaveNumber), min: 0);
             default: throw new System.ArgumentOutOfRangeException(nameof(version), version, "검사가 없는 세이브 버전");
         }
     }
@@ -84,6 +85,11 @@ internal static class SaveDataValidator
     private static string CheckInt(JObject parent, string key, int min)
     {
         return IsInt(parent[key], min) ? null : $"{key}: 없거나 {min} 이상의 정수가 아님";
+    }
+
+    private static string CheckLong(JObject parent, string key, long min)
+    {
+        return parent[key] is JValue value && value.Value is long number && number >= min ? null : $"{key}: 없거나 {min} 이상의 정수가 아님";
     }
 
     // 골드는 double이지만 예전 세이브에는 정수로 적혀 있다.

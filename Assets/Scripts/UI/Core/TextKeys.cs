@@ -65,6 +65,12 @@ public static class TextKeys
         public const string Message = "progress_restored.message";
     }
 
+    public static class ProgressReceived
+    {
+        public const string Title = "progress_received.title";
+        public const string Message = "progress_received.message";
+    }
+
     public static class Server
     {
         public const string Pending = "server.pending";

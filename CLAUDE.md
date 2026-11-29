@@ -116,6 +116,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석, 진행도 검사의 상한)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(클라이언트 설정 에셋의 통신 칸 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
 - 가짜 서버 DB(`fake_server.json`: 서버 소유 상태, `fake_server_save.json`: 계정의 세이브와 최근 5개 기록)는 진짜 DB처럼 다룬다(원자적, 둘 중 하나라도 읽지 못하면 고장 상태로 멈춤: 모든 요청을 `Unavailable`로 거절하고 스스로 벗어나지 않는다, 리비전은 줄지 않음). 연결 상태는 서버에 마지막으로 닿은 결과(`Online`/`Offline`/`Unavailable`, SERVER_DESIGN 8-16). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
 - **진행도 이상치 검사**(SERVER_DESIGN 8-18): 가짜 서버가 세이브를 받기 전에 범위와 "번" 골드·경험치의 증가 상한을 본다(`ProgressLedger`(Game, 서버·시험이 같은 계산) + `ProgressCheck`(FakeServer)). 기준은 받은 것 가운데 가장 높았던 값이라 내려가지 않는다. 거절(`ProgressRejected`)이면 클라이언트가 지금 진행도를 보관(`ISaveStorage.TryArchive`)한 뒤 서버의 세이브로 `Game.LoadSnapshot`(결과 `SnapshotLoad`)하고 안내한다. **보관하지 못하면 바꾸지 않는다.** 골드·경험치를 버는 새 길을 더하면 장부와 처치 보상의 상한도 같이 본다.
+- **세이브 올리기는 기준 번호로 비교하고 맞을 때만 받는다**(SERVER_DESIGN 8-19): 요청에 이어진 서버 세이브의 번호, 지금 번호가 아니면 `SaveConflict`. 저장소는 자기 올리기면 이어 가고, 처음 상태면 서버의 진행도를 받고(보관 뒤 `LoadSnapshot`), 둘 다 진행했으면 **어느 쪽도 덮지 않는다**. 서버가 세이브를 말없이 덮는 길을 만들지 않는다.
 - 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
 - **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김·서버 점검(`Unavailable`)은 모양만 불가 + 그대로 보냄(보내는 것이 곧 확인), 데이터 없음은 "-".
 
@@ -125,7 +126,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 
 ## 저장 시스템 (→ CODEBASE)
 
-- **진행도의 단일 소유자는 `GameSession`**(`Assets/Scripts/Game/Progress/`): 스탯(`PlayerStats`), 골드, 저장된 스테이지 번호. 저장되지 않는 전투 상태(현재 HP, 쿨다운, 전투 단계)는 전투원이 갖는다. 파일 전체는 `PlayerSaveData { stats: PlayerStatsSaveData, gold, currentStageNumber }`(`PlayerStats`가 쓰지 않는 골드·스테이지는 스탯 슬라이스에 넣지 않는다).
+- **진행도의 단일 소유자는 `GameSession`**(`Assets/Scripts/Game/Progress/`): 스탯(`PlayerStats`), 골드, 저장된 스테이지 번호. 저장되지 않는 전투 상태(현재 HP, 쿨다운, 전투 단계)는 전투원이 갖는다. 파일 전체는 `PlayerSaveData { stats: PlayerStatsSaveData, gold, currentStageNumber, serverSaveNumber }`(`PlayerStats`가 쓰지 않는 골드·스테이지는 스탯 슬라이스에 넣지 않는다. `serverSaveNumber`는 진행도가 아니라 세이브 저장소가 찍는 서버 세이브 번호, SERVER_DESIGN 8-19).
 - 저장 데이터 변환은 `GameSession.Apply` / `ToSaveData` 두 곳뿐(internal, 경계에서 복사한다). 실행 중 진행도 교체는 `Game.LoadSnapshot`. **진행도는 반응형이라, 진행도에서 읽은 값을 쓰는 새 코드는 상태를 구독할 것**(`.Value`를 복사해 두면 교체 뒤 옛 값이 남는다). 계산이 필요하면 파생 상태(`DerivedProperty<T>`)로 만든다.
 - **저장 백엔드는 `ISaveStorage`**: 세이브 읽기·복구는 `LocalFileSaveStorage`, 시작한 뒤의 저장은 그것을 감싼 `ServerSaveStorage`(로컬에 바로 + 서버 사본을 간격마다 묶어서 올림, SERVER_DESIGN 8-17. 서버는 "계정의 세이브"로 보관하고 나중에 받아온다). 조립 지점(`GameInitializer`)이 만들어 `GameRunner.Run`에 넘긴다(정적 스위치 없음). 실행기는 프레임마다 `storage.Tick()`, 즉시 저장 뒤 `storage.Flush()`를 부른다. `PlayerStats`·`Game`은 저장소를 모른다: `Game`이 저장 계기(`SaveRequested`)를 정하고, 저장은 `GameRunner.SaveGame()` 한 곳. `OnApplicationQuit`/`OnApplicationPause(true)`는 동기 저장(`SaveGameImmediate`).
 - 자동저장 체크포인트: 종료/일시정지, 스테이지 입장(게임 시작 제외), 레벨업, 업그레이드, 스킬 학습/장착. 주기적 자동저장과 스테이지 중간 진행도(인카운터 수) 저장은 의도적으로 없다.

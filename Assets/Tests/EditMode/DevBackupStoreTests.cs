@@ -92,7 +92,7 @@ public class DevBackupStoreTests
     {
         Directory.CreateDirectory(store.Directory);
         string path = Path.Combine(store.Directory, "20260101-000000-000_newer.json");
-        File.WriteAllText(path, "{\"saveVersion\":2}");
+        File.WriteAllText(path, "{\"saveVersion\":3}"); // 이 게임보다 새 형식
 
         Assert.IsFalse(store.TryRead(path, out PlayerSaveData data, out string error));
         Assert.IsNull(data);
