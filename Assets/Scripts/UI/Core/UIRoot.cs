@@ -10,8 +10,8 @@ using UnityEngine.InputSystem;
 //   GameInitializer가 참조 검사 직후 항상 부른다. 그래서 창 시스템은 시작의 성공과 실패가 같은 코드로 준비된다.
 // - BindGame: 게임이 시작될 때만. 게임(Game)과 서버 명령(IServerCommands)이 필요한 것(HUD Presenter, 탭과 스킬 창, 상점·장비 탭과
 //   뽑기 결과 창, 페이드).
-// 시작에 실패하면(세이브를 읽지 못함 등) BindGame 대신 ShowSaveError를 부른다. HUD 위젯은 Presenter가 없으면 숨어 있거나
-// (값을 보이는 위젯) 아무 일도 하지 않는다(탭바).
+// 시작을 멈추면(세이브를 읽지 못함 등) BindGame 대신 ShowSaveError를 부르고, 사용자가 고른 복구가 통하면 그 뒤에 BindGame을
+// 부른다(docs/UI_DESIGN.md 10-8). HUD 위젯은 Presenter가 없으면 숨어 있거나(값을 보이는 위젯) 아무 일도 하지 않는다(탭바).
 //
 // 창(탭 내용, 팝업, 치명 오류)은 전부 WindowManager가 열고 닫는다. 씬에 배치된 것은 HUD 위젯뿐이다.
 // 그리는 순서는 정렬 구분(UISortBand)이다. 씬의 HUD Canvas에도 여기서 구분을 넣는다:
@@ -158,22 +158,25 @@ public class UIRoot : MonoBehaviour
         BindHudWidgets(game.Session, game.Player, game.Flow, serverCommands);
     }
 
-    // 시작을 멈췄다는 안내(System 구분, 닫는 길 없음). 게임 종료 버튼만 있다.
-    public void ShowSaveError(SaveErrorArgs args)
+    // 시작을 멈췄다는 안내(System 구분, 바깥 터치·뒤로가기로 닫히지 않음, docs/UI_DESIGN.md 10-8). 사용자가 고른 복구가 결과다
+    // (Closed). 게임 종료는 창이 직접 한다. 창을 띄울 수 없으면(Prepare 전) Failed가 바로 온다.
+    public Awaitable<WindowResult<SaveRecovery>> ShowSaveError(SaveErrorArgs args)
     {
         if (windows == null)
         {
             Debug.LogError("[UIRoot] Prepare가 끝나지 않아 세이브 오류 창을 띄울 수 없습니다.");
-            return;
+            var failed = new AwaitableCompletionSource<WindowResult<SaveRecovery>>();
+            failed.SetResult(new WindowResult<SaveRecovery>(WindowStatus.Failed, default));
+            return failed.Awaitable;
         }
 
-        windows.Open<SaveErrorWindow>(args);
+        return windows.Open(args).Closed;
     }
 
     // 세션이 없어도 여는 창. 시작에 실패했을 때도 열 수 있어야 한다.
     private void BindSystemWindows()
     {
-        windows.Bind<SaveErrorWindow, SaveErrorArgs>((view, args, _) => new SaveErrorPresenter(view, args, QuitGame));
+        windows.Bind<SaveErrorWindow, SaveErrorArgs, SaveRecovery>((view, args, window) => new SaveErrorPresenter(view, args, window, QuitGame));
         windows.Bind<ConfirmDialogWindow, ConfirmArgs, bool>((view, args, window) => new ConfirmDialogPresenter(view, args, window));
     }
 

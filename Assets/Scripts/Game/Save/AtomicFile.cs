@@ -22,12 +22,7 @@ public static class AtomicFile
     public static void Write(string path, string contents)
     {
         string temp = path + TempSuffix;
-        byte[] bytes = Utf8NoBom.GetBytes(contents);
-        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            stream.Write(bytes, 0, bytes.Length);
-            stream.Flush(flushToDisk: true);
-        }
+        WriteDurably(temp, Utf8NoBom.GetBytes(contents), FileMode.Create);
 
         if (File.Exists(path))
         {
@@ -44,12 +39,41 @@ public static class AtomicFile
     // 새 데이터의 두 번째 저장이 .bak까지 덮어써서 진행도가 사라진다. 부르는 쪽은 새로 시작하지 않는다.
     public static bool HasOnlyBackup(string path) => !File.Exists(path) && File.Exists(path + BackupSuffix);
 
-    // 원본, 직전 정상본, 남은 임시 파일을 모두 지운다(없는 것은 건너뛴다).
+    // 이 경로에 딸린 파일 셋: 원본, 직전 정상본, 남은 임시 파일.
+    public static string[] FileSet(string path) => new[] { path, path + BackupSuffix, path + TempSuffix };
+
+    // 파일 셋을 모두 지운다(없는 것은 건너뛴다).
     public static void Delete(string path)
     {
-        foreach (string file in new[] { path, path + BackupSuffix, path + TempSuffix })
+        foreach (string file in FileSet(path))
         {
             if (File.Exists(file)) File.Delete(file);
+        }
+    }
+
+    // 파일 셋 가운데 있는 것을 folder에 같은 이름으로 복사하고 디스크까지 내린다(복구 전 보관, docs/UI_DESIGN.md 10-8).
+    // 원래 자리는 건드리지 않는다. folder에 같은 이름이 있으면 덮어쓰지 않고 예외다(보관한 것을 덮지 않는다).
+    // 실패하면 예외이고, 그 전에 복사한 것은 남는다. 복사한 파일 수를 돌려준다.
+    public static int CopySetTo(string path, string folder)
+    {
+        int copied = 0;
+        foreach (string file in FileSet(path))
+        {
+            if (!File.Exists(file)) continue;
+
+            WriteDurably(Path.Combine(folder, Path.GetFileName(file)), File.ReadAllBytes(file), FileMode.CreateNew);
+            copied++;
+        }
+        return copied;
+    }
+
+    // 다 쓰고 디스크까지 내린다(Flush(true): 안 하면 OS 캐시에만 있다가 전원이 꺼질 때 빈 파일이 남을 수 있다).
+    private static void WriteDurably(string target, byte[] bytes, FileMode mode)
+    {
+        using (var stream = new FileStream(target, mode, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush(flushToDisk: true);
         }
     }
 }

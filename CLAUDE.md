@@ -13,7 +13,7 @@ Unity 2D 방치형(idle) 액션 게임 프로토타입. Unity 6000.4.9f1.
 
 ## 핵심 게임 루프
 
-`GameInitializer.Start()`(창 시스템 준비 → 데이터 한 벌(`GameDataAssets` → `GameData` + `Presentation`) → 세이브 로드 → 서버 상태 캐시 → `Game.TryCreate`(진행도 + 서버 소유 상태 + 전투 + 흐름) → 서버·명령 서비스 → 뷰·UI가 게임을 구독 → `GameRunner`가 프레임마다 진행. 세이브를 지키려고 멈추면 세이브 오류 창) → `game.Begin()` → 서버 상태 조회. 흐름은 `EncounterDirector`가 갖는다: 인카운터 반복 → `encountersToComplete`번 깨면 보스 도전 가능 → 도전 → 보스 처치 → 전환(가운데에서 다음 스테이지 입장). 스테이지를 처음부터 시작하는 길은 `EncounterDirector.RestartAt(스테이지)`(전환) 하나다: 아군 전멸·보스 제한 시간 초과 = 같은 스테이지, 클리어 = 다음(마지막이면 그 스테이지), 개발자 도구의 이동과 진행도 교체(`Game.LoadSnapshot`)도 이 길. 플레이어는 자동 전투만 하며 조작 입력은 없음 — 스탯 업그레이드와 스킬 장착, 보스 도전만 플레이어가 직접 함.
+`GameInitializer.Start()`(창 시스템 준비 → 데이터 한 벌(`GameDataAssets` → `GameData` + `Presentation`) → 세이브 로드 → 서버 상태 캐시 → `Game.TryCreate`(진행도 + 서버 소유 상태 + 전투 + 흐름) → 서버·명령 서비스 → 뷰·UI가 게임을 구독 → `GameRunner`가 프레임마다 진행. 세이브를 지키려고 멈추면 세이브 오류 창, 고른 복구 뒤 세이브 로드부터 다시) → `game.Begin()` → 서버 상태 조회. 흐름은 `EncounterDirector`가 갖는다: 인카운터 반복 → `encountersToComplete`번 깨면 보스 도전 가능 → 도전 → 보스 처치 → 전환(가운데에서 다음 스테이지 입장). 스테이지를 처음부터 시작하는 길은 `EncounterDirector.RestartAt(스테이지)`(전환) 하나다: 아군 전멸·보스 제한 시간 초과 = 같은 스테이지, 클리어 = 다음(마지막이면 그 스테이지), 개발자 도구의 이동과 진행도 교체(`Game.LoadSnapshot`)도 이 길. 플레이어는 자동 전투만 하며 조작 입력은 없음 — 스탯 업그레이드와 스킬 장착, 보스 도전만 플레이어가 직접 함.
 
 ## 게임 계층 (→ CODEBASE, `docs/COMBAT_ARCHITECTURE.md` 12·13절)
 
@@ -95,11 +95,11 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 ## UI 구조 (→ CODEBASE, 설계는 `docs/UI_DESIGN.md`가 기준)
 
 - **창(탭 내용, 팝업, 치명 오류)은 전부 `WindowManager`(`Assets/Scripts/UI/Core/`)가 열고 닫는다.** 씬에 배치된 것은 HUD 위젯(View + Presenter, `UIRoot.BindHudWidgets`가 만든다)뿐이다. **위젯이 스스로 숨거나 게임 쪽을 직접 부르지 않는다**(값을 보이는 위젯은 Presenter가 켜기 전에는 `Awake`에서 숨는다). **새 창은 전부 이 구조로 만든다**(예외: 개발자 도구 화면은 에셋 없이 코드로 만든 uGUI). 창 추가 순서: ① `UIWindow<TArgs>` View(구조는 `Options`로 코드에) + `TArgs : IWindowArgs<그 창>` ② View 인터페이스 + 순수 C# Presenter(구독은 `CompositeDisposable`) ③ 프리팹(Canvas 넣지 않음)을 `Assets/Data/UI/WindowRegistry.asset`에 등록 ④ `UIRoot`에 `Bind`(세션이 필요 없는 창은 `Prepare` 쪽).
-- `UIRoot` 준비는 두 단계: `Prepare(화면 설정)`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만, 실패하면 대신 `ShowSaveError`). 뒤로가기는 `BackNavigator` 하나.
+- `UIRoot` 준비는 두 단계: `Prepare(화면 설정)`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만. 실패하면 대신 `ShowSaveError`: 고른 복구가 창의 결과, 통하면 그 뒤에 `BindGame`). 뒤로가기는 `BackNavigator` 하나.
 - **창은 `Update`를 쓰지 않는다**(숨겨도 돈다). 매 프레임 값은 Presenter의 `Tick()`이고, Tick 예외는 창마다·프레임 할 일마다 격리된다(C4).
 - `InputBlocker`는 참조 카운트 입력 차단. **코루틴 지역변수로 `using`하지 말 것**(끊기면 안 풀림, `FadeController` 참고). 스피너의 모양은 프리팹 `InputSpinner`(`UIRoot`가 참조).
 - **화면 UI의 모든 버튼은 `UIButton`이다**(그냥 `Button`을 쓰지 않는다, 코드로 만드는 버튼도. `UIButtonTests`가 UI 프리팹과 씬을 훑는다). `Available = false`는 모양만 불가(클릭은 전달 → 실패 이유 토스트). 정말 눌리면 안 될 때만 `interactable`을 끈다.
-- **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다).
+- **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다). System 구분 창의 확인은 창 안의 단계다(확인창은 Popup이라 그 밑에 깔린다, UI_DESIGN 10-8).
 - **탭 = Exclusive 창.** 열림 = 창이 연결됨 그리고 게임 쪽 해금(`GameSession.Unlocks`, 저장하지 않는 파생 상태). 탭 창을 여는 함수는 탭바 Presenter만 받는다(잠금 우회 불가). 레드닷 조건은 게임 쪽 파생 상태, 어느 버튼에 묶을지는 `UIRoot`.
 - **창 내용의 자리는 창의 영역(`WindowOptions.Region`)이다**: 안전 영역(`Screen.safeArea`, 기본) 또는 HUD의 탭 내용 영역(탭). 프리팹 루트의 앵커는 그 영역 안의 배치다(탭 창은 꽉 채움). **하단 UI의 높이는 HUD 한 곳**(씬의 `BottomUIRoot`·`TabContent`)이 원천이고, 탭 창과 플레이 영역의 바닥(`PlayAreaBounds`)이 그것을 읽는다. 안전 영역은 HUD Canvas와 창 내용에 적용하고 딤·페이드·전체 화면 배경은 화면 전체를 덮는다.
 - **화면 설정(시간 규칙·스타일)은 클라이언트 설정 에셋의 화면 칸**(`UISettings`: 스피너 지연, 더블탭 간격, 장비 등급 색). 조립 지점이 `UIRoot.Prepare`에 넘기고 입력 차단·창 관리자가 받으며, 창(View)은 `UIWindow.Settings`로 받는다(정적 조회 없음). 쓰는 곳에 숫자를 적지 않는다. 입력 차단 경고는 진단 값이라 `InputBlocker.WarningSeconds`(const). 더블탭 판정은 View가 갖고 계산은 `DoubleTapGesture`.
@@ -125,11 +125,11 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - 저장 데이터 변환은 `GameSession.Apply` / `ToSaveData` 두 곳뿐(internal, 경계에서 복사한다). 실행 중 진행도 교체는 `Game.LoadSnapshot`. **진행도는 반응형이라, 진행도에서 읽은 값을 쓰는 새 코드는 상태를 구독할 것**(`.Value`를 복사해 두면 교체 뒤 옛 값이 남는다). 계산이 필요하면 파생 상태(`DerivedProperty<T>`)로 만든다.
 - **저장 백엔드는 `ISaveStorage`**(지금 `LocalFileSaveStorage`). 조립 지점(`GameInitializer.Start`)이 만들어 `GameRunner.Run(game, storage)`에 넘긴다(정적 스위치 없음). `PlayerStats`·`Game`은 저장소를 모른다: `Game`이 저장 계기(`SaveRequested`)를 정하고, 저장은 `GameRunner.SaveGame()` 한 곳. `OnApplicationQuit`/`OnApplicationPause(true)`는 동기 저장(`SaveGameImmediate`).
 - 자동저장 체크포인트: 종료/일시정지, 스테이지 입장(게임 시작 제외), 레벨업, 업그레이드, 스킬 학습/장착. 주기적 자동저장과 스테이지 중간 진행도(인카운터 수) 저장은 의도적으로 없다.
-- **손상된 세이브는 새 데이터로 대신하지 않는다.** `Load()`는 파일이 없을 때만 신규 데이터를 주고, 온전히 읽을 수 없음·원본 없이 `.bak`만 있음·더 새 형식이면 예외를 던진다 → 세이브 오류 창, 세션 없이 중단(종료 저장을 포함한 어떤 저장도 원본을 건드리지 않는다). 내용 손상은 `InvalidDataException`(경로 없는 메시지)으로 던질 것. **새 저장소 구현체도 이 규칙을 지킬 것.**
+- **손상된 세이브는 새 데이터로 대신하지 않는다.** `Load()`는 파일이 없을 때만 신규 데이터를 주고, 온전히 읽을 수 없음·원본 없이 `.bak`만 있음·더 새 형식·입출력 오류면 실패 결과(`SaveLoadResult`: 이유 + 경로 없는 한 줄 + 고를 수 있는 복구, 예외로 끊지 않는다)를 준다 → 세이브 오류 창, 세션 없이 멈춤(종료 저장을 포함한 어떤 저장도 원본을 건드리지 않는다). **세이브 파일을 바꾸는 것은 사용자가 고른 복구뿐**(`ISaveStorage.TryRecover`: 백업으로 복구, 새로 시작(창 안의 확인 뒤), 다시 시도)이고, 저장소는 바꾸기 전에 파일 셋을 보관 폴더(`broken/<시각>/`)에 복사하며 보관에 실패하면 아무것도 바꾸지 않는다(UI_DESIGN 10-8). **새 저장소 구현체도 이 규칙을 지킬 것.**
 - 형식의 입구는 `PlayerSaveFormat` 한 곳(버전 `saveVersion`, 없으면 1, 더 새 버전은 `TooNew`), 모양 검사는 `SaveDataValidator`(버전마다), 쓰기는 `AtomicFile`(`.tmp` → 디스크까지 → 원본을 `.bak`으로 복사 → 교체).
 - ⚠️ **`PlayerSaveData`/`PlayerStatsSaveData`의 필드나 슬롯 수를 바꾸려면 형식 버전을 올린다** — 그냥 바꾸면 기존 세이브가 손상으로 차단되거나 새 필드가 조용히 기본값으로 채워진다(`JsonUtility`도 필드 이름으로 매칭). 순서: `PlayerSaveFormat.CurrentVersion`을 올리고, `Upgrade`에 (이전 → 새) 변환(순수 함수, 옛 세이브 원문 → 결과 테스트)을, `SaveDataValidator.FindError`에 새 버전의 검사를 더한다. 새 필드는 그 버전부터 필수다. **손으로 세이브 파일을 고치지 않는다.**
 - 재화는 `GameNumber`(`Assets/Scripts/Core/Economy/`, 내부 double). 저장 DTO는 double, 데이터 테이블은 int — 구조체를 직렬화 대상에 넣지 않는다(직렬화 함정).
-- **생성 순서는 `GameInitializer.Start()` 한 곳**(참조 검사 → `UIRoot.Prepare` → 데이터 한 벌 → 세이브 로드 → 서버 상태 캐시 → `Game.TryCreate` → 서버·명령 서비스 → 뷰·UI 구독 → `GameRunner.Run` → `game.Begin()` → 서버 상태 조회). 참조·데이터 누락은 개발 오류라 콘솔 에러만. **빌드는 같은 검사로 미리 막는다**(씬 구성 검사 `SceneCompositionCheck` = `GameInitializer.CollectCompositionErrors`, 데이터 한 벌 = `GameDataValidator`). "Awake = 자기 자신, Start = 다른 객체와 연결".
+- **생성 순서는 `GameInitializer.Start()` 한 곳**(참조 검사 → `UIRoot.Prepare` → 데이터 한 벌 → 세이브 로드 → 서버 상태 캐시 → `Game.TryCreate` → 서버·명령 서비스 → 뷰·UI 구독 → `GameRunner.Run` → `game.Begin()` → 서버 상태 조회). 세이브를 지키려고 멈추면 세이브 오류 창의 선택을 기다려 복구하고 세이브 로드부터 다시 한다(씬을 다시 읽지 않는다). 참조·데이터 누락은 개발 오류라 콘솔 에러만. **빌드는 같은 검사로 미리 막는다**(씬 구성 검사 `SceneCompositionCheck` = `GameInitializer.CollectCompositionErrors`, 데이터 한 벌 = `GameDataValidator`). "Awake = 자기 자신, Start = 다른 객체와 연결".
 - 세이브 파일 경로: `C:\Users\<user>\AppData\LocalLow\DefaultCompany\IdleGameProtoType\player_save.json`. **에디터 검증용 세이브 프로필**(`SaveProfile`): 에디터에서만, 켜면 `persistentDataPath/profiles/<이름>/`(메뉴 `IdleGame/Save Profile/...`, `IdleGame/Reset Save Data`는 켜진 프로필의 세이브를 지운다).
 
 ## 개발자 도구 (→ CODEBASE, `docs/DEV_TOOLS.md`)
