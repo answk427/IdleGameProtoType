@@ -5,6 +5,8 @@ using NUnit.Framework;
 using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints; // AllocatingGCMemory(할당 0 시험)
+using Is = NUnit.Framework.Is;
 using Object = UnityEngine.Object;
 
 // 진행도의 규칙 중 UI가 구독하는 파생 상태(docs/UI_DESIGN.md 5-8, 10-6). 진짜 GameSession.
@@ -238,11 +240,10 @@ public class ProgressRulesTests
         {
             for (int i = 0; i < 100; i++) session.Wallet.AddGold((GameNumber)1); // 준비
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) session.Wallet.AddGold((GameNumber)1);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-            Assert.AreEqual(0, allocated);
+            Assert.That(() =>
+            {
+                for (int i = 0; i < 1000; i++) session.Wallet.AddGold((GameNumber)1);
+            }, UnityEngine.TestTools.Constraints.Is.Not.AllocatingGCMemory());
             Assert.IsTrue(last);
         }
     }

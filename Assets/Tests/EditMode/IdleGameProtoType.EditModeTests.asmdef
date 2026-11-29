@@ -12,7 +12,8 @@
         "IdleGameProtoType.App",
         "IdleGameProtoType.DevTools",
         "IdleGameProtoType.FakeServer",
-        "IdleGameProtoType.TestSupport"
+        "IdleGameProtoType.TestSupport",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [
         "Editor"

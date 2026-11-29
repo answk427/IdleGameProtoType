@@ -239,9 +239,10 @@ flowchart LR
 - **창의 구조는 코드**(`WindowOptions`: 구분, 스택 방식, 모달, 바깥 터치, 뒤로가기), 연출(딤 색, 열기·닫기 연출 `WindowTransition`)만 프리팹입니다. 연출은 그림만 바꿉니다: 열기·닫기·결과·스택·입력은 그 자리에서 정하고, 닫힌 창은 입력을 받지 않는 잔상으로 사라집니다(전투의 "애니메이션이 규칙을 정하지 않는다"와 같은 원칙). 인자 타입이 자기 창을 가리켜서(`IWindowArgs<TWindow>`) 다른 창의 인자를 넘기면 컴파일되지 않고, 닫힘과 결과는 `await handle.Closed`로 기다립니다.
 - **Presenter는 uGUI·싱글턴을 모릅니다.** 서비스(토스트, 확인창 포함)를 생성자로 받고, 구독은 창 수명에 묶어 닫힐 때 한 번에 해제합니다. 명령이 실패하면 결과의 이유("골드가 부족합니다", "Lv.3부터 배울 수 있습니다")를 토스트로 알립니다. 버튼은 꺼 두지 않고 모양만 불가로 보여서(`UIButton.Available`) 눌렀을 때 이유가 나옵니다.
 - **해금과 레드닷은 게임 규칙이라 게임 쪽 파생 상태입니다.** 탭은 "창이 연결되고 게임 쪽에서 해금된 탭만" 열립니다(조건은 엑셀 `ContentUnlockDatabase` 시트). 해금은 저장하지 않고 레벨·스테이지에서 계산해서 세이브 형식이 바뀌지 않습니다. 레드닷 조건(레벨업 가능, 살 수 있는 업그레이드, 배울 스킬)도 진행도의 파생 상태이고, 어느 버튼에 묶을지만 UI가 정합니다.
+- **긴 목록은 재사용 스크롤**(`RecyclingList`)입니다. 줄이 몇 개든 셀은 화면에 걸리는 만큼만 만들고, 스크롤로 나간 셀을 새 줄에 다시 묶습니다. 줄 위치를 정하는 것은 목록 하나이고(레이아웃 그룹을 같이 두면 빌드 전 검사가 막습니다), 셀은 상태를 갖지 않아 재사용된 셀에 앞 줄의 선택이 남지 않습니다. 장비 탭 10,000줄을 처음 그리는 데 전에는 에디터가 멈췄고 지금은 약 2ms입니다.
 - 입력 차단(`InputBlocker`)은 참조 카운트와 스코프 해제로, 창을 여는 동안과 화면 전환 중에 걸립니다. 모달이 떠 있으면 키보드 이동도 막습니다. 차단막이 켜진 그 프레임의 틈(새 그래픽은 그려지기 전 레이캐스트에 안 잡힘)은 "UI 버튼 클릭은 한 프레임에 하나"(`UIButton`) 규칙이 막습니다. 창이 하나도 없을 때 뒤로가기는 종료 확인창입니다. 모달이 막 뜬 뒤 더블탭 간격 동안의 바깥 터치는 닫기로 받지 않아서, 여는 버튼을 두 번 눌러도 팝업이 바로 닫히지 않습니다.
 
-([UIRoot.cs](Assets/Scripts/UI/Core/UIRoot.cs), [WindowManager.cs](Assets/Scripts/UI/Core/WindowManager.cs), [WindowOptions.cs](Assets/Scripts/UI/Core/WindowOptions.cs), [UIButton.cs](Assets/Scripts/UI/Core/UIButton.cs), [ToastService.cs](Assets/Scripts/UI/Toast/ToastService.cs), [DialogService.cs](Assets/Scripts/UI/Dialog/DialogService.cs), [TabBarPresenter.cs](Assets/Scripts/UI/Tabs/TabBarPresenter.cs), [ContentUnlocks.cs](Assets/Scripts/Game/Progress/ContentUnlocks.cs))
+([UIRoot.cs](Assets/Scripts/UI/Core/UIRoot.cs), [WindowManager.cs](Assets/Scripts/UI/Core/WindowManager.cs), [WindowOptions.cs](Assets/Scripts/UI/Core/WindowOptions.cs), [UIButton.cs](Assets/Scripts/UI/Core/UIButton.cs), [RecyclingList.cs](Assets/Scripts/UI/Core/RecyclingList.cs), [ToastService.cs](Assets/Scripts/UI/Toast/ToastService.cs), [DialogService.cs](Assets/Scripts/UI/Dialog/DialogService.cs), [TabBarPresenter.cs](Assets/Scripts/UI/Tabs/TabBarPresenter.cs), [ContentUnlocks.cs](Assets/Scripts/Game/Progress/ContentUnlocks.cs))
 
 ---
 
@@ -309,7 +310,7 @@ flowchart LR
 
 ## 테스트와 검증
 
-- **EditMode 테스트 694개**(`Assets/Tests/EditMode/`): 지금 수치에서 통과하는지가 아니라 불변식과 극단값을 봅니다. 예: 기대 시각을 오차 0으로 비교, 단계보다 짧은 공격 간격, 이동 속도 1e6에서도 몸을 통과하지 않음, HP·데미지 1e30, 전투 중 할당 0, 흐름의 정확한 대기와 무작위 데이터 장시간 진행, 창 스택의 로드 순서 뒤바뀜, 진행도 교체 뒤 화면 일치, 서버 명령의 무작위 장시간(지연·유실·재시도), 어셈블리 경계(참조 방향, 공개 면, 개발자 도구가 쓰는 internal을 IL로).
+- **EditMode 테스트 715개**(`Assets/Tests/EditMode/`): 지금 수치에서 통과하는지가 아니라 불변식과 극단값을 봅니다. 예: 기대 시각을 오차 0으로 비교, 단계보다 짧은 공격 간격, 이동 속도 1e6에서도 몸을 통과하지 않음, HP·데미지 1e30, 전투 중 할당 0, 흐름의 정확한 대기와 무작위 데이터 장시간 진행, 창 스택의 로드 순서 뒤바뀜, 진행도 교체 뒤 화면 일치, 서버 명령의 무작위 장시간(지연·유실·재시도), 어셈블리 경계(참조 방향, 공개 면, 개발자 도구가 쓰는 internal을 IL로).
 - **프레임률 무관**: 같은 세이브로 30fps, 120fps, 렉을 섞은 실행, 애니메이터를 끈 실행의 처치·타격 시각과 스테이지 입장 시각이 같습니다. 전투 루프(`SimulationLoop`)가 Unity를 모르는 순수 C#이라, 씬·뷰 없이 실제 게임 데이터로 같은 전투를 돌리는 헤드리스 실행이 이것을 테스트로 확인합니다(정지를 처음 재현한 세이브와 시드로 1500초 진행 포함). 헤드리스 기록은 에디터 플레이 기록과 비트 단위로 같습니다.
 - **실기기**: Android(Galaxy S24 Ultra) 개발 빌드에 adb로 설치해 화면 캡처, 실제 터치·뒤로가기 키, logcat으로 확인합니다. 가챠(4차)는 아직 실기기에서 확인하지 않았습니다(사본 에디터 플레이와 Windows·Android 릴리스 빌드까지).
 
@@ -334,6 +335,10 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 ### 불완전한 세이브가 진행도를 덮어씀
 `{"gold":5}`처럼 일부가 빠진 세이브가 레벨 1로 로드되고, 종료할 때 그대로 저장돼 원래 진행도가 사라졌습니다.
 → 변환 전 검사(`SaveDataValidator`)와 "읽을 수 없으면 멈추고 원본 보존"으로 바꿨습니다. 변조한 입력 30만 건에서 검사를 통과한 뒤 값이 달라진 경우는 0건이었습니다.
+
+### 할당 0 시험이 언제나 통과함
+창 연출과 레드닷 판정의 "할당 0" 시험이 `GC.GetAllocatedBytesForCurrentThread()`의 차이를 0과 비교했습니다. 목록 측정에서 할당이 줄 수와 상관없이 늘 0으로 나와 확인해 보니, 이 Unity 런타임(Mono)에서 그 함수는 101KB를 할당해도 0을 돌려줬습니다. 두 시험은 아무것도 재지 못하고 있었습니다.
+→ 전투의 할당 시험처럼 Unity 프로파일러 기록기(`Is.Not.AllocatingGCMemory()`)로 바꿨고(둘 다 통과, 코드는 실제로 할당하지 않았습니다), 시험 어셈블리의 IL에서 그 함수를 부르는 곳을 구조 테스트가 막습니다.
 
 ### 판정 몸 위치 보정
 <img width="1024" height="618" alt="Image" src="https://github.com/user-attachments/assets/e99a215c-97a8-446f-aa05-3ed365a8e1bb" />

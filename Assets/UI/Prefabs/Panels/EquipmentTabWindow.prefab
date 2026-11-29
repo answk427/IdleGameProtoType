@@ -9,8 +9,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2170573417067055097}
-  - component: {fileID: 6379961135233116934}
-  - component: {fileID: 9172717595018188242}
   m_Layer: 0
   m_Name: Content
   m_TagString: Untagged
@@ -37,46 +35,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 1}
---- !u!114 &6379961135233116934
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 915342733395147476}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 59f8146938fff824cb5fd77236b75775, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.VerticalLayoutGroup
-  m_Padding:
-    m_Left: 0
-    m_Right: 0
-    m_Top: 0
-    m_Bottom: 0
-  m_ChildAlignment: 0
-  m_Spacing: 8
-  m_ChildForceExpandWidth: 1
-  m_ChildForceExpandHeight: 0
-  m_ChildControlWidth: 1
-  m_ChildControlHeight: 1
-  m_ChildScaleWidth: 0
-  m_ChildScaleHeight: 0
-  m_ReverseArrangement: 0
---- !u!114 &9172717595018188242
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 915342733395147476}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3245ec927659c4140ac4f8d17403cc18, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.ContentSizeFitter
-  m_HorizontalFit: 0
-  m_VerticalFit: 2
 --- !u!1 &1678216323611098861
 GameObject:
   m_ObjectHideFlags: 0
@@ -89,6 +47,7 @@ GameObject:
   - component: {fileID: 24567917822029845}
   - component: {fileID: 4155752927974789497}
   - component: {fileID: 3212315246858651053}
+  - component: {fileID: 8365061161143843479}
   m_Layer: 0
   m_Name: ScrollView
   m_TagString: Untagged
@@ -184,6 +143,25 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &8365061161143843479
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1678216323611098861}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b43ff1a7098f7614d8a3769113210ccb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::RecyclingList
+  rowHeight: 84
+  spacing: 8
+  padding:
+    m_Left: 0
+    m_Right: 0
+    m_Top: 0
+    m_Bottom: 0
 --- !u!1 &4375618885839847602
 GameObject:
   m_ObjectHideFlags: 0
@@ -423,7 +401,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: IdleGameProtoType.UI::EquipmentTabWindow
   dimColor: {r: 0, g: 0, b: 0, a: 0.6}
   totalText: {fileID: 1586811898113184543}
-  listContent: {fileID: 2170573417067055097}
+  list: {fileID: 8365061161143843479}
   itemPrefab: {fileID: 4256101400387826090, guid: 762ec3c516bf5614683f9b6c4d6f7324, type: 3}
 --- !u!1 &8519310138188615545
 GameObject:

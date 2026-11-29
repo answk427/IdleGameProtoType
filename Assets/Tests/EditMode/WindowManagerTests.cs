@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints; // AllocatingGCMemory(할당 0 시험)
 using UnityEngine.UI;
+using Is = NUnit.Framework.Is;
 using Object = UnityEngine.Object;
 
 // WindowManager의 스택 규칙(docs/UI_DESIGN.md 6-4): 스택 = [로드된 창: 구분 순, 같은 구분은 열린 순] + [로드 중인 창].
@@ -779,11 +781,10 @@ public class WindowManagerTests
         windows.Open<TestPopupAWindow>(new TestPopupAArgs());
         Frame(0.01f); // 처음 한 번은 뺀다
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 30; i++) Frame(0.01f);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.AreEqual(0, allocated);
+        Assert.That(() =>
+        {
+            for (int i = 0; i < 30; i++) Frame(0.01f);
+        }, UnityEngine.TestTools.Constraints.Is.Not.AllocatingGCMemory());
         Assert.That(AlphaOf<TestPopupAWindow>(), Is.GreaterThan(0f).And.LessThan(1f), "아직 움직이는 중에 쟀다");
     }
 

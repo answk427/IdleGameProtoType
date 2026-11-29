@@ -98,6 +98,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - `UIRoot` 준비는 두 단계: `Prepare(화면 설정)`(창 시스템, 항상), `BindGame(game, presentation, serverCommands)`(시작에 성공했을 때만. 실패하면 대신 `ShowSaveError`: 고른 복구가 창의 결과, 통하면 그 뒤에 `BindGame`). 뒤로가기는 `BackNavigator` 하나.
 - **창은 `Update`를 쓰지 않는다**(숨겨도 돈다). 매 프레임 값은 Presenter의 `Tick()`이고, Tick 예외는 창마다·프레임 할 일마다 격리된다(C4).
 - **창 전환 연출은 그림만 바꾼다**(UI_DESIGN 10-9): 열기·닫기·결과·스택·입력은 즉시, 그림만 보임 진행을 따라 `WindowManager.Tick`이 화면 시간으로 움직인다. 모양은 프리팹 루트의 선택 컴포넌트 `WindowTransition`(없으면 즉시). 탭(Exclusive) 창에는 두지 않는다(창 목록 검사).
+- **긴 목록은 재사용 스크롤 `RecyclingList`**(ScrollRect와 같은 오브젝트, 고정 높이 세로, 계산은 순수 C# `ListLayout`, UI_DESIGN 10-10): 셀은 화면에 걸리는 만큼만 만든다. 줄 위치의 주인은 그것 하나라 Content에 레이아웃 그룹·크기 맞춤을 두지 않는다(창 목록 검사). 셀은 상태를 갖지 않고 bind가 그 줄의 값을 전부 쓴다(줄의 값은 창이 든다, 바뀐 줄은 `Rebind`). 갱신 신호는 `ScrollRect.onValueChanged` 하나.
 - `InputBlocker`는 참조 카운트 입력 차단. **코루틴 지역변수로 `using`하지 말 것**(끊기면 안 풀림, `FadeController` 참고). 스피너의 모양은 프리팹 `InputSpinner`(`UIRoot`가 참조).
 - **화면 UI의 모든 버튼은 `UIButton`이다**(그냥 `Button`을 쓰지 않는다, 코드로 만드는 버튼도. `UIButtonTests`가 UI 프리팹과 씬을 훑는다). `Available = false`는 모양만 불가(클릭은 전달 → 실패 이유 토스트). 정말 눌리면 안 될 때만 `interactable`을 끈다.
 - **명령이 실패하면 Presenter가 결과의 이유로 문장을 만들어 토스트로 알린다**(성공은 알리지 않는다). 숫자 뒤 조사가 바뀌지 않게 "Lv.N부터"처럼 쓴다. 확인창은 `await dialogs.Confirm(...)`(Presenter는 `IDialogService`를 받는다). System 구분 창의 확인은 창 안의 단계다(확인창은 Popup이라 그 밑에 깔린다, UI_DESIGN 10-8).
@@ -147,7 +148,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 
 ## 작업 시 주의사항
 
-- **테스트는 작성해도 된다**(2026-11-23 합의 변경). 반복해서 쓸 검증은 `Assets/Tests/EditMode/`에 둔다. 테스트가 GameObject에 붙일 MonoBehaviour는 `Assets/Tests/Support/`(EditMode 어셈블리의 MonoBehaviour는 "editor script"로 거부된다). 지금 수치가 아니라 불변식과 극단값을 확인한다. 일회성 측정 스크립트는 저장소에 넣지 않고 쓰고 지운다.
+- **테스트는 작성해도 된다**(2026-11-23 합의 변경). 반복해서 쓸 검증은 `Assets/Tests/EditMode/`에 둔다. 테스트가 GameObject에 붙일 MonoBehaviour는 `Assets/Tests/Support/`(EditMode 어셈블리의 MonoBehaviour는 "editor script"로 거부된다). 지금 수치가 아니라 불변식과 극단값을 확인한다. 일회성 측정 스크립트는 저장소에 넣지 않고 쓰고 지운다. **할당 0 시험은 Unity 기록기 `Is.Not.AllocatingGCMemory()`로 잰다**(`GC.GetAllocatedBytesForCurrentThread`는 이 런타임에서 늘 0이라 구조 테스트가 막는다, UI_DESIGN 10-10).
 - **`git commit`은 사용자가 그 턴에 명시적으로 지시했을 때만.**
 - 일부 `.cs` 파일은 CP949(EUC-KR) 인코딩 — UTF-8로 Edit/Write하면 한글 주석이 깨질 수 있다(새로 작성하는 파일은 UTF-8로 써도 된다).
 - IData 구현 클래스의 필드/프로퍼티를 리네임하는 작업은 반드시 위 "직렬화 함정"을 먼저 확인하고 `.asset` 데이터와의 정합성을 같이 맞출 것.

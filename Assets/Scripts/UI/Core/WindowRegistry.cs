@@ -18,7 +18,8 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
         return awaitable;
     }
 
-    // 목록 검사: 빈 칸, 같은 창이 두 번, windowTypes 중 프리팹이 없는 창, 프리팹의 전환 연출(값, 탭에는 두지 않음).
+    // 목록 검사: 빈 칸, 같은 창이 두 번, windowTypes 중 프리팹이 없는 창, 프리팹의 전환 연출(값, 탭에는 두지 않음),
+    // 프리팹 안 재사용 목록의 구성(RecyclingList: 값, 세로 스크롤, Content에 레이아웃 그룹 없음).
     // 비어 있으면 정상(UIRoot.CollectReferenceErrors가 부른다. 씬 구성 검사라 빌드를 막는다).
     public void CollectErrors(IEnumerable<Type> windowTypes, List<string> errors)
     {
@@ -32,6 +33,7 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
             }
             if (!seen.Add(prefabs[i].GetType())) errors.Add($"[WindowRegistry] {name}: {prefabs[i].GetType().Name}이(가) 두 번 있습니다.");
             CollectTransitionErrors(prefabs[i], errors);
+            CollectListErrors(prefabs[i], errors);
         }
 
         foreach (Type type in windowTypes)
@@ -50,6 +52,13 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
         if (prefab.Options.Stack == WindowStackMode.Exclusive)
             errors.Add($"[WindowRegistry] {owner}: 탭(Exclusive) 창에는 전환 연출(WindowTransition)을 두지 않습니다.");
         transition.CollectErrors(owner, errors);
+    }
+
+    // 줄 위치의 주인은 RecyclingList 하나다(docs/UI_DESIGN.md 10-10). 구성이 틀리면 목록이 비어 보이거나 줄이 겹친다.
+    private static void CollectListErrors(UIWindow prefab, List<string> errors)
+    {
+        foreach (RecyclingList list in prefab.GetComponentsInChildren<RecyclingList>(true))
+            list.CollectErrors($"[WindowRegistry] {prefab.GetType().Name}/{list.name}", errors);
     }
 
     private UIWindow Find(Type windowType)

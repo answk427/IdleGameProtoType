@@ -326,6 +326,39 @@ public class ArchitectureTests
         Assert.IsTrue(sinkSeen, "이 검사가 실제로 IL을 읽는지: 로그 받는 쪽(UnityLogSink)은 Debug.Log를 부른다");
     }
 
+    // ── 시험의 할당 측정 ─────────────────────────────────
+
+    // 할당 0 시험은 Unity의 기록기(UnityEngine.TestTools.Constraints.Is.Not.AllocatingGCMemory, 프로파일러 "GC.Alloc")로 잰다.
+    // 이 프로젝트의 Unity 런타임(6000.4, Mono)에서 GC.GetAllocatedBytesForCurrentThread는 101KB를 할당해도 0을 돌려줬다
+    // (2026-11-29 사본 에디터에서 같은 할당을 두 방법으로 잼: 0 / 기록기 표본 1,011). 그것으로 잰 "할당 0" 시험은 언제나 통과해서
+    // 아무것도 지키지 못한다(U4의 창 연출 Tick, 레드닷 판정 시험이 그랬다, docs/UI_DESIGN.md 10-10).
+    [Test]
+    public void AllocationTests_UseTheUnityRecorder_NotTheThreadCounter()
+    {
+        Assembly tests = typeof(ArchitectureTests).Assembly;
+        MethodInfo threadCounter = typeof(GC).GetMethod(nameof(GC.GetAllocatedBytesForCurrentThread));
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        bool recorderSeen = false;
+        foreach (Type type in tests.GetTypes())
+        {
+            IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+            foreach (MethodBase method in bodies)
+            {
+                foreach (MemberInfo member in ReferencedMembers(method, unreadable))
+                {
+                    if (!(member is MethodInfo called)) continue;
+                    if (called == threadCounter) violations.Add($"{type.FullName}.{method.Name}");
+                    if (called.Name == "AllocatingGCMemory" && called.DeclaringType?.Namespace == "UnityEngine.TestTools.Constraints") recorderSeen = true;
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "할당은 Is.Not.AllocatingGCMemory()로 잰다(GC.GetAllocatedBytesForCurrentThread는 이 런타임에서 늘 0):\n" + string.Join("\n", violations));
+        Assert.IsTrue(recorderSeen, "이 검사가 실제로 IL을 읽는지: 전투의 할당 0 시험은 기록기를 쓴다");
+    }
+
     // ── 설정의 원천 ──────────────────────────────────────
 
     // 고정 단계 길이와 한 프레임 상한은 정의(SimClock.StandardStepLength, SimulationLoop.StandardMaxFrameSeconds)다. 엔진 설정
