@@ -18,7 +18,8 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
         return awaitable;
     }
 
-    // 목록 검사: 빈 칸, 같은 창이 두 번, windowTypes 중 프리팹이 없는 창. 비어 있으면 정상(UIRoot.CollectReferenceErrors가 부른다).
+    // 목록 검사: 빈 칸, 같은 창이 두 번, windowTypes 중 프리팹이 없는 창, 프리팹의 전환 연출(값, 탭에는 두지 않음).
+    // 비어 있으면 정상(UIRoot.CollectReferenceErrors가 부른다. 씬 구성 검사라 빌드를 막는다).
     public void CollectErrors(IEnumerable<Type> windowTypes, List<string> errors)
     {
         var seen = new HashSet<Type>();
@@ -30,12 +31,25 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
                 continue;
             }
             if (!seen.Add(prefabs[i].GetType())) errors.Add($"[WindowRegistry] {name}: {prefabs[i].GetType().Name}이(가) 두 번 있습니다.");
+            CollectTransitionErrors(prefabs[i], errors);
         }
 
         foreach (Type type in windowTypes)
         {
             if (!seen.Contains(type)) errors.Add($"[WindowRegistry] {name}에 {type.Name}의 프리팹이 없습니다. 창 프리팹을 목록에 더하세요.");
         }
+    }
+
+    // 탭(Exclusive) 창에는 연출을 두지 않는다: 탭 전환은 즉시여야 하고, 옛 탭의 잔상이 새 탭과 겹친다(docs/UI_DESIGN.md 10-9).
+    private static void CollectTransitionErrors(UIWindow prefab, List<string> errors)
+    {
+        var transition = prefab.GetComponent<WindowTransition>();
+        if (transition == null) return;
+
+        string owner = prefab.GetType().Name;
+        if (prefab.Options.Stack == WindowStackMode.Exclusive)
+            errors.Add($"[WindowRegistry] {owner}: 탭(Exclusive) 창에는 전환 연출(WindowTransition)을 두지 않습니다.");
+        transition.CollectErrors(owner, errors);
     }
 
     private UIWindow Find(Type windowType)

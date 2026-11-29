@@ -18,6 +18,9 @@ using UnityEngine;
 // - 창 내용의 자리는 창의 영역(WindowOptions.Region)이고 사각형은 UIRoot가 준다(regionOf: 안전 영역, HUD의 탭 내용 영역).
 //   열 때마다 맞추고, 안전 영역이 바뀌면 UIRoot가 RefreshRegions를 부른다.
 // - 모달이 보인 뒤 더블탭 간격(UITimingSettings.DoubleTapIntervalSeconds) 안의 바깥 터치로는 닫지 않는다(더블탭의 둘째 탭이 방금 뜬 딤에 떨어져 바로 닫히던 것).
+// - 전환 연출은 그림만 바꾼다(docs/UI_DESIGN.md 10-9). 열기·닫기·결과·스택·입력은 지금처럼 즉시 정하고, 창의 그림은
+//   보임 진행(WindowHost.Progress)을 따라 Tick에서 화면 시간으로 움직인다. 닫힌 창은 스택에서 바로 빠지고 잔상만 남는다
+//   (입력을 받지 않고, 마지막 정렬 순서를 그대로 쓴다). 딤의 입력은 논리상 맨 위 모달을, 그림은 그 창의 보이는 정도(같은 곡선)를 따른다.
 public sealed class WindowManager : IDisposable
 {
     private readonly Transform root;
@@ -37,7 +40,12 @@ public sealed class WindowManager : IDisposable
 
     private readonly ReactiveProperty<bool> hasModal = new ReactiveProperty<bool>();
 
+    // 보임 진행이 움직이는 창(열리는 중, 닫힌 창의 잔상). Tick이 화면 시간으로 진행시킨다.
+    private readonly List<WindowHost> animating = new List<WindowHost>();
+
     private Entry topModal;
+    // 맨 위 모달이 없을 때 딤의 그림을 가진, 사라지는 중인 모달의 잔상(입력은 이미 꺼짐). 없으면 null.
+    private WindowHost dimFading;
     private bool isDisposed;
 
     // 열기 요청 순번. Exclusive가 "먼저 요청된 창"을 가리는 데 쓴다(스택 안의 위치는 구분 순이라 요청 순서가 아니다).
@@ -180,6 +188,8 @@ public sealed class WindowManager : IDisposable
                 Debug.LogException(e, entry.Host != null && entry.Host.IsAlive ? entry.Host.View : null);
             }
         }
+
+        AdvanceTransitions();
     }
 
     public void Dispose()
@@ -187,6 +197,12 @@ public sealed class WindowManager : IDisposable
         if (isDisposed) return;
         isDisposed = true;
         CloseEvery(WindowStatus.Cancelled);
+
+        // 스택 밖의 잔상(이미 닫힌 창)도 남기지 않는다.
+        foreach (WindowHost host in animating) host.Hide();
+        animating.Clear();
+        dimFading = null;
+        dim.Hide();
     }
 
     private void Begin(Entry entry, object args)
@@ -247,7 +263,7 @@ public sealed class WindowManager : IDisposable
             // 로드 중에 받은 닫기 기준을, 구분을 처음부터 알았던 것처럼 적용한다(CloseBelow).
             if (entry.ClosesOnLoad(options.Band))
             {
-                host.Hide(); // 새로 만든 창은 보이는 채로 생긴다. 다시 쓰는 창은 이미 숨어 있다.
+                host.Hide(); // 새로 만든 창은 보이는 채로 생긴다. 다시 쓰는 창은 숨었거나, 지난번의 잔상이 남았으면 지금 지운다.
                 Close(entry, WindowStatus.Dismissed);
                 return;
             }
@@ -268,7 +284,8 @@ public sealed class WindowManager : IDisposable
             PlaceByBand(entry);
 
             host.Place(regionOf(options.Region));
-            host.Show();
+            host.Reveal(screenTime());
+            Track(host);
             Reorder();
             host.View.NotifyOpening();
 
@@ -302,6 +319,7 @@ public sealed class WindowManager : IDisposable
     {
         if (entry.State == WindowState.Closed) return;
         entry.State = WindowState.Closed;
+        bool wasTopModal = entry == topModal;
 
         windows.Remove(entry);
         entry.ReleaseInput();
@@ -316,7 +334,17 @@ public sealed class WindowManager : IDisposable
             Debug.LogException(e);
         }
 
-        entry.Host?.Hide();
+        // 논리 상태는 여기서 끝났다. 그림만 잔상으로 사라진다(연출이 없거나 창 관리자가 끝나는 중이면 바로 숨긴다).
+        if (entry.Host != null)
+        {
+            if (isDisposed) entry.Host.Hide();
+            else
+            {
+                entry.Host.Conceal(screenTime());
+                Track(entry.Host);
+                if (wasTopModal && entry.Host.IsAnimating) dimFading = entry.Host;
+            }
+        }
         entry.Cancellation.Cancel();
         Reorder();
 
@@ -372,10 +400,48 @@ public sealed class WindowManager : IDisposable
             if (entry.Options.Modal && (topModal == null || entry.Host.Order >= topModal.Host.Order)) topModal = entry;
         }
 
-        if (topModal != null) dim.Show(UISort.DimOrder(topModal.Host.Order), topModal.Host.View.DimColor);
-        else dim.Hide();
+        if (topModal != null) dimFading = null; // 딤은 새 맨 위 모달로 옮겨 간다
+        RefreshDim();
 
         hasModal.Value = topModal != null;
+    }
+
+    // ── 전환 연출 ───────────────────────────────────────────
+
+    private void Track(WindowHost host)
+    {
+        if (host.IsAnimating && !animating.Contains(host)) animating.Add(host);
+    }
+
+    // 움직이는 창만 본다(할당 없음). 다 움직인 창은 목록에서 빠진다.
+    private void AdvanceTransitions()
+    {
+        if (animating.Count == 0) return;
+
+        float now = screenTime();
+        for (int i = animating.Count - 1; i >= 0; i--)
+        {
+            if (!animating[i].Advance(now)) animating.RemoveAt(i);
+        }
+        RefreshDim();
+    }
+
+    // 딤: 입력은 논리상 맨 위 모달이 있을 때만 막고, 그림의 투명도는 딤을 가진 창(맨 위 모달, 없으면 사라지는 중인 그 잔상)의
+    // 보이는 정도를 따른다(창의 그림과 같은 곡선). 잔상이 다 사라지면 딤도 숨는다.
+    private void RefreshDim()
+    {
+        if (dimFading != null && (!dimFading.IsAlive || !dimFading.IsAnimating)) dimFading = null;
+
+        WindowHost owner = topModal != null ? topModal.Host : dimFading;
+        if (owner == null || !owner.IsAlive)
+        {
+            dim.Hide();
+            return;
+        }
+
+        Color color = owner.View.DimColor;
+        color.a *= owner.Visibility;
+        dim.Show(UISort.DimOrder(owner.Order), color, blocksInput: topModal != null);
     }
 
     // ── 내부 타입 ───────────────────────────────────────────

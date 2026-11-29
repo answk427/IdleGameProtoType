@@ -601,4 +601,224 @@ public class WindowManagerTests
         a.Close();
         Assert.AreEqual(PopupBand - 1, Dim.sortingOrder, "B가 깊이 0으로 내려온다");
     }
+
+    // ── 전환 연출 (docs/UI_DESIGN.md 10-9) ──────────────────
+    // 논리 상태(열림, 결과, 스택, 입력)는 즉시, 그림만 보임 진행을 따라 화면 시간으로 움직인다. 연출이 없는 창은 전과 같다.
+
+    private const float DefaultDimAlpha = 0.6f; // UIWindow의 딤 색 기본값
+
+    private WindowTransition AddTransition<TWindow>(float openSeconds, float closeSeconds, float hiddenScale = 0.5f, float hiddenAlpha = 0f)
+        where TWindow : UIWindow
+    {
+        GameObject prefab = prefabObjects.Find(p => p.name == typeof(TWindow).Name);
+        var transition = prefab.AddComponent<WindowTransition>();
+        var serialized = new UnityEditor.SerializedObject(transition);
+        serialized.FindProperty("openSeconds").floatValue = openSeconds;
+        serialized.FindProperty("closeSeconds").floatValue = closeSeconds;
+        serialized.FindProperty("hiddenScale").floatValue = hiddenScale;
+        serialized.FindProperty("hiddenAlpha").floatValue = hiddenAlpha;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        return transition;
+    }
+
+    private TWindow ViewOf<TWindow>() where TWindow : UIWindow => CanvasOf<TWindow>().GetComponentInChildren<TWindow>(true);
+    private float AlphaOf<TWindow>() where TWindow : UIWindow => ViewOf<TWindow>().GetComponent<CanvasGroup>().alpha;
+    private float ScaleOf<TWindow>() where TWindow : UIWindow => ViewOf<TWindow>().transform.localScale.x;
+    private bool IsDrawn<TWindow>() where TWindow : UIWindow => CanvasOf<TWindow>().enabled;
+    private bool TakesInput<TWindow>() where TWindow : UIWindow => CanvasOf<TWindow>().GetComponent<GraphicRaycaster>().enabled;
+    private bool DimTakesInput => Dim.GetComponent<GraphicRaycaster>().enabled;
+    private float DimAlpha => Dim.GetComponentInChildren<Image>(true).color.a;
+
+    // 한 프레임: 화면 시간을 밀고 Tick.
+    private void Frame(float seconds)
+    {
+        now += seconds;
+        windows.Tick();
+    }
+
+    [Test]
+    public void Transition_Open_IsOpenAtOnce_PictureFollowsScreenTime()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 0.2f, closeSeconds: 0.1f, hiddenScale: 0.5f, hiddenAlpha: 0f);
+        WindowHandle handle = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+
+        Assert.AreEqual(1, presentersCreated, "열기는 바로 끝난다(Presenter가 있다)");
+        Assert.IsTrue(TakesInput<TestPopupAWindow>(), "입력은 바로 받는다");
+        Assert.IsTrue(IsDrawn<TestPopupAWindow>());
+        Assert.AreEqual(0f, AlphaOf<TestPopupAWindow>(), 1e-6, "숨은 자리에서 시작한다(한 프레임도 다 보인 채로 그리지 않는다)");
+        Assert.AreEqual(0.5f, ScaleOf<TestPopupAWindow>(), 1e-6);
+
+        Frame(0.1f);
+        float half = AlphaOf<TestPopupAWindow>();
+        Assert.That(half, Is.GreaterThan(0.5f).And.LessThan(1f), "감속 곡선: 시간의 절반에 절반보다 많이 보인다");
+
+        Frame(0.1f);
+        Assert.AreEqual(1f, AlphaOf<TestPopupAWindow>(), 1e-6);
+        Assert.AreEqual(1f, ScaleOf<TestPopupAWindow>(), 1e-6, "다 보이면 원래 크기");
+        Assert.IsFalse(IsClosed(handle));
+    }
+
+    [Test]
+    public void Transition_Close_ResultAndStackAtOnce_AfterimageTakesNoInput_ThenHides()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 0.2f, closeSeconds: 0.1f);
+        WindowHandle panel = windows.Open<TestPanelWindow>(new TestPanelArgs());
+        WindowHandle popup = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        Frame(0.2f);
+
+        windows.Back();
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(popup), "결과는 닫기 요청 때 바로 온다");
+        Assert.IsFalse(windows.HasModal.Value, "스택에서 바로 빠졌다");
+        Assert.IsFalse(TakesInput<TestPopupAWindow>(), "잔상은 입력을 받지 않는다");
+        Assert.IsTrue(IsDrawn<TestPopupAWindow>(), "그림은 아직 남아 있다");
+
+        windows.Back();
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(panel), "잔상은 뒤로가기를 받지 않는다: 다음 창이 받는다");
+
+        Frame(0.05f);
+        Assert.IsTrue(IsDrawn<TestPopupAWindow>());
+        Assert.That(AlphaOf<TestPopupAWindow>(), Is.GreaterThan(0f).And.LessThan(1f));
+        Frame(0.05f);
+        Assert.IsFalse(IsDrawn<TestPopupAWindow>(), "진행이 0에 닿으면 그림을 끈다");
+    }
+
+    [Test]
+    public void Transition_ReopenWhileClosing_ContinuesFromWhereItWas()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 0.2f, closeSeconds: 0.2f);
+        WindowHandle first = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        Frame(0.2f);
+        first.Close();
+        Frame(0.1f); // 진행 0.5
+        float during = AlphaOf<TestPopupAWindow>();
+
+        WindowHandle second = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+
+        Assert.IsFalse(IsClosed(second));
+        Assert.AreEqual(2, presentersCreated, "다시 연 것은 새 열기다(새 Presenter)");
+        Assert.IsTrue(TakesInput<TestPopupAWindow>());
+        Assert.AreEqual(during, AlphaOf<TestPopupAWindow>(), 1e-6, "그 자리의 진행에서 방향만 바뀐다(튀지 않는다)");
+        Frame(0.1f);
+        Assert.AreEqual(1f, AlphaOf<TestPopupAWindow>(), 1e-6, "남은 거리(0.5)만큼만 걸린다");
+    }
+
+    [Test]
+    public void WindowWithoutTransition_ShowsAndHidesAtOnce_AsBefore()
+    {
+        WindowHandle popup = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
+        Assert.IsTrue(IsDrawn<TestPopupBWindow>());
+        Assert.IsTrue(TakesInput<TestPopupBWindow>());
+
+        windows.Back();
+
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(popup));
+        Assert.IsFalse(IsDrawn<TestPopupBWindow>(), "연출이 없으면 바로 숨는다");
+        Assert.IsFalse(TakesInput<TestPopupBWindow>());
+        Assert.IsFalse(Dim.enabled);
+    }
+
+    [Test]
+    public void Transition_Dim_InputFollowsTheStack_PictureFollowsTheOwnersProgress()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 0.2f, closeSeconds: 0.2f);
+
+        windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        Assert.IsTrue(DimTakesInput, "모달이 열리면 딤이 바로 밑을 막는다");
+        Assert.AreEqual(0f, DimAlpha, 1e-6, "그림은 창과 함께 나타난다");
+        Frame(0.2f);
+        Assert.AreEqual(DefaultDimAlpha, DimAlpha, 1e-5);
+
+        windows.Back();
+        Assert.IsFalse(DimTakesInput, "닫으면 입력은 바로 푼다(잔상 밑이 눌린다)");
+        Assert.IsTrue(Dim.enabled, "그림은 잔상과 함께 옅어진다");
+        Frame(0.1f);
+        Assert.That(DimAlpha, Is.GreaterThan(0f).And.LessThan(DefaultDimAlpha));
+        Assert.AreEqual(DefaultDimAlpha * AlphaOf<TestPopupAWindow>(), DimAlpha, 1e-5, "딤은 창의 그림과 같은 곡선으로 옅어진다(숨은 투명도 0인 창)");
+        Frame(0.1f);
+        Assert.IsFalse(Dim.enabled, "잔상이 다 사라지면 딤도 숨는다");
+    }
+
+    [Test]
+    public void Transition_TopModalCloses_DimMovesToTheModalBelowAtOnce()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 0.2f, closeSeconds: 0.2f);
+        windows.Open<TestPopupBWindow>(new TestPopupBArgs());
+        WindowHandle a = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        Frame(0.2f);
+
+        a.Close();
+
+        Assert.AreEqual(UISort.DimOrder(OrderOf<TestPopupBWindow>()), Dim.sortingOrder, "딤은 밑의 모달 바로 아래로 옮겨 간다");
+        Assert.IsTrue(DimTakesInput);
+        Assert.AreEqual(DefaultDimAlpha, DimAlpha, 1e-5, "밑의 모달은 다 보인 채라 딤도 그대로 진하다");
+        Assert.IsTrue(IsDrawn<TestPopupAWindow>(), "닫힌 창의 잔상은 위에서 사라지는 중");
+    }
+
+    [Test]
+    public void Transition_DisposeWhileClosing_HidesAtOnce()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 0.2f, closeSeconds: 0.2f);
+        WindowHandle a = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        Frame(0.2f);
+        a.Close();
+        Assert.IsTrue(IsDrawn<TestPopupAWindow>());
+
+        WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
+        windows.Dispose();
+
+        Assert.AreEqual(WindowStatus.Cancelled, StatusOf(b));
+        Assert.IsFalse(IsDrawn<TestPopupAWindow>(), "잔상도 남기지 않는다");
+        Assert.IsFalse(IsDrawn<TestPopupBWindow>());
+    }
+
+    // 움직이는 동안의 Tick은 할당이 없다(매 프레임 도는 길).
+    [Test]
+    public void Transition_TickWhileMoving_AllocatesNothing()
+    {
+        AddTransition<TestPopupAWindow>(openSeconds: 1f, closeSeconds: 1f);
+        windows.Open<TestPopupAWindow>(new TestPopupAArgs());
+        Frame(0.01f); // 처음 한 번은 뺀다
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 30; i++) Frame(0.01f);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.AreEqual(0, allocated);
+        Assert.That(AlphaOf<TestPopupAWindow>(), Is.GreaterThan(0f).And.LessThan(1f), "아직 움직이는 중에 쟀다");
+    }
+
+    // 창 목록 검사: 연출 값(시간 0 이상, 크기 > 0, 투명도 0~1)과 탭(Exclusive)에는 연출을 두지 않는 규칙. 빌드를 막는 검사다.
+    [Test]
+    public void Registry_RejectsBadTransitions_AndTransitionsOnTabs()
+    {
+        AddTransition<TestTabAWindow>(openSeconds: 0.1f, closeSeconds: 0.1f);
+        AddTransition<TestPopupAWindow>(openSeconds: -1f, closeSeconds: float.PositiveInfinity, hiddenScale: 0f, hiddenAlpha: 2f);
+        AddTransition<TestPopupBWindow>(openSeconds: 0f, closeSeconds: 0.1f);
+        var registry = ScriptableObject.CreateInstance<WindowRegistry>();
+        try
+        {
+            var serialized = new UnityEditor.SerializedObject(registry);
+            UnityEditor.SerializedProperty list = serialized.FindProperty("prefabs");
+            Type[] types = { typeof(TestTabAWindow), typeof(TestPopupAWindow), typeof(TestPopupBWindow) };
+            list.arraySize = types.Length;
+            for (int i = 0; i < types.Length; i++)
+            {
+                Type type = types[i];
+                list.GetArrayElementAtIndex(i).objectReferenceValue = prefabObjects.Find(p => p.name == type.Name).GetComponent(type);
+            }
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            var errors = new List<string>();
+            registry.CollectErrors(types, errors);
+
+            Assert.AreEqual(5, errors.Count, string.Join("\n", errors));
+            Assert.AreEqual(1, errors.FindAll(e => e.Contains("TestTabAWindow") && e.Contains("탭(Exclusive)")).Count);
+            Assert.AreEqual(4, errors.FindAll(e => e.Contains("TestPopupAWindow")).Count, "여는 시간, 닫는 시간, 크기, 투명도");
+            Assert.IsFalse(errors.Exists(e => e.Contains("TestPopupBWindow")), "0초는 '즉시'라 맞는 값이다");
+        }
+        finally
+        {
+            Object.DestroyImmediate(registry);
+        }
+    }
 }

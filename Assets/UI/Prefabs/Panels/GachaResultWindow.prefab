@@ -149,6 +149,8 @@ GameObject:
   - component: {fileID: 7508157510053553920}
   - component: {fileID: 7786852750456274538}
   - component: {fileID: 1682981946236606117}
+  - component: {fileID: 3818832974590856972}
+  - component: {fileID: 1093938806830350894}
   m_Layer: 0
   m_Name: GachaResultWindow
   m_TagString: Untagged
@@ -232,6 +234,34 @@ MonoBehaviour:
   pullsText: {fileID: 7072917469206901102}
   newMarkColor: {r: 1, g: 0.84705883, b: 0.3019608, a: 1}
   confirmButton: {fileID: 2331060040658152269}
+--- !u!225 &3818832974590856972
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4462446482699633102}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
+--- !u!114 &1093938806830350894
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4462446482699633102}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6ab7a24fa517e064a8a47b1b92b0e8f5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::WindowTransition
+  openSeconds: 0.15
+  closeSeconds: 0.1
+  hiddenScale: 0.92
+  hiddenAlpha: 0
 --- !u!1 &6910343288376728407
 GameObject:
   m_ObjectHideFlags: 0

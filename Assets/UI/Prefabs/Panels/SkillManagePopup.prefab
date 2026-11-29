@@ -470,6 +470,8 @@ GameObject:
   - component: {fileID: 5518137522391077668}
   - component: {fileID: 4954916695321530518}
   - component: {fileID: 168404692315274929}
+  - component: {fileID: 1789512116363078489}
+  - component: {fileID: 2713477924191940014}
   m_Layer: 0
   m_Name: SkillManagePopup
   m_TagString: Untagged
@@ -555,6 +557,34 @@ MonoBehaviour:
   listContent: {fileID: 7829192039096932751}
   listItemPrefab: {fileID: 7670146157467893163, guid: 9d51e94039679cf40af18cf5945dc405, type: 3}
   closeButton: {fileID: 604320430417656913}
+--- !u!225 &1789512116363078489
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6411371747505820267}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
+--- !u!114 &2713477924191940014
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6411371747505820267}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6ab7a24fa517e064a8a47b1b92b0e8f5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::WindowTransition
+  openSeconds: 0.15
+  closeSeconds: 0.1
+  hiddenScale: 0.92
+  hiddenAlpha: 0
 --- !u!1 &8026860539033110318
 GameObject:
   m_ObjectHideFlags: 0
