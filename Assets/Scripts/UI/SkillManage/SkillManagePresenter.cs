@@ -17,6 +17,7 @@ public sealed class SkillManagePresenter : IWindowPresenter
     private readonly Func<int, float> skillCooldownRatio;
     private readonly IWindowContext window;
     private readonly IToastService toasts;
+    private readonly UIText text;
 
     private readonly List<SkillRowModel> rows = new List<SkillRowModel>();
     private readonly Dictionary<int, SkillEntry> skillsById = new Dictionary<int, SkillEntry>();
@@ -30,7 +31,8 @@ public sealed class SkillManagePresenter : IWindowPresenter
         IReadOnlyList<SkillEntry> skills,
         Func<int, float> skillCooldownRatio,
         IWindowContext window,
-        IToastService toasts)
+        IToastService toasts,
+        UIText text)
     {
         this.view = view;
         this.session = session ?? throw new ArgumentNullException(nameof(session));
@@ -38,12 +40,15 @@ public sealed class SkillManagePresenter : IWindowPresenter
         this.skillCooldownRatio = skillCooldownRatio;
         this.window = window;
         this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
 
         foreach (SkillEntry entry in skills)
         {
             if (entry?.data == null) continue;
 
-            rows.Add(new SkillRowModel(entry.data.Id, entry.icon, entry.data.SkillName, $"Lv.{entry.data.RequiredLevel}"));
+            // 이름은 스킬 행이 아니라 화면 글 표에 있다(skill.<id>.name).
+            rows.Add(new SkillRowModel(entry.data.Id, entry.icon, text.Get(DataTextKeys.SkillName(entry.data.Id)),
+                text.Format(TextKeys.Common.Level, entry.data.RequiredLevel)));
             skillsById[entry.data.Id] = entry;
         }
 
@@ -115,7 +120,7 @@ public sealed class SkillManagePresenter : IWindowPresenter
         switch (session.LearnSkill(skillId))
         {
             case LearnSkillResult.LevelTooLow:
-                if (skillsById.TryGetValue(skillId, out SkillEntry entry)) toasts.Show(FormatLevelTooLow(entry.data.RequiredLevel));
+                if (skillsById.TryGetValue(skillId, out SkillEntry entry)) toasts.Show(FormatLevelTooLow(text, entry.data.RequiredLevel));
                 break;
             case LearnSkillResult.UnknownSkill:
                 UnityEngine.Debug.LogError($"[SkillManagePresenter] 게임 데이터에 없는 스킬입니다: {skillId}");
@@ -123,8 +128,8 @@ public sealed class SkillManagePresenter : IWindowPresenter
         }
     }
 
-    // "레벨 2가/3이"처럼 숫자에 따라 조사가 바뀌지 않게 "부터"를 쓴다.
-    public static string FormatLevelTooLow(int requiredLevel) => $"Lv.{requiredLevel}부터 배울 수 있습니다";
+    // "레벨 2가/3이"처럼 숫자에 따라 조사가 바뀌지 않게 "부터"를 쓴다(글 표의 글).
+    public static string FormatLevelTooLow(UIText text, int requiredLevel) => text.Format(TextKeys.Skill.LevelTooLow, requiredLevel);
 
     private void HandleSlotTapped(int slot)
     {

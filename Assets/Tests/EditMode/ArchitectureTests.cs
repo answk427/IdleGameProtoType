@@ -436,37 +436,156 @@ public class ArchitectureTests
         return type;
     }
 
-    private static IEnumerable<string> ServerOnlyUses(Type type, List<string> unreadable)
+    private static IEnumerable<string> ServerOnlyUses(Type type, List<string> unreadable) => UsesOf(type, ServerOnlyTypes, unreadable);
+
+    // 형식 하나가 targets(와 그 배열·제네릭)를 쓰는 곳: 필드·속성·반환형·인자의 형식과 IL이 참조하는 멤버.
+    private static IEnumerable<string> UsesOf(Type type, Type[] targets, List<string> unreadable)
     {
+        bool Is(Type t) => IsAnyOf(t, targets);
+
         foreach (FieldInfo field in type.GetFields(Declared))
-            if (IsServerOnly(field.FieldType)) yield return $"필드 {field.Name}";
+            if (Is(field.FieldType)) yield return $"필드 {field.Name}";
         foreach (PropertyInfo property in type.GetProperties(Declared))
-            if (IsServerOnly(property.PropertyType)) yield return $"속성 {property.Name}";
+            if (Is(property.PropertyType)) yield return $"속성 {property.Name}";
 
         IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
         foreach (MethodBase method in bodies)
         {
-            if (method is MethodInfo info && IsServerOnly(info.ReturnType)) yield return $"{method.Name} 반환형";
+            if (method is MethodInfo info && Is(info.ReturnType)) yield return $"{method.Name} 반환형";
             foreach (ParameterInfo parameter in method.GetParameters())
-                if (IsServerOnly(parameter.ParameterType)) yield return $"{method.Name} 인자 {parameter.Name}";
+                if (Is(parameter.ParameterType)) yield return $"{method.Name} 인자 {parameter.Name}";
 
             foreach (MemberInfo member in ReferencedMembers(method, unreadable))
             {
-                bool uses = member is Type referenced ? IsServerOnly(referenced)
-                    : IsServerOnly(member.DeclaringType)
-                      || (member is FieldInfo f && IsServerOnly(f.FieldType))
-                      || (member is MethodInfo m && (IsServerOnly(m.ReturnType) || m.GetParameters().Any(p => IsServerOnly(p.ParameterType))));
+                bool uses = member is Type referenced ? Is(referenced)
+                    : Is(member.DeclaringType)
+                      || (member is FieldInfo f && Is(f.FieldType))
+                      || (member is MethodInfo m && (Is(m.ReturnType) || m.GetParameters().Any(p => Is(p.ParameterType))));
                 if (uses) yield return $"{method.Name}: {member.DeclaringType?.Name}.{member.Name}";
             }
         }
     }
 
-    private static bool IsServerOnly(Type type)
+    private static bool IsAnyOf(Type type, Type[] targets)
     {
         if (type == null || type.IsGenericParameter) return false;
-        if (type.HasElementType) return IsServerOnly(type.GetElementType());
-        if (ServerOnlyTypes.Contains(type)) return true;
-        return type.IsGenericType && type.GetGenericArguments().Any(IsServerOnly);
+        if (type.HasElementType) return IsAnyOf(type.GetElementType(), targets);
+        if (targets.Contains(type)) return true;
+        return type.IsGenericType && type.GetGenericArguments().Any(argument => IsAnyOf(argument, targets));
+    }
+
+    // 화면 글 표(docs/UI_DESIGN.md 10-11)는 같은 엑셀·같은 데이터 한 벌을 지나지만 게임 쪽 데이터(GameData)에 싣지 않는다. 읽는 곳은
+    // 화면(UI: UIText), 조립 지점(앱), 게임 층의 데이터 한 벌(GameDataAssets, GameTables, GameDataChecks, 그 표 자신)뿐이다.
+    // 시뮬레이션·게임 규칙·뷰·가짜 서버·개발자 도구는 글을 모른다(로그·검사 메시지는 진단이라 표를 지나지 않는다).
+    private static readonly Type[] TextTableTypes = { typeof(TextData), typeof(TextDatabase) };
+
+    [Test]
+    public void TextTable_IsReadOnlyByTheScreenAndTheCompositionRoot()
+    {
+        var allowedInGame = new HashSet<Type> { typeof(GameDataAssets), typeof(GameTables), typeof(GameDataChecks), typeof(TextData), typeof(TextDatabase) };
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        bool screenSeen = false, appSeen = false;
+        foreach (Assembly assembly in new[] { Core, Simulation, GameLayer, View, UI, App, Tools, FakeServer })
+        {
+            foreach (Type type in assembly.GetTypes())
+            {
+                bool allowed = assembly == UI || assembly == App || (assembly == GameLayer && allowedInGame.Contains(OutermostType(type)));
+                foreach (string use in UsesOf(type, TextTableTypes, unreadable))
+                {
+                    if (OutermostType(type) == typeof(UIText)) screenSeen = true;
+                    if (OutermostType(type) == typeof(GameInitializer)) appSeen = true;
+                    if (!allowed) violations.Add($"{type.FullName}: {use}");
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL의 참조를 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "화면 글 표는 화면(UI)과 조립 지점만 읽는다(게임·시뮬레이션은 글을 모른다):\n" + string.Join("\n", violations));
+        Assert.IsTrue(screenSeen && appSeen, "이 검사가 실제로 IL을 읽는지: UIText는 표에서 글을 만들고, 조립 지점은 표를 화면에 넘긴다");
+    }
+
+    // 화면 글은 화면 글 표에만 있다(docs/UI_DESIGN.md 10-11). 화면(UI)과 뷰(View) 어셈블리의 한글 문자열 상수는 진단(로그, 구성 검사
+    // 메시지, 예외)에만 쓴다: 한글 문자열을 가진 메서드는 진단 출구(Debug.Log*, GameLog, 오류 목록 List<string>.Add, 예외 생성)를 부른다.
+    // 한계: 한 메서드가 화면 글과 진단을 같이 만들면 화면 글을 잡지 못한다(그런 메서드는 리뷰로 본다). 속성(Tooltip 등)은 IL이 아니라 보지 않는다.
+    [Test]
+    public void ScreenAssemblies_UseHangulLiteralsOnlyForDiagnostics()
+    {
+        var violations = new List<string>();
+        var unreadable = new List<string>();
+        int diagnostics = 0;
+        foreach (Assembly assembly in new[] { UI, View })
+        {
+            foreach (Type type in assembly.GetTypes())
+            {
+                IEnumerable<MethodBase> bodies = type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared));
+                foreach (MethodBase method in bodies)
+                {
+                    List<string> hangul = ReferencedStrings(method, unreadable).Where(ContainsHangul).ToList();
+                    if (hangul.Count == 0) continue;
+
+                    if (ReferencedMembers(method, unreadable).Any(IsDiagnosticSink)) diagnostics++;
+                    else violations.Add($"{type.FullName}.{method.Name}: \"{hangul[0]}\"");
+                }
+            }
+        }
+
+        CollectionAssert.IsEmpty(unreadable, "IL을 읽지 못했다:\n" + string.Join("\n", unreadable));
+        CollectionAssert.IsEmpty(violations, "화면 글은 화면 글 표(엑셀 TextDatabase)에 두고 TextKeys로 부른다:\n" + string.Join("\n", violations));
+        Assert.Greater(diagnostics, 10, "이 검사가 실제로 IL의 문자열을 읽는지: UI의 구성 검사·로그는 한글이다");
+    }
+
+    private static bool ContainsHangul(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c >= '가' && c <= '힣') return true;
+        }
+        return false;
+    }
+
+    private static bool IsDiagnosticSink(MemberInfo member)
+    {
+        if (!(member is MethodBase method) || method.DeclaringType == null) return false;
+        if (method.DeclaringType == typeof(UnityEngine.Debug) || method.DeclaringType == typeof(GameLog)) return true;
+        if (method is ConstructorInfo && typeof(Exception).IsAssignableFrom(method.DeclaringType)) return true;
+        return method.DeclaringType == typeof(List<string>) && method.Name == nameof(List<string>.Add);
+    }
+
+    // 메서드 본문의 문자열 상수(ldstr의 피연산자).
+    private static List<string> ReferencedStrings(MethodBase method, List<string> unreadable)
+    {
+        var strings = new List<string>();
+        byte[] il = method.GetMethodBody()?.GetILAsByteArray();
+        if (il == null) return strings;
+
+        int position = 0;
+        while (position < il.Length)
+        {
+            bool twoBytes = il[position] == 0xFE;
+            short value = twoBytes ? unchecked((short)(0xFE00 | il[position + 1])) : il[position];
+            position += twoBytes ? 2 : 1;
+            if (!OpCodesByValue.TryGetValue(value, out OpCode op))
+            {
+                unreadable.Add($"{method.DeclaringType?.FullName}.{method.Name}: 모르는 연산 코드 0x{value:X4}");
+                return strings;
+            }
+
+            if (op.OperandType == OperandType.InlineString)
+            {
+                try
+                {
+                    strings.Add(method.Module.ResolveString(BitConverter.ToInt32(il, position)));
+                }
+                catch (Exception e)
+                {
+                    unreadable.Add($"{method.DeclaringType?.FullName}.{method.Name}: {e.GetType().Name} {e.Message}");
+                }
+            }
+
+            position += OperandSize(op.OperandType, il, position);
+        }
+        return strings;
     }
 
     private static Type FindGameLayerOnly(Type type)

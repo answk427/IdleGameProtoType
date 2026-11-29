@@ -158,6 +158,7 @@ GameObject:
   - component: {fileID: 2033848742864394308}
   - component: {fileID: 997740429725272901}
   - component: {fileID: 2472439972533305275}
+  - component: {fileID: 5281392409640231486}
   m_Layer: 5
   m_Name: Text (TMP)
   m_TagString: Untagged
@@ -284,3 +285,16 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &5281392409640231486
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8706027189109041437}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02605e02abfd70f49a23a027aa2a0c2f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::TextLabel
+  key: hud.boss_challenge

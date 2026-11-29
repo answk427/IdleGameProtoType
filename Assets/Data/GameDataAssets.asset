@@ -23,3 +23,4 @@ MonoBehaviour:
   gacha: {fileID: 11400000, guid: dae165910840e614984df1db096c6458, type: 2}
   balance: {fileID: 11400000, guid: 2eb06b8b64ab5d940898dd4f82aa53de, type: 2}
   serverRules: {fileID: 11400000, guid: 9a42d680af466434b8c93413ff78a1cb, type: 2}
+  texts: {fileID: 11400000, guid: 93ee130eb360be646b5900664497a117, type: 2}

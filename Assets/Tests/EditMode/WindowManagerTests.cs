@@ -69,7 +69,7 @@ public class WindowManagerTests
         safeRegion = new Rect(0f, 0f, 1f, 1f);
         tabRegion = new Rect(0f, 0f, 1f, 1f);
         inputBlocker = new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds);
-        windows = new WindowManager(root.transform, loader, inputBlocker, TestUISettings.Create(), () => now,
+        windows = new WindowManager(root.transform, loader, inputBlocker, TestUISettings.Create(), TestText.Empty, () => now,
             region => region == WindowRegion.TabContent ? tabRegion : safeRegion);
         views = new Dictionary<Type, UIWindow>();
         presenters.Clear();
@@ -448,7 +448,7 @@ public class WindowManagerTests
     public void Windows_ReceiveTheScreenSettings_BeforeTheyInitialize()
     {
         UISettings settings = TestUISettings.Create(doubleTapIntervalSeconds: 0.25f);
-        var manager = new WindowManager(root.transform, loader, inputBlocker, settings);
+        var manager = new WindowManager(root.transform, loader, inputBlocker, settings, TestText.Empty);
         manager.Bind<TestPopupAWindow, TestPopupAArgs>((view, _, __) => Present(view));
 
         manager.Open<TestPopupAWindow>(new TestPopupAArgs());
@@ -460,9 +460,10 @@ public class WindowManagerTests
     }
 
     [Test]
-    public void WindowManager_RequiresScreenSettings()
+    public void WindowManager_RequiresScreenSettingsAndText()
     {
-        Assert.Throws<ArgumentNullException>(() => new WindowManager(root.transform, loader, inputBlocker, null));
+        Assert.Throws<ArgumentNullException>(() => new WindowManager(root.transform, loader, inputBlocker, null, TestText.Empty));
+        Assert.Throws<ArgumentNullException>(() => new WindowManager(root.transform, loader, inputBlocker, TestUISettings.Create(), null));
     }
 
     // ── 바깥 터치의 유예 (팝업 더블탭) ─────────────────────

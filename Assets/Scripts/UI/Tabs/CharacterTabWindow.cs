@@ -15,8 +15,7 @@ public class CharacterTabWindow : UIWindow<CharacterTabArgs>, ICharacterTabView
     public class UpgradeDefinition
     {
         public UpgradeStatType statType;
-        public string displayName;
-        public Sprite icon;
+        public Sprite icon; // 이름은 글이라 Presenter가 줄의 값으로 준다(화면 글 표 upgrade.<종류>.name)
     }
 
     [Header("레벨 / 경험치")]
@@ -55,7 +54,7 @@ public class CharacterTabWindow : UIWindow<CharacterTabArgs>, ICharacterTabView
             }
 
             UpgradeListItem item = Instantiate(listItemPrefab, listContent);
-            item.Bind(def.statType, def.displayName, def.icon, type => UpgradeTapped?.Invoke(type));
+            item.Bind(def.statType, def.icon, type => UpgradeTapped?.Invoke(type));
             items.Add(def.statType, item);
             rows.Add(def.statType);
         }

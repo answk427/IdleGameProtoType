@@ -20,10 +20,10 @@ public class GachaDataTests
     // grade, stat은 enum 번호(1 = Common/MaxHp). 0이나 없는 번호를 넣어 검사를 시험한다.
     internal static EquipmentData Equip(int id, int weight, int value = 10, int grade = 1, int stat = 2) =>
         JsonConvert.DeserializeObject<EquipmentData>(
-            $"{{\"id\":{id},\"equipmentName\":\"장비{id}\",\"grade\":{grade},\"statType\":{stat},\"statValue\":{value},\"gachaWeight\":{weight}}}");
+            $"{{\"id\":{id},\"grade\":{grade},\"statType\":{stat},\"statValue\":{value},\"gachaWeight\":{weight}}}");
 
     private static GachaData Product(int id, int pulls, int cost) =>
-        JsonConvert.DeserializeObject<GachaData>($"{{\"id\":{id},\"productName\":\"상품{id}\",\"pullCount\":{pulls},\"gemCost\":{cost}}}");
+        JsonConvert.DeserializeObject<GachaData>($"{{\"id\":{id},\"pullCount\":{pulls},\"gemCost\":{cost}}}");
 
     private EquipmentDatabase EquipmentTable(params EquipmentData[] rows)
     {

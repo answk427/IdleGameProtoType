@@ -69,7 +69,7 @@ public class DialogTests
         AddPrefab<TestPopupAWindow>();
         AddPrefab<TestSystemWindow>();
 
-        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds), TestUISettings.Create());
+        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds), TestUISettings.Create(), TestText.Empty);
         windows.Bind<ConfirmDialogWindow, ConfirmArgs, bool>((_, args, context) =>
         {
             confirm = context;
@@ -86,7 +86,7 @@ public class DialogTests
         confirmsOpened = 0;
         quits = 0;
         blocked = false;
-        navigator = new BackNavigator(() => blocked, windows.Back, dialogs, () => quits++);
+        navigator = new BackNavigator(() => blocked, windows.Back, dialogs, () => quits++, TestText.Real);
     }
 
     [TearDown]
@@ -177,12 +177,12 @@ public class DialogTests
     {
         var view = new FakeConfirmView();
         var context = new FakeContext();
-        var presenter = new ConfirmDialogPresenter(view, new ConfirmArgs("제목", "본문"), context);
+        var presenter = new ConfirmDialogPresenter(view, new ConfirmArgs("제목", "본문"), context, TestText.Real);
 
         Assert.AreEqual("제목", view.Title);
         Assert.AreEqual("본문", view.Message);
-        Assert.AreEqual(ConfirmDialogPresenter.DefaultConfirmLabel, view.Confirm);
-        Assert.AreEqual(ConfirmDialogPresenter.DefaultCancelLabel, view.Cancel);
+        Assert.AreEqual("확인", view.Confirm, "버튼 글을 비우면 공용 글(common.confirm)");
+        Assert.AreEqual("취소", view.Cancel);
 
         view.TapCancel();
         view.TapConfirm();
@@ -196,7 +196,7 @@ public class DialogTests
     public void Presenter_UsesGivenLabels()
     {
         var view = new FakeConfirmView();
-        new ConfirmDialogPresenter(view, new ConfirmArgs("t", "m", "종료", "계속"), new FakeContext()).Dispose();
+        new ConfirmDialogPresenter(view, new ConfirmArgs("t", "m", "종료", "계속"), new FakeContext(), TestText.Real).Dispose();
 
         Assert.AreEqual("종료", view.Confirm);
         Assert.AreEqual("계속", view.Cancel);
@@ -209,8 +209,10 @@ public class DialogTests
     {
         navigator.HandleBack();
         Assert.AreEqual(1, confirmsOpened, "창이 없으면 종료 확인창");
-        Assert.AreEqual(BackNavigator.QuitTitle, lastArgs.Title);
-        Assert.AreEqual(BackNavigator.QuitConfirmLabel, lastArgs.ConfirmLabel);
+        Assert.AreEqual("게임 종료", lastArgs.Title);
+        Assert.AreEqual("게임을 종료할까요?", lastArgs.Message);
+        Assert.AreEqual("종료", lastArgs.ConfirmLabel);
+        Assert.AreEqual("취소", lastArgs.CancelLabel);
 
         confirm.Close(false);
         Assert.AreEqual(0, quits, "취소하면 종료하지 않는다");

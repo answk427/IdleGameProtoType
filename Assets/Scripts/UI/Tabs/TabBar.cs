@@ -4,9 +4,10 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// 하단 탭바의 View(씬에 배치된 HUD 위젯). 버튼을 tabs 목록(종류, 글, 아이콘)으로 만들고, 누르면 알리기만 한다.
-// 탭 추가/삭제는 tabs 목록 항목만 늘리거나 줄이면 된다. 균등 배치는 tabContainer의 HorizontalLayoutGroup이 한다.
-// 어느 탭이 열리는지, 잠겼는지, 무엇이 선택됐는지는 TabBarPresenter가 정한다.
+// 하단 탭바의 View(씬에 배치된 HUD 위젯). 버튼을 tabs 목록(종류, 아이콘)으로 만들고, 누르면 알리기만 한다.
+// 탭 추가/삭제는 tabs 목록 항목만 늘리거나 줄이면 된다(이름은 화면 글 표의 tab.<종류>.name, TextKeys.TabName).
+// 균등 배치는 tabContainer의 HorizontalLayoutGroup이 한다.
+// 이름은 UIRoot.Prepare가, 어느 탭이 열리는지·잠겼는지·무엇이 선택됐는지는 TabBarPresenter가 정한다.
 // Presenter가 없으면(시작 실패) 모든 탭이 잠긴 모양이고 눌러도 아무 일이 없다.
 public class TabBar : MonoBehaviour, ITabBarView
 {
@@ -14,13 +15,13 @@ public class TabBar : MonoBehaviour, ITabBarView
     public class TabDefinition
     {
         public UITabType tabType;
-        public string label;
         public Sprite icon;
     }
 
     private sealed class Slot
     {
         public UITabType Type;
+        public TextMeshProUGUI Label;
         public Image Background;
         public Color NormalColor;
         public GameObject LockOverlay;
@@ -55,15 +56,13 @@ public class TabBar : MonoBehaviour, ITabBarView
 
             GameObject instance = Instantiate(tabButtonPrefab, tabContainer);
 
-            TextMeshProUGUI label = instance.transform.Find("Label")?.GetComponent<TextMeshProUGUI>();
-            if (label != null) label.text = def.label;
-
             Image icon = instance.transform.Find("Icon")?.GetComponent<Image>();
             if (icon != null && def.icon != null) icon.sprite = def.icon;
 
             var slot = new Slot
             {
                 Type = def.tabType,
+                Label = instance.transform.Find("Label")?.GetComponent<TextMeshProUGUI>(),
                 Background = instance.GetComponent<Image>(),
                 LockOverlay = instance.transform.Find("LockOverlay")?.gameObject,
                 Badge = instance.transform.Find("RedDot")?.gameObject,
@@ -78,6 +77,12 @@ public class TabBar : MonoBehaviour, ITabBarView
             slots.Add(slot);
             tabTypes.Add(type);
         }
+    }
+
+    public void SetLabel(UITabType tab, string label)
+    {
+        Slot slot = Find(tab);
+        if (slot?.Label != null) slot.Label.text = label;
     }
 
     public void SetLocked(UITabType tab, bool locked)

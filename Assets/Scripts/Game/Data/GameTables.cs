@@ -16,10 +16,13 @@ public sealed class GameTables
     // 서버 전용(설정 행 하나: 처음 지급 보석, 무료 보석). GameData에는 없고 조립 지점이 가짜 서버에만 넘긴다(docs/CONFIG_DESIGN.md).
     // 앱·가짜 서버 말고는 읽지 않는다(ArchitectureTests).
     public readonly ServerRuleDatabase ServerRules;
+    // 화면 글(현지화 자리, docs/UI_DESIGN.md 10-11). GameData에는 없고 조립 지점이 화면(UIText)에 넘긴다.
+    // 화면·조립 지점·데이터 검사 말고는 읽지 않는다(ArchitectureTests).
+    public readonly TextDatabase Texts;
 
     public GameTables(PlayerStatDatabase playerStats, PlayerUpgradeDatabase upgrades, MonsterDatabase monsters, StageDatabase stages,
         SkillDatabase skills, CharacterDatabase characters, ContentUnlockDatabase unlocks,
-        EquipmentDatabase equipment, GachaDatabase gacha, BalanceDatabase balance, ServerRuleDatabase serverRules)
+        EquipmentDatabase equipment, GachaDatabase gacha, BalanceDatabase balance, ServerRuleDatabase serverRules, TextDatabase texts)
     {
         PlayerStats = playerStats;
         Upgrades = upgrades;
@@ -32,6 +35,7 @@ public sealed class GameTables
         Gacha = gacha;
         Balance = balance;
         ServerRules = serverRules;
+        Texts = texts;
 
         upgrades.EnsureLookup();
         monsters.EnsureLookup();
@@ -43,5 +47,6 @@ public sealed class GameTables
         gacha.EnsureLookup();
         balance.EnsureLookup();
         serverRules.EnsureLookup();
+        texts.EnsureLookup();
     }
 }

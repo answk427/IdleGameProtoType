@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 4704824880376820479}
   - component: {fileID: 336400067474381367}
   - component: {fileID: 3048005043888074636}
+  - component: {fileID: 1894485657386886242}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -137,6 +138,19 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &1894485657386886242
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2522377064915859959}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02605e02abfd70f49a23a027aa2a0c2f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::TextLabel
+  key: gacha.result_title
 --- !u!1 &4462446482699633102
 GameObject:
   m_ObjectHideFlags: 0
@@ -273,6 +287,7 @@ GameObject:
   - component: {fileID: 6859119114116511702}
   - component: {fileID: 5858956948573909648}
   - component: {fileID: 2774958591991160354}
+  - component: {fileID: 3702861343484429400}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -399,6 +414,19 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3702861343484429400
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6910343288376728407}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02605e02abfd70f49a23a027aa2a0c2f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::TextLabel
+  key: common.confirm
 --- !u!1 &7487816344443749475
 GameObject:
   m_ObjectHideFlags: 0

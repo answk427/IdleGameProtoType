@@ -34,18 +34,21 @@ public readonly struct EquipmentRow
 // 표에 없는 장비를 가졌으면(클라이언트 데이터가 옛것) 끝에 "알 수 없는 장비"로 보인다. 효과는 없다(8-3).
 public sealed class EquipmentTabPresenter : IWindowPresenter
 {
-    public const string NoBonus = "보유 효과 없음";
+    // 효과 사이의 간격(배치 모양이라 글 표에 두지 않는다).
+    private const string EffectSeparator = "  ";
 
     private readonly IEquipmentTabView view;
     private readonly ServerOwnedState server;
     private readonly EquipmentDatabase equipment;
+    private readonly UIText text;
     private readonly CompositeDisposable disposables = new CompositeDisposable();
 
-    public EquipmentTabPresenter(IEquipmentTabView view, ServerOwnedState server, EquipmentDatabase equipment)
+    public EquipmentTabPresenter(IEquipmentTabView view, ServerOwnedState server, EquipmentDatabase equipment, UIText text)
     {
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         this.server = server ?? throw new ArgumentNullException(nameof(server));
         this.equipment = equipment;
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
 
         server.Equipment.Subscribe(_ => RenderRows()).AddTo(disposables);
         server.EquipmentBonus.Subscribe(RenderTotal).AddTo(disposables);
@@ -55,21 +58,23 @@ public sealed class EquipmentTabPresenter : IWindowPresenter
 
     public void Dispose() => disposables.Dispose();
 
-    public static string FormatCount(long count) => $"x{EquipmentText.Gems(count)}";
+    public static string FormatCount(UIText text, long count) => text.Format(TextKeys.Equipment.Count, EquipmentText.Gems(count));
 
-    public static string FormatTotal(EquipmentBonus bonus)
+    public static string FormatTotal(UIText text, EquipmentBonus bonus)
     {
         bool hp = bonus.MaxHp > GameNumber.Zero;
         bool attack = bonus.Attack > GameNumber.Zero;
-        if (!hp && !attack) return NoBonus;
+        if (!hp && !attack) return text.Get(TextKeys.Equipment.NoBonus);
 
-        string text = "보유 효과";
-        if (hp) text += "  " + EquipmentText.Effect(EquipmentStat.MaxHp, bonus.MaxHp);
-        if (attack) text += "  " + EquipmentText.Effect(EquipmentStat.Attack, bonus.Attack);
-        return text;
+        string effects;
+        if (hp && attack)
+            effects = EquipmentText.Effect(text, EquipmentStat.MaxHp, bonus.MaxHp) + EffectSeparator + EquipmentText.Effect(text, EquipmentStat.Attack, bonus.Attack);
+        else if (hp) effects = EquipmentText.Effect(text, EquipmentStat.MaxHp, bonus.MaxHp);
+        else effects = EquipmentText.Effect(text, EquipmentStat.Attack, bonus.Attack);
+        return text.Format(TextKeys.Equipment.Total, effects);
     }
 
-    private void RenderTotal(EquipmentBonus bonus) => view.SetTotal(FormatTotal(bonus));
+    private void RenderTotal(EquipmentBonus bonus) => view.SetTotal(FormatTotal(text, bonus));
 
     private void RenderRows()
     {
@@ -81,15 +86,15 @@ public sealed class EquipmentTabPresenter : IWindowPresenter
             {
                 if (e == null || !listed.Add(e.Id)) continue;
                 long count = server.CountOf(e.Id);
-                rows.Add(new EquipmentRow(e.Id, e.EquipmentName, e.Grade, FormatCount(count),
-                    EquipmentText.Effect(e.StatType, e.StatValue), count > 0));
+                rows.Add(new EquipmentRow(e.Id, EquipmentText.Name(text, e.Id), e.Grade, FormatCount(text, count),
+                    EquipmentText.Effect(text, e.StatType, e.StatValue), count > 0));
             }
         }
 
         foreach (OwnedEquipment owned in server.Equipment.Value)
         {
             if (listed.Contains(owned.Id)) continue;
-            rows.Add(new EquipmentRow(owned.Id, EquipmentText.UnknownEquipmentName, 0, FormatCount(owned.Count), "", true));
+            rows.Add(new EquipmentRow(owned.Id, EquipmentText.UnknownName(text), 0, FormatCount(text, owned.Count), "", true));
         }
 
         view.SetRows(rows);

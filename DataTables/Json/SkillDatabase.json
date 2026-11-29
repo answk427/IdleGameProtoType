@@ -2,7 +2,6 @@
   {
     "Key": 1,
     "id": 1,
-    "skillName": "강타",
     "cooldown": 5.0,
     "castTime": 1.0,
     "animationTrigger": "Skill",
@@ -14,7 +13,6 @@
   {
     "Key": 2,
     "id": 2,
-    "skillName": "지진",
     "cooldown": 8.0,
     "castTime": 1.0,
     "animationTrigger": "Skill",
@@ -26,7 +24,6 @@
   {
     "Key": 3,
     "id": 3,
-    "skillName": "힐링",
     "cooldown": 10.0,
     "castTime": 0.6,
     "animationTrigger": "Healing",
@@ -38,7 +35,6 @@
   {
     "Key": 4,
     "id": 4,
-    "skillName": "혼신의일격",
     "cooldown": 7.0,
     "castTime": 1.0,
     "animationTrigger": "Skill",
@@ -50,7 +46,6 @@
   {
     "Key": 5,
     "id": 5,
-    "skillName": "때리기",
     "cooldown": 12.0,
     "castTime": 1.0,
     "animationTrigger": "Skill",
@@ -62,7 +57,6 @@
   {
     "Key": 6,
     "id": 6,
-    "skillName": "저주",
     "cooldown": 6.0,
     "castTime": 0.9,
     "animationTrigger": "Skill",

@@ -79,7 +79,7 @@ public static class GameDataValidator
 
             SkillEntry skill = data.SkillId > 0 ? skills.GetById(data.SkillId) : null;
             if (skill?.data != null)
-                RequireTimeline(timelines, skill.data.AnimationTrigger, $"{where}: 스킬 {skill.data.Id}({skill.data.SkillName})의 행동 키가 시간표에", errors);
+                RequireTimeline(timelines, skill.data.AnimationTrigger, $"{where}: 스킬 {skill.data.Id}의 행동 키가 시간표에", errors);
         }
     }
 
@@ -112,7 +112,7 @@ public static class GameDataValidator
             foreach (SkillEntry skill in skills.Entries)
             {
                 if (skill?.data == null) continue;
-                RequireTimeline(timelines, skill.data.AnimationTrigger, $"{where}: 스킬 {skill.data.Id}({skill.data.SkillName})의 행동 키가 시간표에", errors);
+                RequireTimeline(timelines, skill.data.AnimationTrigger, $"{where}: 스킬 {skill.data.Id}의 행동 키가 시간표에", errors);
             }
         }
     }
@@ -124,8 +124,8 @@ public static class GameDataValidator
         foreach (SkillEntry entry in skills.Entries)
         {
             if (entry?.data == null) continue;
-            RequireLocalParticles(entry.castVfxPrefab, $"[GameData] 스킬 {entry.data.Id}({entry.data.SkillName})의 시전 이펙트", errors);
-            RequireLocalParticles(entry.hitVfxPrefab, $"[GameData] 스킬 {entry.data.Id}({entry.data.SkillName})의 타격 이펙트", errors);
+            RequireLocalParticles(entry.castVfxPrefab, $"[GameData] 스킬 {entry.data.Id}의 시전 이펙트", errors);
+            RequireLocalParticles(entry.hitVfxPrefab, $"[GameData] 스킬 {entry.data.Id}의 타격 이펙트", errors);
         }
     }
 

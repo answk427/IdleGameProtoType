@@ -47,13 +47,11 @@ public sealed class TabBarPresenter : IDisposable
         }
     }
 
-    // 내용 창이 없는 탭을 눌렀을 때.
-    public const string NotReadyMessage = "준비 중입니다";
-
     private readonly ITabBarView view;
     private readonly IReadOnlyDictionary<UITabType, TabEntry> tabs;
     private readonly Action closeScreen;
     private readonly IToastService toasts;
+    private readonly UIText text;
 
     // 열기를 요청한 순서. 닫히면 빠진다.
     private readonly List<OpenTab> openTabs = new List<OpenTab>();
@@ -68,13 +66,15 @@ public sealed class TabBarPresenter : IDisposable
     public IReadOnlyReactiveProperty<UITabType> CurrentTab => current;
 
     // tabs: 내용 창이 있는 탭 → 여는 함수·해금·레드닷. closeScreen: System 구분 밑의 창을 모두 닫는 함수.
+    // 탭 이름은 여기서 쓰지 않는다: 게임이 없어도 보여야 해서 UIRoot.Prepare가 쓴다(WriteTabNames).
     public TabBarPresenter(ITabBarView view, IReadOnlyDictionary<UITabType, TabEntry> tabs, Action closeScreen,
-        IToastService toasts)
+        IToastService toasts, UIText text)
     {
         this.view = view;
         this.tabs = tabs;
         this.closeScreen = closeScreen;
         this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
 
         foreach (UITabType tab in view.Tabs)
         {
@@ -90,14 +90,24 @@ public sealed class TabBarPresenter : IDisposable
         view.TabTapped += HandleTabTapped;
     }
 
-    // 잠긴 탭을 눌렀을 때의 안내. 숫자에 따라 조사가 바뀌지 않게 "부터"를 쓴다.
-    public static string FormatLocked(UnlockCondition condition)
+    // 잠긴 탭을 눌렀을 때의 안내. 숫자에 따라 조사가 바뀌지 않게 "부터"를 쓴다(글 표의 글).
+    public static string FormatLocked(UIText text, UnlockCondition condition)
     {
         switch (condition.Type)
         {
-            case UnlockConditionType.PlayerLevel: return $"Lv.{condition.Value}부터 열립니다";
-            case UnlockConditionType.StageReached: return $"스테이지 {condition.Value}부터 열립니다";
-            default: return NotReadyMessage; // 조건이 없는데 잠겨 있으면 데이터 오류(해금 표에 행이 없음, 로그 남음)
+            case UnlockConditionType.PlayerLevel: return text.Format(TextKeys.Tab.LockedLevel, condition.Value);
+            case UnlockConditionType.StageReached: return text.Format(TextKeys.Tab.LockedStage, condition.Value);
+            default: return text.Get(TextKeys.Tab.NotReady); // 조건이 없는데 잠겨 있으면 데이터 오류(해금 표에 행이 없음, 로그 남음)
+        }
+    }
+
+    // 탭바의 탭 이름을 쓴다. 게임과 무관한 고정 글이라 시작에 실패해도(세이브 오류 창 뒤) 보이게 UIRoot.Prepare가 부른다.
+    public static void WriteTabNames(ITabBarView view, UIText text)
+    {
+        foreach (UITabType tab in view.Tabs)
+        {
+            string key = TextKeys.TabName(tab);
+            view.SetLabel(tab, key != null ? text.Get(key) : tab.ToString());
         }
     }
 
@@ -134,12 +144,12 @@ public sealed class TabBarPresenter : IDisposable
         if (isDisposed) return;
         if (!tabs.TryGetValue(tab, out TabEntry entry))
         {
-            toasts.Show(NotReadyMessage);
+            toasts.Show(text.Get(TextKeys.Tab.NotReady));
             return;
         }
         if (!entry.Unlocked.Value)
         {
-            toasts.Show(FormatLocked(entry.Condition()));
+            toasts.Show(FormatLocked(text, entry.Condition()));
             return;
         }
 

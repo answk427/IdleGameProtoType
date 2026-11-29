@@ -16,27 +16,24 @@ using UnityEngine;
 // 결과를 모르는 채 버려지면 포기한 것으로 보고 상태를 조회한다(처리됐다면 보석·장비가 그때 맞는다).
 public sealed class ServerCommandFlow : IDisposable
 {
-    public const string PendingMessage = "연결되면 결과가 반영됩니다";
-    public const string UnavailableMessage = "서버 점검 중입니다. 잠시 후 다시 시도해 주세요";
-    public const string UnknownMessage = "결과를 확인하지 못했습니다. 다시 시도할까요?";
-    public const string RetryLabel = "다시 시도";
-    public const string CancelLabel = "취소";
-
     private readonly IServerCommands commands;
     private readonly Func<string, IDisposable> blockInput;
     private readonly IDialogService dialogs;
     private readonly IToastService toasts;
+    private readonly UIText text;
 
     private IDisposable block; // 지금 쥔 입력 차단(결과를 기다리는 동안만)
     private bool disposed;
 
-    // blockInput: 이유를 받아 입력 차단을 쥔다(UIRoot는 InputBlocker.Acquire). 시험은 가짜를 넘긴다.
-    public ServerCommandFlow(IServerCommands commands, Func<string, IDisposable> blockInput, IDialogService dialogs, IToastService toasts)
+    // blockInput: 이유를 받아 입력 차단을 쥔다(UIRoot는 InputBlocker.Acquire). 시험은 가짜를 넘긴다. text: 화면 글.
+    public ServerCommandFlow(IServerCommands commands, Func<string, IDisposable> blockInput, IDialogService dialogs, IToastService toasts,
+        UIText text)
     {
         this.commands = commands ?? throw new ArgumentNullException(nameof(commands));
         this.blockInput = blockInput ?? throw new ArgumentNullException(nameof(blockInput));
         this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
     }
 
     // 명령 하나가 이 흐름에서 진행 중이다(결과를 기다리거나 확인창을 띄웠다).
@@ -71,7 +68,7 @@ public sealed class ServerCommandFlow : IDisposable
                 if (result.Status == CommandStatus.Success || result.Status == CommandStatus.Busy) return result;
                 if (result.Status == CommandStatus.Rejected)
                 {
-                    if (!disposed) toasts.Show(FormatRejection(result.Reason));
+                    if (!disposed) toasts.Show(FormatRejection(text, result.Reason));
                     return result;
                 }
 
@@ -82,11 +79,12 @@ public sealed class ServerCommandFlow : IDisposable
                     return result;
                 }
 
-                bool retry = await dialogs.Confirm(new ConfirmArgs(FormatUnknownTitle(result.Status), UnknownMessage, RetryLabel, CancelLabel));
+                bool retry = await dialogs.Confirm(new ConfirmArgs(FormatUnknownTitle(text, result.Status), text.Get(TextKeys.Server.UnknownMessage),
+                    text.Get(TextKeys.Common.Retry), text.Get(TextKeys.Common.Cancel)));
                 if (!retry || disposed)
                 {
                     commands.Abandon(call);
-                    if (!disposed) toasts.Show(PendingMessage);
+                    if (!disposed) toasts.Show(text.Get(TextKeys.Server.Pending));
                     return result;
                 }
 
@@ -97,7 +95,7 @@ public sealed class ServerCommandFlow : IDisposable
                 catch (ArgumentException)
                 {
                     // 그 사이 다른 명령이 이 명령을 포기시켰다(서비스가 상태를 이미 조회했다).
-                    toasts.Show(PendingMessage);
+                    toasts.Show(text.Get(TextKeys.Server.Pending));
                     return result;
                 }
             }
@@ -114,23 +112,23 @@ public sealed class ServerCommandFlow : IDisposable
         Unblock();
     }
 
-    // ── 문장(현지화가 붙을 자리, UI_DESIGN 9장) ──
+    // ── 문장(화면 글 표, docs/UI_DESIGN.md 10-11) ──
 
-    public static string FormatRejection(ServerRejectReason reason)
+    public static string FormatRejection(UIText text, ServerRejectReason reason)
     {
         switch (reason)
         {
-            case ServerRejectReason.NotEnoughGems: return "보석이 부족합니다";
-            case ServerRejectReason.NotReady: return "아직 받을 수 없습니다";
-            case ServerRejectReason.UnknownProduct: return "판매하지 않는 상품입니다";
-            case ServerRejectReason.Unavailable: return UnavailableMessage;
-            default: return "서버 오류가 발생했습니다"; // ServerError, RequestMismatch(코드 오류)
+            case ServerRejectReason.NotEnoughGems: return text.Get(TextKeys.Server.RejectNotEnoughGems);
+            case ServerRejectReason.NotReady: return text.Get(TextKeys.Server.RejectNotReady);
+            case ServerRejectReason.UnknownProduct: return text.Get(TextKeys.Server.RejectUnknownProduct);
+            case ServerRejectReason.Unavailable: return text.Get(TextKeys.Server.UnavailableMessage);
+            default: return text.Get(TextKeys.Server.RejectError); // ServerError, RequestMismatch(코드 오류)
         }
     }
 
     // NetworkError와 Timeout은 같은 처리를 받고 문장만 다르다(8-6).
-    public static string FormatUnknownTitle(CommandStatus status) =>
-        status == CommandStatus.NetworkError ? "서버에 연결할 수 없습니다" : "서버 응답이 없습니다";
+    public static string FormatUnknownTitle(UIText text, CommandStatus status) =>
+        text.Get(status == CommandStatus.NetworkError ? TextKeys.Server.NetworkErrorTitle : TextKeys.Server.TimeoutTitle);
 
     private void Block(string name)
     {

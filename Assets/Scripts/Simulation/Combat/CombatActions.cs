@@ -145,7 +145,7 @@ public sealed class CombatActions : IActionListener
     {
         if (IsPositiveFinite(skill.Spec.CastTime)) return true;
         Report("cast-time:" + skill.Spec.Id,
-            $"[CombatActions] 스킬 {skill.Spec.Id}({skill.Spec.Name})의 시전 시간(castTime)이 잘못됐습니다: {skill.Spec.CastTime}. 0보다 커야 합니다.");
+            $"[CombatActions] 스킬 {skill.Spec.Id}의 시전 시간(castTime)이 잘못됐습니다: {skill.Spec.CastTime}. 0보다 커야 합니다.");
         return false;
     }
 

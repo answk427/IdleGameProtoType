@@ -27,7 +27,7 @@ public class SkillDatabase : GameDataTable<SkillEntry, SkillData>
             SkillData data = entry?.data;
             if (data == null) continue;
             if (!(data.CastTime > 0f) || float.IsInfinity(data.CastTime))
-                errors.Add($"[GameData] 스킬 {data.Id}({data.SkillName}): 시전 시간(castTime)은 0보다 커야 합니다: {data.CastTime}");
+                errors.Add($"[GameData] 스킬 {data.Id}: 시전 시간(castTime)은 0보다 커야 합니다: {data.CastTime}");
         }
         return errors;
     }

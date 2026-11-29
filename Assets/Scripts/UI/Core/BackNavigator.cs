@@ -9,25 +9,22 @@ using UnityEngine;
 // 세이브 오류 창(System, 뒤로가기로 닫히지 않음)이 떠 있으면 2번이 먹으므로 종료 확인창은 뜨지 않는다.
 public sealed class BackNavigator
 {
-    // 표시 문자열(현지화를 붙일 자리, 9장).
-    public const string QuitTitle = "게임 종료";
-    public const string QuitMessage = "게임을 종료할까요?";
-    public const string QuitConfirmLabel = "종료";
-    public const string QuitCancelLabel = "취소";
-
     private readonly Func<bool> isInputBlocked;
     private readonly Func<bool> backInWindows;
     private readonly IDialogService dialogs;
     private readonly Action quit;
+    private readonly UIText text;
 
     // backInWindows: 맨 위 창이 처리하면 true, 창이 하나도 없으면 false(WindowManager.Back).
     // quit: 빌드는 Application.Quit(종료 저장은 OnApplicationQuit), 에디터는 플레이 종료.
-    public BackNavigator(Func<bool> isInputBlocked, Func<bool> backInWindows, IDialogService dialogs, Action quit)
+    // text: 화면 글(종료 확인창의 글, docs/UI_DESIGN.md 10-11).
+    public BackNavigator(Func<bool> isInputBlocked, Func<bool> backInWindows, IDialogService dialogs, Action quit, UIText text)
     {
         this.isInputBlocked = isInputBlocked ?? throw new ArgumentNullException(nameof(isInputBlocked));
         this.backInWindows = backInWindows ?? throw new ArgumentNullException(nameof(backInWindows));
         this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         this.quit = quit ?? throw new ArgumentNullException(nameof(quit));
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
     }
 
     public void HandleBack()
@@ -44,7 +41,8 @@ public sealed class BackNavigator
         bool confirmed;
         try
         {
-            confirmed = await dialogs.Confirm(new ConfirmArgs(QuitTitle, QuitMessage, QuitConfirmLabel, QuitCancelLabel));
+            confirmed = await dialogs.Confirm(new ConfirmArgs(text.Get(TextKeys.Quit.Title), text.Get(TextKeys.Quit.Message),
+                text.Get(TextKeys.Quit.Confirm), text.Get(TextKeys.Common.Cancel)));
         }
         catch (Exception e)
         {

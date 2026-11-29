@@ -6,15 +6,16 @@ public sealed class StageAnnouncementPresenter : IDisposable
 {
     private readonly CompositeDisposable disposables = new CompositeDisposable();
 
-    public StageAnnouncementPresenter(IStageAnnouncementView view, IReadOnlyReactiveProperty<int> stageNumber)
+    public StageAnnouncementPresenter(IStageAnnouncementView view, IReadOnlyReactiveProperty<int> stageNumber, UIText text)
     {
         if (view == null) throw new ArgumentNullException(nameof(view));
         if (stageNumber == null) throw new ArgumentNullException(nameof(stageNumber));
+        if (text == null) throw new ArgumentNullException(nameof(text));
 
         view.HideNow();
         stageNumber.Subscribe(number =>
         {
-            if (number > 0) view.Play($"Stage {number}");
+            if (number > 0) view.Play(text.Format(TextKeys.Stage.Announcement, number));
         }).AddTo(disposables);
     }
 

@@ -21,7 +21,7 @@ public class ServerCommandFlowTests
         dialogs = new FakeDialogs();
         toasts = new FakeToasts();
         block = new FakeInputBlock();
-        flow = new ServerCommandFlow(commands, block.Acquire, dialogs, toasts);
+        flow = new ServerCommandFlow(commands, block.Acquire, dialogs, toasts, TestText.Real);
     }
 
     private Awaitable<CommandResult<GachaReward>> RunGacha() => flow.Run("Gacha", () => commands.Gacha(1));
@@ -80,16 +80,16 @@ public class ServerCommandFlowTests
         Assert.IsTrue(dialogs.IsOpen);
         Assert.AreEqual(0, block.Active, "확인창이 떠 있는 동안은 막지 않는다(확인창이 모달이다)");
         Assert.AreEqual(title, dialogs.Asked[0].Title);
-        Assert.AreEqual(ServerCommandFlow.UnknownMessage, dialogs.Asked[0].Message);
-        Assert.AreEqual(ServerCommandFlow.RetryLabel, dialogs.Asked[0].ConfirmLabel);
-        Assert.AreEqual(ServerCommandFlow.CancelLabel, dialogs.Asked[0].CancelLabel);
+        Assert.AreEqual("결과를 확인하지 못했습니다. 다시 시도할까요?", dialogs.Asked[0].Message);
+        Assert.AreEqual("다시 시도", dialogs.Asked[0].ConfirmLabel);
+        Assert.AreEqual("취소", dialogs.Asked[0].CancelLabel);
         Assert.IsFalse(IsDone(run));
 
         dialogs.Answer(false); // 취소(뒤로가기·바깥 터치도 false)
 
         Assert.AreEqual(status, ResultOf(run).Status);
         CollectionAssert.Contains(commands.Log, "Abandon:" + id);
-        CollectionAssert.AreEqual(new[] { ServerCommandFlow.PendingMessage }, toasts.Shown);
+        CollectionAssert.AreEqual(new[] { "연결되면 결과가 반영됩니다" }, toasts.Shown);
         Assert.AreEqual(0, block.Active);
     }
 
@@ -185,13 +185,13 @@ public class ServerCommandFlowTests
     public void RetryRefusedByTheService_EndsWithThePendingMessage()
     {
         var throwing = new RefusingRetry(commands);
-        flow = new ServerCommandFlow(throwing, block.Acquire, dialogs, toasts);
+        flow = new ServerCommandFlow(throwing, block.Acquire, dialogs, toasts, TestText.Real);
         var run = flow.Run("Gacha", () => commands.Gacha(1));
         FakeServerCommands.Complete(commands.LastGacha, CommandResult<GachaReward>.Failed(CommandStatus.Timeout));
         dialogs.Answer(true);
 
         Assert.AreEqual(CommandStatus.Timeout, ResultOf(run).Status);
-        CollectionAssert.AreEqual(new[] { ServerCommandFlow.PendingMessage }, toasts.Shown);
+        CollectionAssert.AreEqual(new[] { "연결되면 결과가 반영됩니다" }, toasts.Shown);
         Assert.AreEqual(0, block.Active);
     }
 

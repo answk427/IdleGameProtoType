@@ -253,7 +253,7 @@ public class DataSetTests
     }
 
     private static GachaData Product(int id) =>
-        JsonConvert.DeserializeObject<GachaData>($"{{\"id\":{id},\"productName\":\"p{id}\",\"pullCount\":1,\"gemCost\":1}}");
+        JsonConvert.DeserializeObject<GachaData>($"{{\"id\":{id},\"pullCount\":1,\"gemCost\":1}}");
 
     private static IEnumerable<FieldInfo> Slots() =>
         typeof(GameDataAssets).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)

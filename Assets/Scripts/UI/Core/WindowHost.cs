@@ -39,7 +39,8 @@ internal sealed class WindowHost
     // 진행이 움직이는 중이다(WindowManager가 Tick마다 Advance를 부른다).
     public bool IsAnimating { get; private set; }
 
-    public WindowHost(Transform uiRoot, UIWindow prefab, UISettings settings)
+    // text: 화면 글. 프리팹의 고정 글(TextLabel)을 만들 때 한 번 채운다(docs/UI_DESIGN.md 10-11).
+    public WindowHost(Transform uiRoot, UIWindow prefab, UISettings settings, UIText text)
     {
         canvas = UILayerFactory.CreateLayer(prefab.GetType().Name, uiRoot, (int)prefab.Options.Band);
         root = canvas.gameObject;
@@ -54,6 +55,7 @@ internal sealed class WindowHost
         {
             View = Object.Instantiate(prefab, content, false);
             View.gameObject.SetActive(true);
+            TextLabel.ApplyAll(View.gameObject, text);
             View.NotifyInitialized(settings);
             transition = View.GetComponent<WindowTransition>();
         }

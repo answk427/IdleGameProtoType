@@ -414,6 +414,7 @@ GameObject:
   - component: {fileID: 5460952099403986969}
   - component: {fileID: 2086064734792879391}
   - component: {fileID: 7286810818510940767}
+  - component: {fileID: 3877940502967699195}
   m_Layer: 0
   m_Name: LevelUpText
   m_TagString: Untagged
@@ -540,6 +541,19 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3877940502967699195
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2195723388999246521}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02605e02abfd70f49a23a027aa2a0c2f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::TextLabel
+  key: character.level_up
 --- !u!1 &2928328590460721221
 GameObject:
   m_ObjectHideFlags: 0
@@ -1139,13 +1153,10 @@ MonoBehaviour:
   listItemPrefab: {fileID: 3661096747682373936, guid: 06adab81a70dd2b46965db98dfd88a13, type: 3}
   upgrades:
   - statType: 0
-    displayName: "\uCCB4\uB825"
     icon: {fileID: 21300000, guid: 7b12bed3bbed18e45b508fbc0aef477a, type: 3}
   - statType: 1
-    displayName: "\uACF5\uACA9\uB825"
     icon: {fileID: 21300000, guid: 20b06547462650344b64b79529b34b5a, type: 3}
   - statType: 2
-    displayName: "\uACF5\uACA9\uC18D\uB3C4"
     icon: {fileID: 21300000, guid: b3ba75d4e9af8144d8f6df83087fedf2, type: 3}
 --- !u!1 &5840188207645744862
 GameObject:

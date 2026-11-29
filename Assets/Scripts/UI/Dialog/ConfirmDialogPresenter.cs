@@ -1,25 +1,24 @@
 using System;
 
 // 확인창의 로직. 확인 = true, 취소 = false로 닫는다. 뒤로가기·바깥 터치는 창 옵션(ModalPopup)이 닫는다(결과 없음 = 취소).
+// 버튼 글을 비우면 공용 글(확인, 취소)을 쓴다. 다른 글은 부르는 쪽이 화면 글 표에서 만들어 넘긴다.
 public sealed class ConfirmDialogPresenter : IWindowPresenter
 {
-    public const string DefaultConfirmLabel = "확인";
-    public const string DefaultCancelLabel = "취소";
-
     private readonly IConfirmDialogView view;
     private readonly IWindowContext<bool> window;
 
-    public ConfirmDialogPresenter(IConfirmDialogView view, ConfirmArgs args, IWindowContext<bool> window)
+    public ConfirmDialogPresenter(IConfirmDialogView view, ConfirmArgs args, IWindowContext<bool> window, UIText text)
     {
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         this.window = window ?? throw new ArgumentNullException(nameof(window));
         if (args == null) throw new ArgumentNullException(nameof(args));
+        if (text == null) throw new ArgumentNullException(nameof(text));
 
         view.SetContent(
             args.Title ?? string.Empty,
             args.Message ?? string.Empty,
-            string.IsNullOrEmpty(args.ConfirmLabel) ? DefaultConfirmLabel : args.ConfirmLabel,
-            string.IsNullOrEmpty(args.CancelLabel) ? DefaultCancelLabel : args.CancelLabel);
+            string.IsNullOrEmpty(args.ConfirmLabel) ? text.Get(TextKeys.Common.Confirm) : args.ConfirmLabel,
+            string.IsNullOrEmpty(args.CancelLabel) ? text.Get(TextKeys.Common.Cancel) : args.CancelLabel);
 
         view.ConfirmTapped += HandleConfirmTapped;
         view.CancelTapped += HandleCancelTapped;

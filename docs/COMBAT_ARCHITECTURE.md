@@ -1251,7 +1251,7 @@ S24 눈 확인: 보스 도전 버튼, 스테이지 안내, 페이드, 전환 중
 **4. HUD: `PlayerHud` View + Presenter**
 
 - View(`IPlayerHudView`): HP 바(비율, 글자), 경험치 바(비율), 레벨 글자, 골드 글자, 보스 남은 시간(보임, 글자, 강조). uGUI 타입을 Presenter에 내보내지 않는다.
-- Presenter(`PlayerHudPresenter`): `PlayerStats`, `GoldWallet`, 플레이어 호스트의 `Hp`, `EncounterDirector`를 주입받는다. 표시 문자열("Lv.12", "1.2K", "보스 0:27")은 여기서만 만든다(현지화 자리, UI_DESIGN 9장). 경험치 비율은 0~1로 자른다(수동 레벨업이라 경험치가 필요량을 넘어 머문다), 최대 레벨이면 1.
+- Presenter(`PlayerHudPresenter`): `PlayerStats`, `GoldWallet`, 플레이어 호스트의 `Hp`, `EncounterDirector`를 주입받는다. 표시 문자열("Lv.12", "1.2K", "보스 0:27")은 여기서만 만든다(글은 화면 글 표, UI_DESIGN 10-11). 경험치 비율은 0~1로 자른다(수동 레벨업이라 경험치가 필요량을 넘어 머문다), 최대 레벨이면 1.
 - 보스 남은 시간은 매 프레임 값이다(원인은 `BossDeadline`, 상태). `UIRoot`가 Presenter의 `Tick`을 부른다. 글자는 표시되는 초가 바뀔 때만 만든다(매 프레임 문자열 할당 없음). 보스전이고 제한이 있을 때만 보이고, 10초 이하면 강조한다.
 - `UIRoot.BindHudWidgets`가 만든다(보스 버튼, 스테이지 안내와 같은 자리). `GameManager.Instance`를 찾지 않는다. `UIManager`가 HUD를 켜는 연결(`ShowUI<PlayerHud>`)이 없어진다.
 

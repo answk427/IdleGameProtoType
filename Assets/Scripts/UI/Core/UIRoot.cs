@@ -6,7 +6,7 @@ using UnityEngine.InputSystem;
 
 // 화면 UI의 진입점이자 조립 지점 (docs/UI_DESIGN.md 3장). 준비는 두 단계다:
 // - Prepare: 창 시스템(정렬 구분, 입력 차단, WindowManager, 뒤로가기, 토스트, 확인창)과 세션이 필요 없는 창
-//   (세이브 오류 창, 확인창).
+//   (세이브 오류 창, 확인창), HUD의 고정 글(화면 글 표, docs/UI_DESIGN.md 10-11).
 //   GameInitializer가 참조 검사 직후 항상 부른다. 그래서 창 시스템은 시작의 성공과 실패가 같은 코드로 준비된다.
 // - BindGame: 게임이 시작될 때만. 게임(Game)과 서버 명령(IServerCommands)이 필요한 것(HUD Presenter, 탭과 스킬 창, 상점·장비 탭과
 //   뽑기 결과 창, 페이드).
@@ -67,6 +67,7 @@ public class UIRoot : MonoBehaviour
     private InputBlocker inputBlocker;
     private ToastService toasts;
     private DialogService dialogs;
+    private UIText text;
     private BackNavigator backNavigator;
     private InputAction backAction;
     private bool isGameBound;
@@ -95,33 +96,37 @@ public class UIRoot : MonoBehaviour
     }
 
     // 창 시스템을 준비한다. 세션이 없어도 된다. settings는 화면 설정 한 벌(클라이언트 설정 에셋, 조립 지점이 넘긴다. 값 검사는
-    // 조립 지점의 구성 검사). 참조나 설정이 빠졌으면 false(에러 로그, 창을 띄울 수 없다).
-    public bool Prepare(UISettings settings)
+    // 조립 지점의 구성 검사). text는 화면 글(데이터 한 벌의 글 표, docs/UI_DESIGN.md 10-11): 창과 Presenter에 넘기고, HUD의 고정 글
+    // (TextLabel, 탭 이름)은 여기서 채운다(게임이 시작하지 않아도 보인다). 참조나 설정이 빠졌으면 false(에러 로그, 창을 띄울 수 없다).
+    public bool Prepare(UISettings settings, UIText text)
     {
         if (windows != null) return true;
 
         var referenceErrors = new List<string>();
         CollectReferenceErrors(referenceErrors);
         if (settings == null) referenceErrors.Add("[UIRoot] 화면 설정(UISettings)이 없습니다.");
+        if (text == null) referenceErrors.Add("[UIRoot] 화면 글(UIText)이 없습니다.");
         if (referenceErrors.Count > 0)
         {
             foreach (string error in referenceErrors) Debug.LogError(error);
             return false;
         }
 
+        this.text = text;
         UISort.Apply(fadeLayer, UISort.FadeOrder);
         UISort.Apply(hudCanvas, (int)UISortBand.Hud);
         UISort.Apply(fxCanvas, (int)UISortBand.Fx);
         ApplySafeArea();
 
         inputBlocker = new InputBlocker(transform, settings.Timings.SpinnerDelaySeconds, spinnerPrefab);
-        windows = new WindowManager(transform, registry, inputBlocker, settings, () => Time.unscaledTime, RegionOf);
+        windows = new WindowManager(transform, registry, inputBlocker, settings, text, () => Time.unscaledTime, RegionOf);
         toasts = CreateToasts();
         dialogs = new DialogService(windows);
-        backNavigator = new BackNavigator(() => inputBlocker.IsBlocked.Value, windows.Back, dialogs, QuitGame);
+        backNavigator = new BackNavigator(() => inputBlocker.IsBlocked.Value, windows.Back, dialogs, QuitGame, text);
         CreateSoundPlayer().AddTo(disposables);
 
         BindSystemWindows();
+        WriteHudText();
 
         frameTicks.Add(CheckLayout);
         frameTicks.Add(windows.Tick); // 창마다 다시 격리한다(WindowManager.Tick)
@@ -176,8 +181,15 @@ public class UIRoot : MonoBehaviour
     // 세션이 없어도 여는 창. 시작에 실패했을 때도 열 수 있어야 한다.
     private void BindSystemWindows()
     {
-        windows.Bind<SaveErrorWindow, SaveErrorArgs, SaveRecovery>((view, args, window) => new SaveErrorPresenter(view, args, window, QuitGame));
-        windows.Bind<ConfirmDialogWindow, ConfirmArgs, bool>((view, args, window) => new ConfirmDialogPresenter(view, args, window));
+        windows.Bind<SaveErrorWindow, SaveErrorArgs, SaveRecovery>((view, args, window) => new SaveErrorPresenter(view, args, window, QuitGame, text));
+        windows.Bind<ConfirmDialogWindow, ConfirmArgs, bool>((view, args, window) => new ConfirmDialogPresenter(view, args, window, text));
+    }
+
+    // HUD의 고정 글: 프리팹·씬의 TextLabel(보스 도전 등)과 탭 이름. 게임과 무관해서 시작에 실패해도(세이브 오류 창 뒤) 맞는 글이다.
+    private void WriteHudText()
+    {
+        TextLabel.ApplyAll(hudCanvas.gameObject, text);
+        TabBarPresenter.WriteTabNames(tabBar, text);
     }
 
     // 토스트는 창이 아니라 스택 밖의 층 하나다(뒤로가기·AlreadyOpen·입력 차단과 무관, docs/UI_DESIGN.md 10-6).
@@ -215,13 +227,13 @@ public class UIRoot : MonoBehaviour
 
         // 진행도를 바꾸는 버튼은 세션의 검사된 명령을 부른다(구조 점검 C2: 검사 없는 쓰기는 UI에서 컴파일되지 않는다).
         windows.Bind<CharacterTabWindow, CharacterTabArgs>((view, args, window) =>
-            new CharacterTabPresenter(view, session, toasts));
+            new CharacterTabPresenter(view, session, toasts, text));
 
         windows.Bind<SkillTabWindow, SkillTabArgs>((view, args, window) =>
             new SkillTabPresenter(view, session.Stats, skills, SkillCooldownRatio, player.RequestSkillSlot, OpenSkillManage));
 
         windows.Bind<SkillManageWindow, SkillManageArgs>((view, args, window) =>
-            new SkillManagePresenter(view, session, skills, SkillCooldownRatio, window, toasts));
+            new SkillManagePresenter(view, session, skills, SkillCooldownRatio, window, toasts, text));
     }
 
     private void OpenSkillManage() => windows.Open<SkillManageWindow>(new SkillManageArgs());
@@ -230,17 +242,17 @@ public class UIRoot : MonoBehaviour
     // 서버 명령의 UI 규칙(입력 차단, 거절 토스트, 응답 없음 확인창)은 Presenter마다 하나씩 갖는 ServerCommandFlow다(Presenter와 함께 버려진다).
     private void BindServerWindows(Game game, IServerCommands serverCommands)
     {
-        ServerCommandFlow NewFlow() => new ServerCommandFlow(serverCommands, reason => inputBlocker.Acquire(reason), dialogs, toasts);
+        ServerCommandFlow NewFlow() => new ServerCommandFlow(serverCommands, reason => inputBlocker.Acquire(reason), dialogs, toasts, text);
 
         windows.Bind<ShopTabWindow, ShopTabArgs>((view, args, window) =>
             new ShopTabPresenter(view, serverCommands, game.Server, game.Data.Gacha, game.Data.Equipment, NewFlow(), toasts,
-                pulls => windows.Open<GachaResultWindow>(new GachaResultArgs(pulls))));
+                pulls => windows.Open<GachaResultWindow>(new GachaResultArgs(pulls)), text));
 
         windows.Bind<GachaResultWindow, GachaResultArgs>((view, args, window) =>
-            new GachaResultPresenter(view, args, game.Data.Equipment, window));
+            new GachaResultPresenter(view, args, game.Data.Equipment, window, text));
 
         windows.Bind<EquipmentTabWindow, EquipmentTabArgs>((view, args, window) =>
-            new EquipmentTabPresenter(view, game.Server, game.Data.Equipment));
+            new EquipmentTabPresenter(view, game.Server, game.Data.Equipment, text));
     }
 
     // 씬에 배치된 HUD 위젯. 창이 아니라 WindowManager를 거치지 않고, Presenter의 수명은 UIRoot와 같다.
@@ -248,10 +260,10 @@ public class UIRoot : MonoBehaviour
     {
         // 보스전 남은 시간은 흐름의 제한 시각과 시뮬레이션 시계로 계산한다(매 프레임 값, Tick).
         PlayerHudPresenter hudPresenter = new PlayerHudPresenter(playerHud, session.Stats, session.Gold, player.Hp,
-            () => flow.BossDeadline, () => flow.Now).AddTo(disposables);
+            () => flow.BossDeadline, () => flow.Now, text).AddTo(disposables);
         frameTicks.Add(hudPresenter.Tick);
         new BossChallengePresenter(bossChallengeButton, flow).AddTo(disposables);
-        new StageAnnouncementPresenter(stageAnnouncement, flow.CurrentStageNumber).AddTo(disposables);
+        new StageAnnouncementPresenter(stageAnnouncement, flow.CurrentStageNumber, text).AddTo(disposables);
 
         // 탭 = Exclusive 창. 여기 있는 탭(내용 창이 있는 탭)만 해금되면 열리고, 나머지는 "준비 중"이다.
         // 탭 창을 여는 함수는 탭바 Presenter만 받는다. 탭(UI) → 콘텐츠(게임)의 짝은 여기서 맺는다.
@@ -271,7 +283,7 @@ public class UIRoot : MonoBehaviour
             [UITabType.Shop] = Tab(GameContent.Shop, () => windows.Open<ShopTabWindow>(new ShopTabArgs()), serverCommands.FreeGemReady),
             [UITabType.Equipment] = Tab(GameContent.Equipment, () => windows.Open<EquipmentTabWindow>(new EquipmentTabArgs()), null),
         };
-        new TabBarPresenter(tabBar, tabs, () => windows.CloseBelow(UISortBand.System), toasts).AddTo(disposables);
+        new TabBarPresenter(tabBar, tabs, () => windows.CloseBelow(UISortBand.System), toasts, text).AddTo(disposables);
     }
 
     // ── 화면 영역 ──

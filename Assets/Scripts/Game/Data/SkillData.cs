@@ -1,13 +1,13 @@
 ﻿using Newtonsoft.Json;
 
 // 효과 종류(SkillEffectType)는 시뮬레이션 입력 SkillSpec 옆에 있다(docs/COMBAT_ARCHITECTURE.md 13-4).
+// 화면의 이름은 이 행이 아니라 화면 글 표에 있다(key skill.<id>.name, DataTextKeys, docs/UI_DESIGN.md 10-11).
 [System.Serializable]
 public class SkillData : IData
 {
     public int Key => id;
 
     [UnityEngine.SerializeField] private int id;
-    [UnityEngine.SerializeField] private string skillName;
     [UnityEngine.SerializeField] private float cooldown;
     // 시전 시간(초). 스킬 행동 한 번의 길이로, 시전자와 상관없이 이 값이다. 애니메이션은 이 길이에 맞춰 재생되고,
     // 타격은 시전자 클립의 타격 비율 지점에 들어간다(docs/COMBAT_ARCHITECTURE.md 7-13). 0 이하면 그 스킬은 쓰지 않고 에러를 낸다.
@@ -23,8 +23,6 @@ public class SkillData : IData
 
     [JsonProperty("id")]
     public int Id { get => id; private set => id = value; }
-    [JsonProperty("skillName")]
-    public string SkillName { get => skillName; private set => skillName = value; }
     [JsonProperty("cooldown")]
     public float Cooldown { get => cooldown; private set => cooldown = value; }
     [JsonProperty("castTime")]

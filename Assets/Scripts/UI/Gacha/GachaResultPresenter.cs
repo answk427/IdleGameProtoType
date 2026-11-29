@@ -16,7 +16,8 @@ public sealed class GachaResultArgs : IWindowArgs<GachaResultWindow>
 public interface IGachaResultView
 {
     event Action ConfirmTapped;
-    void SetPulls(IReadOnlyList<GachaPullRow> pulls);
+    // newMark: 처음 얻은 장비 옆의 표시(글 표의 글).
+    void SetPulls(IReadOnlyList<GachaPullRow> pulls, string newMark);
 }
 
 public readonly struct GachaPullRow
@@ -40,25 +41,26 @@ public sealed class GachaResultPresenter : IWindowPresenter
     private readonly IGachaResultView view;
     private readonly IWindowContext window;
 
-    public GachaResultPresenter(IGachaResultView view, GachaResultArgs args, EquipmentDatabase equipment, IWindowContext window)
+    public GachaResultPresenter(IGachaResultView view, GachaResultArgs args, EquipmentDatabase equipment, IWindowContext window, UIText text)
     {
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         this.window = window ?? throw new ArgumentNullException(nameof(window));
         if (args == null) throw new ArgumentNullException(nameof(args));
+        if (text == null) throw new ArgumentNullException(nameof(text));
 
-        view.SetPulls(Rows(args.Pulls, equipment));
+        view.SetPulls(Rows(args.Pulls, equipment, text), text.Get(TextKeys.Common.New));
         view.ConfirmTapped += HandleConfirm;
     }
 
-    public static IReadOnlyList<GachaPullRow> Rows(IReadOnlyList<GachaPull> pulls, EquipmentDatabase equipment)
+    public static IReadOnlyList<GachaPullRow> Rows(IReadOnlyList<GachaPull> pulls, EquipmentDatabase equipment, UIText text)
     {
         var rows = new List<GachaPullRow>(pulls.Count);
         foreach (GachaPull pull in pulls)
         {
             EquipmentData row = equipment != null ? equipment.GetById(pull.EquipmentId) : null;
             rows.Add(row != null
-                ? new GachaPullRow(row.EquipmentName, row.Grade, pull.IsNew)
-                : new GachaPullRow(EquipmentText.UnknownEquipmentName, 0, pull.IsNew));
+                ? new GachaPullRow(EquipmentText.Name(text, row.Id), row.Grade, pull.IsNew)
+                : new GachaPullRow(EquipmentText.UnknownName(text), 0, pull.IsNew));
         }
         return rows;
     }

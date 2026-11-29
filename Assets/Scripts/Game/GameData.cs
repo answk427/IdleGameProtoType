@@ -129,7 +129,7 @@ public sealed class GameData
         skills.Clear();
         foreach (SkillData row in skillRows)
         {
-            skills[row.Id] = new SkillSpec(row.Id, row.SkillName, row.Cooldown, row.CastTime, row.AnimationTrigger, row.EffectType, row.Value1, row.Value2);
+            skills[row.Id] = new SkillSpec(row.Id, row.Cooldown, row.CastTime, row.AnimationTrigger, row.EffectType, row.Value1, row.Value2);
         }
 
         stages.Clear();

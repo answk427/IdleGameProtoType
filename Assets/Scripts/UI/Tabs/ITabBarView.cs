@@ -9,6 +9,9 @@ public interface ITabBarView
     // 탭바에 있는 탭(버튼 순서).
     IReadOnlyList<UITabType> Tabs { get; }
 
+    // 탭 이름(화면 글 표의 글).
+    void SetLabel(UITabType tab, string label);
+
     void SetLocked(UITabType tab, bool locked);
 
     // 선택된 탭 표시. None이면 아무것도 선택되지 않은 모양.

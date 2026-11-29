@@ -19,6 +19,7 @@ public class ShopTabPresenterTests
         public List<ShopProductRow> Products = new List<ShopProductRow>();
         public readonly Dictionary<int, bool> ProductAvailable = new Dictionary<int, bool>();
         public List<GachaOddsRow> Odds = new List<GachaOddsRow>();
+        public string OddsTitle;
 
         public event Action FreeGemTapped;
         public event Action<int> ProductTapped;
@@ -28,7 +29,7 @@ public class ShopTabPresenterTests
         public void SetFreeGem(string label, bool available) { FreeGemLabel = label; FreeGemAvailable = available; }
         public void SetProducts(IReadOnlyList<ShopProductRow> products) => Products = products.ToList();
         public void SetProductAvailable(int productId, bool available) => ProductAvailable[productId] = available;
-        public void SetOdds(IReadOnlyList<GachaOddsRow> odds) => Odds = odds.ToList();
+        public void SetOdds(string title, IReadOnlyList<GachaOddsRow> odds) { OddsTitle = title; Odds = odds.ToList(); }
 
         public void TapProduct(int id) => ProductTapped?.Invoke(id);
         public void TapFreeGem() => FreeGemTapped?.Invoke();
@@ -46,6 +47,7 @@ public class ShopTabPresenterTests
     private FakeInputBlock block;
     private ShopTabPresenter presenter;
     private readonly List<IReadOnlyList<GachaPull>> results = new List<IReadOnlyList<GachaPull>>();
+    private readonly UIText text = TestServer.Text();
 
     [SetUp]
     public void SetUp()
@@ -73,7 +75,7 @@ public class ShopTabPresenterTests
         dialogs = new FakeDialogs();
         block = new FakeInputBlock();
         presenter = new ShopTabPresenter(view, service, state, kit.Products, kit.Equipment,
-            new ServerCommandFlow(service, block.Acquire, dialogs, toasts), toasts, results.Add);
+            new ServerCommandFlow(service, block.Acquire, dialogs, toasts, text), toasts, results.Add, text);
         if (refresh)
         {
             service.RefreshState();
@@ -88,7 +90,7 @@ public class ShopTabPresenterTests
         Assert.AreEqual(EquipmentText.NoDataGems, view.Gems);
         Assert.IsTrue(view.ProductAvailable[1]);
         Assert.IsTrue(view.ProductAvailable[2]);
-        Assert.AreEqual(ShopTabPresenter.FreeGemUnknownLabel, view.FreeGemLabel);
+        Assert.AreEqual("무료 보석", view.FreeGemLabel);
         Assert.IsTrue(view.FreeGemAvailable, "서버가 판정한다");
 
         view.TapProduct(2); // 데이터가 없으면 모른다: 보낸다
@@ -100,7 +102,9 @@ public class ShopTabPresenterTests
     {
         Create();
         CollectionAssert.AreEqual(new[] { 1, 2 }, view.Products.Select(p => p.ProductId));
-        Assert.AreEqual(ShopTabPresenter.FormatCost(2700), view.Products[1].Cost);
+        Assert.AreEqual("보석 2,700", view.Products[1].Cost);
+        CollectionAssert.AreEqual(new[] { "상품1", "상품2" }, view.Products.Select(p => p.Name), "이름은 화면 글 표(gacha.<id>.name)");
+        Assert.AreEqual("확률", view.OddsTitle);
 
         CollectionAssert.AreEqual(new[] { "장비1", "장비2", "장비3" }, view.Odds.Select(o => o.Name), "가중치 0인 장비 4는 없다");
         CollectionAssert.AreEqual(new[] { "60.00%", "30.00%", "10.00%" }, view.Odds.Select(o => o.Percent));
@@ -146,7 +150,7 @@ public class ShopTabPresenterTests
         fake.Network = new NetworkSimulation(0d, 0d, 0d, true);
         service.RefreshState();
         kit.RunUntil(service, 1.0); // 조회가 두 번 다 연결 실패 → Offline
-        Assert.AreEqual(ShopTabPresenter.OfflineNote, view.Connection);
+        Assert.AreEqual("연결 필요", view.Connection);
         Assert.IsFalse(view.ProductAvailable[1]);
         Assert.IsFalse(view.FreeGemAvailable);
 
@@ -175,7 +179,7 @@ public class ShopTabPresenterTests
         LogAssert.Expect(LogType.Error, new Regex("고장 상태로 시작"));
         Create();
 
-        Assert.AreEqual(ShopTabPresenter.UnavailableNote, view.Connection);
+        Assert.AreEqual("서버 점검 중", view.Connection);
         Assert.AreEqual(EquipmentText.NoDataGems, view.Gems, "받지 않는 서버는 상태를 주지 않는다(캐시가 없으면 \"-\")");
         Assert.IsFalse(view.ProductAvailable[1]);
         Assert.IsFalse(view.FreeGemAvailable);
@@ -184,7 +188,7 @@ public class ShopTabPresenterTests
         view.TapProduct(1);
         Assert.Greater(sent.Sent.Count, before, "보내는 것이 곧 서버가 돌아왔는지 묻는 것이다");
         service.Tick();
-        CollectionAssert.AreEqual(new[] { ServerCommandFlow.UnavailableMessage }, toasts.Shown);
+        CollectionAssert.AreEqual(new[] { "서버 점검 중입니다. 잠시 후 다시 시도해 주세요" }, toasts.Shown);
         Assert.IsFalse(dialogs.IsOpen, "결과를 아는 거절이다");
         Assert.AreEqual(0, block.Active);
         CollectionAssert.IsEmpty(results);
@@ -192,7 +196,7 @@ public class ShopTabPresenterTests
         view.TapFreeGem();
         service.Tick();
         Assert.AreEqual(2, toasts.Shown.Count);
-        Assert.AreEqual(ServerCommandFlow.UnavailableMessage, toasts.Shown[1]);
+        Assert.AreEqual("서버 점검 중입니다. 잠시 후 다시 시도해 주세요", toasts.Shown[1]);
 
         Assert.IsTrue(fake.TryResetAccount(Path.Combine(kit.Folder, "backups", "broken.json"), out string error), error);
         service.RefreshState();
@@ -207,7 +211,7 @@ public class ShopTabPresenterTests
     {
         Create();
         Assert.IsTrue(view.FreeGemAvailable);
-        Assert.AreEqual(ShopTabPresenter.FormatFreeGemReady(300), view.FreeGemLabel);
+        Assert.AreEqual("무료 보석 +300", view.FreeGemLabel);
 
         view.TapFreeGem();
         service.Tick();
@@ -247,10 +251,10 @@ public class ShopTabPresenterTests
     [Test]
     public void Formats()
     {
-        Assert.AreEqual("무료 보석 0:05", ShopTabPresenter.FormatFreeGemWaiting(5));
-        Assert.AreEqual("무료 보석 2:00:00", ShopTabPresenter.FormatFreeGemWaiting(7200));
-        Assert.AreEqual("무료 보석 0:00", ShopTabPresenter.FormatFreeGemWaiting(-3));
-        Assert.AreEqual("12.35%", ShopTabPresenter.FormatPercent(0.123456));
-        Assert.AreEqual("보석 2,700", ShopTabPresenter.FormatCost(2700));
+        Assert.AreEqual("무료 보석 0:05", ShopTabPresenter.FormatFreeGemWaiting(text, 5));
+        Assert.AreEqual("무료 보석 2:00:00", ShopTabPresenter.FormatFreeGemWaiting(text, 7200));
+        Assert.AreEqual("무료 보석 0:00", ShopTabPresenter.FormatFreeGemWaiting(text, -3));
+        Assert.AreEqual("12.35%", ShopTabPresenter.FormatPercent(text, 0.123456));
+        Assert.AreEqual("보석 2,700", ShopTabPresenter.FormatCost(text, 2700));
     }
 }

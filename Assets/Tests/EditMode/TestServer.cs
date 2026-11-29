@@ -37,12 +37,21 @@ public sealed class TestServer : IDisposable
         Equip(4, weight: 0, value: 1000, stat: EquipmentStat.MaxHp),
     };
 
+    // 시험 장비·상품의 이름("장비N", "상품N"): 이름은 행이 아니라 화면 글 표에 있으므로(DataTextKeys) 실제 표에 시험용 이름을 덧씌운다.
+    public static UIText Text(int equipmentCount = 4, int productCount = 2)
+    {
+        var names = new System.Collections.Generic.List<(string, string)>();
+        for (int id = 1; id <= equipmentCount; id++) names.Add((DataTextKeys.EquipmentName(id), "장비" + id));
+        for (int id = 1; id <= productCount; id++) names.Add((DataTextKeys.GachaProductName(id), "상품" + id));
+        return TestText.With(names.ToArray());
+    }
+
     public static EquipmentData Equip(int id, int weight, int value, EquipmentStat stat) =>
         JsonConvert.DeserializeObject<EquipmentData>(
-            $"{{\"id\":{id},\"equipmentName\":\"장비{id}\",\"grade\":1,\"statType\":{(int)stat},\"statValue\":{value},\"gachaWeight\":{weight}}}");
+            $"{{\"id\":{id},\"grade\":1,\"statType\":{(int)stat},\"statValue\":{value},\"gachaWeight\":{weight}}}");
 
     public static GachaData Product(int id, int pulls, int cost) =>
-        JsonConvert.DeserializeObject<GachaData>($"{{\"id\":{id},\"productName\":\"상품{id}\",\"pullCount\":{pulls},\"gemCost\":{cost}}}");
+        JsonConvert.DeserializeObject<GachaData>($"{{\"id\":{id},\"pullCount\":{pulls},\"gemCost\":{cost}}}");
 
     public string DatabasePath => Path.Combine(Folder, FakeServerDatabase.FileName);
     public FakeServerDatabase Database() => new FakeServerDatabase(() => Folder);

@@ -19,11 +19,13 @@ public class TabBarPresenterTests
         public readonly Dictionary<UITabType, bool> Locked = new Dictionary<UITabType, bool>();
         public readonly Dictionary<UITabType, bool> Badges = new Dictionary<UITabType, bool>();
         public readonly List<UITabType> Selected = new List<UITabType>(); // SetSelected가 받은 값 전부
+        public readonly Dictionary<UITabType, string> Labels = new Dictionary<UITabType, string>();
 
         public event Action<UITabType> TabTapped;
 
         public IReadOnlyList<UITabType> Tabs => TabList;
 
+        public void SetLabel(UITabType tab, string label) => Labels[tab] = label;
         public void SetLocked(UITabType tab, bool locked) => Locked[tab] = locked;
         public void SetSelected(UITabType tab) => Selected.Add(tab);
         public void SetBadge(UITabType tab, bool visible) => Badges[tab] = visible;
@@ -62,7 +64,7 @@ public class TabBarPresenterTests
         AddPrefab<TestPopupAWindow>();
         AddPrefab<TestSystemWindow>();
 
-        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds), TestUISettings.Create());
+        windows = new WindowManager(root.transform, loader, new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds), TestUISettings.Create(), TestText.Empty);
         windows.Bind<TestTabAWindow, TestTabAArgs>((_, __, ___) => new FakePresenter());
         windows.Bind<TestTabBWindow, TestTabBArgs>((_, __, ___) => new FakePresenter());
         windows.Bind<TestPanelWindow, TestPanelArgs>((_, __, ___) => new FakePresenter());
@@ -83,7 +85,7 @@ public class TabBarPresenterTests
                 skillUnlocked, () => new UnlockCondition(UnlockConditionType.PlayerLevel, 2), skillBadge),
         };
         toasts = new FakeToasts();
-        presenter = new TabBarPresenter(view, tabs, () => windows.CloseBelow(UISortBand.System), toasts);
+        presenter = new TabBarPresenter(view, tabs, () => windows.CloseBelow(UISortBand.System), toasts, TestText.Real);
     }
 
     [TearDown]
@@ -142,7 +144,7 @@ public class TabBarPresenterTests
         Assert.AreEqual(UITabType.Character, Current, "잠긴 탭은 지금 탭을 바꾸지 않는다");
         Assert.AreEqual(1, opened.Count);
         Assert.IsFalse(IsClosed(opened[0]), "잠긴 탭을 눌러도 화면이 비지 않는다");
-        CollectionAssert.AreEqual(new[] { TabBarPresenter.NotReadyMessage }, toasts.Shown, "창이 없는 탭은 준비 중이라고 알린다");
+        CollectionAssert.AreEqual(new[] { "준비 중입니다" }, toasts.Shown, "창이 없는 탭은 준비 중이라고 알린다");
     }
 
     // ── 해금 (게임 쪽 상태를 구독) ──
@@ -191,9 +193,9 @@ public class TabBarPresenterTests
     [Test]
     public void FormatLocked_CoversEveryConditionType()
     {
-        Assert.AreEqual("Lv.5부터 열립니다", TabBarPresenter.FormatLocked(new UnlockCondition(UnlockConditionType.PlayerLevel, 5)));
-        Assert.AreEqual("스테이지 3부터 열립니다", TabBarPresenter.FormatLocked(new UnlockCondition(UnlockConditionType.StageReached, 3)));
-        Assert.AreEqual(TabBarPresenter.NotReadyMessage, TabBarPresenter.FormatLocked(UnlockCondition.None), "조건 없이 잠김 = 데이터 오류");
+        Assert.AreEqual("Lv.5부터 열립니다", TabBarPresenter.FormatLocked(TestText.Real, new UnlockCondition(UnlockConditionType.PlayerLevel, 5)));
+        Assert.AreEqual("스테이지 3부터 열립니다", TabBarPresenter.FormatLocked(TestText.Real, new UnlockCondition(UnlockConditionType.StageReached, 3)));
+        Assert.AreEqual("준비 중입니다", TabBarPresenter.FormatLocked(TestText.Real, UnlockCondition.None), "조건 없이 잠김 = 데이터 오류");
     }
 
     // ── 레드닷 ──

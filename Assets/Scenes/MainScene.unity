@@ -1799,10 +1799,6 @@ PrefabInstance:
       propertyPath: tabs.Array.data[5].icon
       value: 
       objectReference: {fileID: 21300000, guid: 8656f00de9a2ad74fb94ea0bbde9f14a, type: 3}
-    - target: {fileID: 467226057765034120, guid: e242d3742e9d74f4a96ac7842445cb1e, type: 3}
-      propertyPath: tabs.Array.data[0].label
-      value: "\uCE90\uB9AD\uD130"
-      objectReference: {fileID: 0}
     - target: {fileID: 2005838758575103110, guid: e242d3742e9d74f4a96ac7842445cb1e, type: 3}
       propertyPath: m_Name
       value: TabBar

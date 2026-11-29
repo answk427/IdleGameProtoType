@@ -31,7 +31,7 @@ public class UIDebugSnapshotTests
         Add<TestSystemWindow>();
 
         blocker = new InputBlocker(root.transform, TestUISettings.SpinnerDelaySeconds);
-        windows = new WindowManager(root.transform, loader, blocker, TestUISettings.Create());
+        windows = new WindowManager(root.transform, loader, blocker, TestUISettings.Create(), TestText.Empty);
         windows.Bind<TestTabAWindow, TestTabAArgs>((_, __, ___) => new FakePresenter());
         windows.Bind<TestPopupAWindow, TestPopupAArgs>((_, __, ___) => new FakePresenter());
         windows.Bind<TestSystemWindow, TestSystemArgs>((_, __, ___) => new FakePresenter());

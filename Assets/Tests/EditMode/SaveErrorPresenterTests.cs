@@ -53,7 +53,7 @@ public class SaveErrorPresenterTests
         quitCalls = 0;
     }
 
-    private SaveErrorPresenter Bind(SaveErrorArgs args) => new SaveErrorPresenter(view, args, window, () => quitCalls++);
+    private SaveErrorPresenter Bind(SaveErrorArgs args) => new SaveErrorPresenter(view, args, window, () => quitCalls++, TestText.Real);
 
     private static SaveErrorArgs Failed(SaveProblem problem, string detail, params SaveRecovery[] recoveries) =>
         SaveErrorArgs.LoadFailed(problem, detail, recoveries);
@@ -121,7 +121,7 @@ public class SaveErrorPresenterTests
     {
         Bind(SaveErrorArgs.StageMissing(999));
 
-        Assert.AreEqual(SaveErrorPresenter.Title, view.Title);
+        Assert.AreEqual("진행도를 불러오지 못했습니다", view.Title);
         StringAssert.Contains("앱을 업데이트한 뒤 다시 실행해 주세요", view.Body);
         StringAssert.EndsWith("세이브 파일은 바꾸지 않았습니다.", view.Body);
         Assert.AreEqual("저장된 스테이지가 게임 데이터에 없음 (스테이지 999)", view.Reason);
@@ -190,7 +190,7 @@ public class SaveErrorPresenterTests
         view.Tap(asked);
 
         CollectionAssert.IsEmpty(window.Closed);
-        Assert.AreEqual(SaveErrorPresenter.Title, view.Title, "선택으로 돌아왔다");
+        Assert.AreEqual("진행도를 불러오지 못했습니다", view.Title, "선택으로 돌아왔다");
         Assert.AreEqual("새로 시작", view.Labels[asked]);
         Assert.AreEqual("게임 종료", view.Labels[Right]);
     }
@@ -207,7 +207,7 @@ public class SaveErrorPresenterTests
         view.Tap(view.SlotOf("새로 시작"));
         view.Back();
 
-        Assert.AreEqual(SaveErrorPresenter.Title, view.Title);
+        Assert.AreEqual("진행도를 불러오지 못했습니다", view.Title);
         CollectionAssert.AreEqual(choices, view.Labels);
         CollectionAssert.IsEmpty(window.Closed);
         Assert.AreEqual(0, quitCalls);

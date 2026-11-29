@@ -1,0 +1,614 @@
+[
+  {
+    "Key": 1,
+    "id": 1,
+    "key": "common.confirm",
+    "ko": "확인"
+  },
+  {
+    "Key": 2,
+    "id": 2,
+    "key": "common.cancel",
+    "ko": "취소"
+  },
+  {
+    "Key": 3,
+    "id": 3,
+    "key": "common.retry",
+    "ko": "다시 시도"
+  },
+  {
+    "Key": 4,
+    "id": 4,
+    "key": "common.level",
+    "ko": "Lv.{0}"
+  },
+  {
+    "Key": 5,
+    "id": 5,
+    "key": "common.percent",
+    "ko": "{0}%"
+  },
+  {
+    "Key": 6,
+    "id": 6,
+    "key": "common.max",
+    "ko": "MAX"
+  },
+  {
+    "Key": 7,
+    "id": 7,
+    "key": "common.new",
+    "ko": "NEW"
+  },
+  {
+    "Key": 101,
+    "id": 101,
+    "key": "quit.title",
+    "ko": "게임 종료"
+  },
+  {
+    "Key": 102,
+    "id": 102,
+    "key": "quit.message",
+    "ko": "게임을 종료할까요?"
+  },
+  {
+    "Key": 103,
+    "id": 103,
+    "key": "quit.confirm",
+    "ko": "종료"
+  },
+  {
+    "Key": 201,
+    "id": 201,
+    "key": "save_error.title",
+    "ko": "진행도를 불러오지 못했습니다"
+  },
+  {
+    "Key": 202,
+    "id": 202,
+    "key": "save_error.quit",
+    "ko": "게임 종료"
+  },
+  {
+    "Key": 203,
+    "id": 203,
+    "key": "save_error.restore_backup",
+    "ko": "백업으로 복구"
+  },
+  {
+    "Key": 204,
+    "id": 204,
+    "key": "save_error.start_fresh",
+    "ko": "새로 시작"
+  },
+  {
+    "Key": 205,
+    "id": 205,
+    "key": "save_error.confirm_title",
+    "ko": "새로 시작할까요?"
+  },
+  {
+    "Key": 206,
+    "id": 206,
+    "key": "save_error.confirm_body",
+    "ko": "레벨, 골드, 업그레이드, 스킬, 스테이지가 처음부터 시작됩니다. 지금 세이브는 지우지 않고 세이브 폴더 안에 보관해 둡니다. 보석과 장비는 서버에 있어 그대로입니다."
+  },
+  {
+    "Key": 207,
+    "id": 207,
+    "key": "save_error.confirm_start_fresh",
+    "ko": "새로 시작"
+  },
+  {
+    "Key": 208,
+    "id": 208,
+    "key": "save_error.back",
+    "ko": "돌아가기"
+  },
+  {
+    "Key": 211,
+    "id": 211,
+    "key": "save_error.body.too_new",
+    "ko": "더 새로운 버전의 게임에서 저장된 세이브라 게임을 시작하지 않았습니다."
+  },
+  {
+    "Key": 212,
+    "id": 212,
+    "key": "save_error.body.read_failed",
+    "ko": "세이브 파일을 읽는 중 오류가 나서 게임을 시작하지 않았습니다."
+  },
+  {
+    "Key": 213,
+    "id": 213,
+    "key": "save_error.body.stage_missing",
+    "ko": "저장된 스테이지를 게임 데이터에서 찾지 못해 게임을 시작하지 않았습니다."
+  },
+  {
+    "Key": 214,
+    "id": 214,
+    "key": "save_error.body.unreadable",
+    "ko": "세이브 파일을 읽을 수 없어 게임을 시작하지 않았습니다."
+  },
+  {
+    "Key": 221,
+    "id": 221,
+    "key": "save_error.next.restore_or_fresh",
+    "ko": "직전 백업으로 되돌리거나 새로 시작할 수 있습니다."
+  },
+  {
+    "Key": 222,
+    "id": 222,
+    "key": "save_error.next.restore",
+    "ko": "직전 백업으로 되돌릴 수 있습니다."
+  },
+  {
+    "Key": 223,
+    "id": 223,
+    "key": "save_error.next.fresh_only",
+    "ko": "쓸 수 있는 백업이 없습니다. 새로 시작할 수 있습니다."
+  },
+  {
+    "Key": 224,
+    "id": 224,
+    "key": "save_error.next.retry",
+    "ko": "다시 시도해 보세요."
+  },
+  {
+    "Key": 225,
+    "id": 225,
+    "key": "save_error.next.update",
+    "ko": "앱을 업데이트한 뒤 다시 실행해 주세요."
+  },
+  {
+    "Key": 231,
+    "id": 231,
+    "key": "save_error.save.kept_either",
+    "ko": "어느 쪽이든 지금 세이브는 지우지 않고 보관해 둡니다."
+  },
+  {
+    "Key": 232,
+    "id": 232,
+    "key": "save_error.save.kept",
+    "ko": "지금 세이브는 지우지 않고 보관해 둡니다."
+  },
+  {
+    "Key": 233,
+    "id": 233,
+    "key": "save_error.save.unchanged",
+    "ko": "세이브 파일은 바꾸지 않았습니다."
+  },
+  {
+    "Key": 241,
+    "id": 241,
+    "key": "save_error.reason.corrupt",
+    "ko": "세이브 파일이 손상되었습니다"
+  },
+  {
+    "Key": 242,
+    "id": 242,
+    "key": "save_error.reason.corrupt_detail",
+    "ko": "세이브 파일이 손상되었습니다: {0}"
+  },
+  {
+    "Key": 243,
+    "id": 243,
+    "key": "save_error.reason.backup_only",
+    "ko": "세이브 파일이 없고 직전 백업만 남아 있습니다(저장하는 도중 끊겼을 수 있습니다)"
+  },
+  {
+    "Key": 244,
+    "id": 244,
+    "key": "save_error.reason.too_new",
+    "ko": "더 새로운 버전의 게임에서 저장된 세이브입니다"
+  },
+  {
+    "Key": 245,
+    "id": 245,
+    "key": "save_error.reason.read_failed",
+    "ko": "읽기 오류"
+  },
+  {
+    "Key": 246,
+    "id": 246,
+    "key": "save_error.reason.read_failed_detail",
+    "ko": "읽기 오류 ({0})"
+  },
+  {
+    "Key": 247,
+    "id": 247,
+    "key": "save_error.reason.stage_missing",
+    "ko": "저장된 스테이지가 게임 데이터에 없음 (스테이지 {0})"
+  },
+  {
+    "Key": 248,
+    "id": 248,
+    "key": "save_error.reason.recovery_failed",
+    "ko": "{0} / 복구 실패: {1}"
+  },
+  {
+    "Key": 301,
+    "id": 301,
+    "key": "server.pending",
+    "ko": "연결되면 결과가 반영됩니다"
+  },
+  {
+    "Key": 302,
+    "id": 302,
+    "key": "server.unavailable",
+    "ko": "서버 점검 중입니다. 잠시 후 다시 시도해 주세요"
+  },
+  {
+    "Key": 303,
+    "id": 303,
+    "key": "server.unknown_message",
+    "ko": "결과를 확인하지 못했습니다. 다시 시도할까요?"
+  },
+  {
+    "Key": 304,
+    "id": 304,
+    "key": "server.network_error_title",
+    "ko": "서버에 연결할 수 없습니다"
+  },
+  {
+    "Key": 305,
+    "id": 305,
+    "key": "server.timeout_title",
+    "ko": "서버 응답이 없습니다"
+  },
+  {
+    "Key": 311,
+    "id": 311,
+    "key": "server.reject.not_enough_gems",
+    "ko": "보석이 부족합니다"
+  },
+  {
+    "Key": 312,
+    "id": 312,
+    "key": "server.reject.not_ready",
+    "ko": "아직 받을 수 없습니다"
+  },
+  {
+    "Key": 313,
+    "id": 313,
+    "key": "server.reject.unknown_product",
+    "ko": "판매하지 않는 상품입니다"
+  },
+  {
+    "Key": 314,
+    "id": 314,
+    "key": "server.reject.error",
+    "ko": "서버 오류가 발생했습니다"
+  },
+  {
+    "Key": 401,
+    "id": 401,
+    "key": "equipment.unknown_name",
+    "ko": "알 수 없는 장비"
+  },
+  {
+    "Key": 402,
+    "id": 402,
+    "key": "equipment.stat.max_hp",
+    "ko": "최대 HP"
+  },
+  {
+    "Key": 403,
+    "id": 403,
+    "key": "equipment.stat.attack",
+    "ko": "공격력"
+  },
+  {
+    "Key": 404,
+    "id": 404,
+    "key": "equipment.effect",
+    "ko": "{0} +{1}"
+  },
+  {
+    "Key": 405,
+    "id": 405,
+    "key": "equipment.count",
+    "ko": "x{0}"
+  },
+  {
+    "Key": 406,
+    "id": 406,
+    "key": "equipment.no_bonus",
+    "ko": "보유 효과 없음"
+  },
+  {
+    "Key": 407,
+    "id": 407,
+    "key": "equipment.total",
+    "ko": "보유 효과  {0}"
+  },
+  {
+    "Key": 501,
+    "id": 501,
+    "key": "shop.offline",
+    "ko": "연결 필요"
+  },
+  {
+    "Key": 502,
+    "id": 502,
+    "key": "shop.unavailable",
+    "ko": "서버 점검 중"
+  },
+  {
+    "Key": 503,
+    "id": 503,
+    "key": "shop.cost",
+    "ko": "보석 {0}"
+  },
+  {
+    "Key": 504,
+    "id": 504,
+    "key": "shop.free_gem_ready",
+    "ko": "무료 보석 +{0}"
+  },
+  {
+    "Key": 505,
+    "id": 505,
+    "key": "shop.free_gem_waiting",
+    "ko": "무료 보석 {0}"
+  },
+  {
+    "Key": 506,
+    "id": 506,
+    "key": "shop.free_gem",
+    "ko": "무료 보석"
+  },
+  {
+    "Key": 507,
+    "id": 507,
+    "key": "shop.odds_title",
+    "ko": "확률"
+  },
+  {
+    "Key": 508,
+    "id": 508,
+    "key": "shop.gems_label",
+    "ko": "보석"
+  },
+  {
+    "Key": 601,
+    "id": 601,
+    "key": "gacha.result_title",
+    "ko": "뽑기 결과"
+  },
+  {
+    "Key": 701,
+    "id": 701,
+    "key": "character.level",
+    "ko": "Lv. {0}"
+  },
+  {
+    "Key": 702,
+    "id": 702,
+    "key": "character.exp",
+    "ko": "EXP {0} / {1}"
+  },
+  {
+    "Key": 703,
+    "id": 703,
+    "key": "character.level_up",
+    "ko": "LEVEL UP!"
+  },
+  {
+    "Key": 704,
+    "id": 704,
+    "key": "character.upgrade_value",
+    "ko": "{0} → {1}"
+  },
+  {
+    "Key": 705,
+    "id": 705,
+    "key": "character.not_enough_gold",
+    "ko": "골드가 부족합니다"
+  },
+  {
+    "Key": 706,
+    "id": 706,
+    "key": "character.upgrade_maxed",
+    "ko": "최대 단계입니다"
+  },
+  {
+    "Key": 707,
+    "id": 707,
+    "key": "character.not_enough_exp",
+    "ko": "경험치가 부족합니다"
+  },
+  {
+    "Key": 708,
+    "id": 708,
+    "key": "character.max_level",
+    "ko": "최대 레벨입니다"
+  },
+  {
+    "Key": 801,
+    "id": 801,
+    "key": "upgrade.hp.name",
+    "ko": "체력"
+  },
+  {
+    "Key": 802,
+    "id": 802,
+    "key": "upgrade.attack.name",
+    "ko": "공격력"
+  },
+  {
+    "Key": 803,
+    "id": 803,
+    "key": "upgrade.attack_speed.name",
+    "ko": "공격속도"
+  },
+  {
+    "Key": 901,
+    "id": 901,
+    "key": "skill.level_too_low",
+    "ko": "Lv.{0}부터 배울 수 있습니다"
+  },
+  {
+    "Key": 902,
+    "id": 902,
+    "key": "skill.settings",
+    "ko": "스킬 설정"
+  },
+  {
+    "Key": 1001,
+    "id": 1001,
+    "key": "tab.character.name",
+    "ko": "캐릭터"
+  },
+  {
+    "Key": 1002,
+    "id": 1002,
+    "key": "tab.skill.name",
+    "ko": "스킬"
+  },
+  {
+    "Key": 1003,
+    "id": 1003,
+    "key": "tab.equipment.name",
+    "ko": "장비"
+  },
+  {
+    "Key": 1004,
+    "id": 1004,
+    "key": "tab.companion.name",
+    "ko": "동료"
+  },
+  {
+    "Key": 1005,
+    "id": 1005,
+    "key": "tab.adventure.name",
+    "ko": "모험"
+  },
+  {
+    "Key": 1006,
+    "id": 1006,
+    "key": "tab.shop.name",
+    "ko": "상점"
+  },
+  {
+    "Key": 1011,
+    "id": 1011,
+    "key": "tab.not_ready",
+    "ko": "준비 중입니다"
+  },
+  {
+    "Key": 1012,
+    "id": 1012,
+    "key": "tab.locked.level",
+    "ko": "Lv.{0}부터 열립니다"
+  },
+  {
+    "Key": 1013,
+    "id": 1013,
+    "key": "tab.locked.stage",
+    "ko": "스테이지 {0}부터 열립니다"
+  },
+  {
+    "Key": 1101,
+    "id": 1101,
+    "key": "hud.boss_time",
+    "ko": "보스 {0}:{1:00}"
+  },
+  {
+    "Key": 1102,
+    "id": 1102,
+    "key": "hud.boss_challenge",
+    "ko": "보스 도전"
+  },
+  {
+    "Key": 1201,
+    "id": 1201,
+    "key": "stage.announcement",
+    "ko": "Stage {0}"
+  },
+  {
+    "Key": 10001,
+    "id": 10001,
+    "key": "skill.1.name",
+    "ko": "강타"
+  },
+  {
+    "Key": 10002,
+    "id": 10002,
+    "key": "skill.2.name",
+    "ko": "지진"
+  },
+  {
+    "Key": 10003,
+    "id": 10003,
+    "key": "skill.3.name",
+    "ko": "힐링"
+  },
+  {
+    "Key": 10004,
+    "id": 10004,
+    "key": "skill.4.name",
+    "ko": "혼신의일격"
+  },
+  {
+    "Key": 10005,
+    "id": 10005,
+    "key": "skill.5.name",
+    "ko": "때리기"
+  },
+  {
+    "Key": 10006,
+    "id": 10006,
+    "key": "skill.6.name",
+    "ko": "저주"
+  },
+  {
+    "Key": 11001,
+    "id": 11001,
+    "key": "equipment.1.name",
+    "ko": "낡은 검"
+  },
+  {
+    "Key": 11002,
+    "id": 11002,
+    "key": "equipment.2.name",
+    "ko": "가죽 갑옷"
+  },
+  {
+    "Key": 11003,
+    "id": 11003,
+    "key": "equipment.3.name",
+    "ko": "강철 검"
+  },
+  {
+    "Key": 11004,
+    "id": 11004,
+    "key": "equipment.4.name",
+    "ko": "강철 갑옷"
+  },
+  {
+    "Key": 11005,
+    "id": 11005,
+    "key": "equipment.5.name",
+    "ko": "용의 검"
+  },
+  {
+    "Key": 11006,
+    "id": 11006,
+    "key": "equipment.6.name",
+    "ko": "용의 갑옷"
+  },
+  {
+    "Key": 12001,
+    "id": 12001,
+    "key": "gacha.1.name",
+    "ko": "장비 뽑기 1회"
+  },
+  {
+    "Key": 12002,
+    "id": 12002,
+    "key": "gacha.2.name",
+    "ko": "장비 뽑기 10회"
+  }
+]

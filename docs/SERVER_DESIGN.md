@@ -145,8 +145,10 @@ ISaveStorage                        IGameServer       ServerOwnedState (서버 �
 
 | 시트 | 열 | 검사 |
 |---|---|---|
-| `EquipmentDatabase` | `id`, `equipmentName`, `grade`(`EquipmentGrade`: Common 1, Rare 2, Epic 3), `statType`(`EquipmentStat`: MaxHp 1, Attack 2), `statValue`(장비 하나의 효과), `gachaWeight`(정수 ≥ 0, 0 = 뽑기에 나오지 않음) | 가중치 합 > 0, 효과 ≥ 0 |
-| `GachaDatabase` | `id`, `productName`, `pullCount`(≥ 1), `gemCost`(≥ 1) | 행이 하나 이상 |
+| `EquipmentDatabase` | `id`, `grade`(`EquipmentGrade`: Common 1, Rare 2, Epic 3), `statType`(`EquipmentStat`: MaxHp 1, Attack 2), `statValue`(장비 하나의 효과), `gachaWeight`(정수 ≥ 0, 0 = 뽑기에 나오지 않음) | 가중치 합 > 0, 효과 ≥ 0 |
+| `GachaDatabase` | `id`, `pullCount`(≥ 1), `gemCost`(≥ 1) | 행이 하나 이상 |
+
+이름(장비 이름, 상품 버튼 글)은 두 표가 아니라 화면 글 표에 있다(key `equipment.<id>.name`, `gacha.<id>.name`, 2026-11-29 [UI_DESIGN.md](UI_DESIGN.md) 10-11). 서버는 이름을 모른다.
 | `ContentUnlockDatabase` | 행 둘 추가: Shop(3), Equipment(4) | 모든 콘텐츠에 행(지금 규칙) |
 
 - 행 클래스·표·Syncer는 지금 패턴 그대로다(`Assets/Scripts/Game/Data/`, `Assets/Editor/DataImporter/`). enum 번호는 `.asset`에 정수로 저장되므로 정한 뒤 바꾸지 않는다.
@@ -396,7 +398,7 @@ Android S24: 실제 터치와 뒤로가기(차단 중 무시), 기다리는 중 
 
 | 자리 | 파일 |
 |---|---|
-| UI/Server | `ServerCommandFlow.cs`(서버 명령의 UI 규칙 한 곳), `EquipmentText.cs`(장비 이름·효과 문장, 등급 색) |
+| UI/Server | `ServerCommandFlow.cs`(서버 명령의 UI 규칙 한 곳), `EquipmentText.cs`(장비 이름·효과 문장. 글은 화면 글 표, 등급 색은 화면 설정의 스타일) |
 | UI/Tabs | `ShopTabWindow`·`IShopTabView`·`ShopTabPresenter`·`ShopProductItem`, `EquipmentTabWindow`·`EquipmentTabPresenter`(+ `IEquipmentTabView`)·`EquipmentListItem` |
 | UI/Gacha | `GachaResultWindow`, `GachaResultPresenter`(+ `GachaResultArgs`, `IGachaResultView`) |
 | UI/Core | `UIRoot.BindGame(game, presentation, serverCommands)`: 세 창의 Bind(Presenter마다 `ServerCommandFlow` 하나), 탭 짝(상점 ↔ Shop, 레드닷 = `FreeGemReady`, 장비 ↔ Equipment) |

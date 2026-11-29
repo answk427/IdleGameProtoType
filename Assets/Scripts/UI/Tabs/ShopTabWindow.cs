@@ -76,11 +76,11 @@ public sealed class ShopTabWindow : UIWindow<ShopTabArgs>, IShopTabView
         if (productItems.TryGetValue(productId, out ShopProductItem item)) item.SetAvailable(available);
     }
 
-    public void SetOdds(IReadOnlyList<GachaOddsRow> odds)
+    public void SetOdds(string title, IReadOnlyList<GachaOddsRow> odds)
     {
         if (oddsText == null) return;
 
-        oddsBuilder.Clear().Append("확률\n");
+        oddsBuilder.Clear().Append(title).Append('\n');
         foreach (GachaOddsRow row in odds)
         {
             oddsBuilder.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(Settings.Style.GradeColor(row.Grade))).Append('>')

@@ -9,9 +9,9 @@ public static class TestSkills
         return new Skill(CreateSpec(id, cooldown, actionKey, effectType, castTime));
     }
 
-    // 데이터 행의 기본값(이름 "Test Skill", 값 1·0)과 같은 사양
+    // 데이터 행의 기본값(값 1·0)과 같은 사양
     public static SkillSpec CreateSpec(int id = 1, float cooldown = 5f, string actionKey = "Skill", SkillEffectType effectType = SkillEffectType.Damage, float castTime = 0.5f) =>
-        new SkillSpec(id, "Test Skill", cooldown, castTime, actionKey, effectType, 1f, 0f);
+        new SkillSpec(id, cooldown, castTime, actionKey, effectType, 1f, 0f);
 
     // UI(아이콘을 쓰는 쪽)용 표 항목. 시뮬레이션·진행도는 데이터 행(CreateData)만 쓴다.
     public static SkillEntry CreateEntry(int id = 1, float cooldown = 5f, string actionKey = "Skill", SkillEffectType effectType = SkillEffectType.Damage, float castTime = 0.5f, int requiredLevel = 1) =>
@@ -21,7 +21,6 @@ public static class TestSkills
     {
         string json = "{" +
             $"\"id\":{id}," +
-            "\"skillName\":\"Test Skill\"," +
             $"\"cooldown\":{cooldown.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
             $"\"castTime\":{castTime.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
             $"\"animationTrigger\":\"{actionKey}\"," +

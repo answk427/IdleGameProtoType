@@ -16,12 +16,11 @@ public class UpgradeListItem : MonoBehaviour
 
     public UpgradeStatType StatType { get; private set; }
 
-    public void Bind(UpgradeStatType statType, string displayName, Sprite icon, Action<UpgradeStatType> onUpgradeTapped)
+    public void Bind(UpgradeStatType statType, Sprite icon, Action<UpgradeStatType> onUpgradeTapped)
     {
         StatType = statType;
 
         if (iconImage != null) iconImage.sprite = icon;
-        if (nameText != null) nameText.text = displayName;
 
         if (upgradeButton != null)
         {
@@ -32,6 +31,7 @@ public class UpgradeListItem : MonoBehaviour
 
     public void Show(UpgradeRowModel row)
     {
+        if (nameText != null) nameText.text = row.Name;
         if (levelText != null) levelText.text = row.Level;
         if (valueText != null) valueText.text = row.Value;
         if (costText != null) costText.text = row.Cost;

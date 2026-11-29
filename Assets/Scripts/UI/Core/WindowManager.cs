@@ -28,6 +28,7 @@ public sealed class WindowManager : IDisposable
     private readonly InputBlocker inputBlocker;
     private readonly WindowDim dim;
     private readonly UISettings settings;
+    private readonly UIText text;
     private readonly Func<float> screenTime;
     private readonly Func<WindowRegion, Rect> regionOf;
 
@@ -53,15 +54,16 @@ public sealed class WindowManager : IDisposable
 
     public IReadOnlyReactiveProperty<bool> HasModal => hasModal;
 
-    // settings: 화면 설정 한 벌(창에 넘기고, 바깥 터치 유예에 쓴다). screenTime: 화면 시간(초, 기본 Time.unscaledTime).
-    // regionOf: 영역의 화면 비율 사각형(기본은 화면 전체). 시험이 주입한다.
-    public WindowManager(Transform root, IWindowLoader loader, InputBlocker inputBlocker, UISettings settings,
+    // settings: 화면 설정 한 벌(창에 넘기고, 바깥 터치 유예에 쓴다). text: 화면 글(창 프리팹의 고정 글 TextLabel을 만들 때 채운다).
+    // screenTime: 화면 시간(초, 기본 Time.unscaledTime). regionOf: 영역의 화면 비율 사각형(기본은 화면 전체). 시험이 주입한다.
+    public WindowManager(Transform root, IWindowLoader loader, InputBlocker inputBlocker, UISettings settings, UIText text,
         Func<float> screenTime = null, Func<WindowRegion, Rect> regionOf = null)
     {
         this.root = root;
         this.loader = loader;
         this.inputBlocker = inputBlocker;
         this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
         this.screenTime = screenTime ?? (() => Time.unscaledTime);
         this.regionOf = regionOf ?? (_ => new Rect(0f, 0f, 1f, 1f));
         dim = new WindowDim(root, HandleOutsideClicked);
@@ -254,7 +256,7 @@ public sealed class WindowManager : IDisposable
                     return;
                 }
 
-                host = new WindowHost(root, prefab, settings);
+                host = new WindowHost(root, prefab, settings, text);
                 hosts[entry.WindowType] = host;
             }
 

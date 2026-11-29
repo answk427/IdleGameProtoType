@@ -88,7 +88,7 @@ public class CharacterTabPresenterTests
         Object.DestroyImmediate(balance);
     }
 
-    private void Bind() => presenter = new CharacterTabPresenter(view, session, toasts);
+    private void Bind() => presenter = new CharacterTabPresenter(view, session, toasts, TestText.Real);
 
     private UpgradeRowModel Row(UpgradeStatType type) => view.Shown[type];
 
@@ -103,6 +103,8 @@ public class CharacterTabPresenterTests
         Assert.AreEqual(0f, view.ExpFill);
         Assert.IsFalse(view.LevelUpAvailable);
 
+        Assert.AreEqual("체력", Row(UpgradeStatType.Hp).Name, "이름은 화면 글 표(upgrade.hp.name)");
+        Assert.AreEqual("공격속도", Row(UpgradeStatType.AttackSpeed).Name);
         Assert.AreEqual("Lv.1", Row(UpgradeStatType.Hp).Level);
         Assert.AreEqual("50 → 70", Row(UpgradeStatType.Hp).Value);
         Assert.AreEqual("50", Row(UpgradeStatType.Hp).Cost);
@@ -246,14 +248,14 @@ public class CharacterTabPresenterTests
     {
         foreach (UpgradeResult result in Enum.GetValues(typeof(UpgradeResult)))
         {
-            string text = CharacterTabPresenter.FormatUpgradeFailure(result);
+            string text = CharacterTabPresenter.FormatUpgradeFailure(TestText.Real, result);
             if (result == UpgradeResult.Success) Assert.IsNull(text);
             else Assert.IsFalse(string.IsNullOrEmpty(text) || text == result.ToString(), $"{result}의 안내 문장이 없다");
         }
 
         foreach (LevelUpResult result in Enum.GetValues(typeof(LevelUpResult)))
         {
-            string text = CharacterTabPresenter.FormatLevelUpFailure(result);
+            string text = CharacterTabPresenter.FormatLevelUpFailure(TestText.Real, result);
             if (result == LevelUpResult.Success) Assert.IsNull(text);
             else Assert.IsFalse(string.IsNullOrEmpty(text) || text == result.ToString(), $"{result}의 안내 문장이 없다");
         }

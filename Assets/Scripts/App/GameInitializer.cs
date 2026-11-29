@@ -4,8 +4,10 @@ using UnityEngine.Serialization;
 
 // 게임 시작 시 객체를 순서대로 만들고 서로 연결하는 조립 지점(Composition Root). 씬에 하나만 둔다.
 //
-//   0. 창 시스템 준비(UIRoot.Prepare). 시작에 실패해도 안내창을 띄울 수 있게 항상 먼저 한다.
-//   1. 데이터 한 벌(GameDataAssets → GameData + Presentation, docs/COMBAT_ARCHITECTURE.md 12절 D46)
+//   0. 데이터 한 벌(GameDataAssets → GameData + Presentation + 화면 글, docs/COMBAT_ARCHITECTURE.md 12절 D46).
+//      빠지면 개발 오류(콘솔 에러만)라 창 시스템도 만들지 않는다.
+//   1. 창 시스템 준비(UIRoot.Prepare: 화면 설정, 화면 글). 시작에 실패해도(2·3) 안내창을 띄울 수 있게 세이브보다 먼저 한다.
+//      화면 글이 데이터 한 벌에 있어서 0 다음이다(docs/UI_DESIGN.md 10-11).
 //   2. 저장소를 만들고 세이브 로드. 저장소를 고르는 곳은 여기 한 곳이다(정적 스위치 없음)
 //      이어서 서버 상태 캐시 로드(docs/SERVER_DESIGN.md 8-7 S4. 읽지 못하면 경고만 남기고 빈 상태: 캐시라서)
 //   3. 게임 생성(Game.TryCreate: 진행도 + 서버 소유 상태 + 전투 + 흐름)
@@ -88,13 +90,6 @@ public class GameInitializer : MonoBehaviour
         // 화면 출력(클라이언트 설정): 목표 프레임률. Android는 정하지 않으면 30으로 그린다. 전투 결과와는 무관하다(고정 단계 + 보간).
         Application.targetFrameRate = clientSettings.Display.TargetFrameRate;
 
-        // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
-        uiRoot.Prepare(clientSettings.UI);
-
-        // 화면 영역(안전 영역)이 정해졌다: 플레이 영역의 바닥(하단 UI의 윗변)을 다시 잰다. 그 뒤로 바뀌면 UI가 알린다.
-        playArea.Refresh();
-        uiRoot.LayoutChanged += playArea.Refresh;
-
         // 에디터 플레이에서는 튜닝 덮어쓰기를 적용한 사본을 쓴다(빌드에서는 원본 그대로, docs/COMBAT_ARCHITECTURE.md 8-7).
         var errors = new List<string>();
         GameTables tables = gameData.Prepare(errors);
@@ -105,6 +100,14 @@ public class GameInitializer : MonoBehaviour
         }
         var data = new GameData(tables);
         var presentation = new Presentation(tables);
+
+        // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
+        // 화면 글은 게임 쪽 데이터(GameData)가 아니라 화면에만 넘긴다(docs/UI_DESIGN.md 10-11).
+        uiRoot.Prepare(clientSettings.UI, UIText.From(tables.Texts));
+
+        // 화면 영역(안전 영역)이 정해졌다: 플레이 영역의 바닥(하단 UI의 윗변)을 다시 잰다. 그 뒤로 바뀌면 UI가 알린다.
+        playArea.Refresh();
+        uiRoot.LayoutChanged += playArea.Refresh;
 
         // 저장 백엔드를 바꿀 때(서버 저장) 이 한 줄만 바뀐다. 실행기(GameRunner)는 넘겨받은 저장소에 쓴다.
         ISaveStorage storage = new LocalFileSaveStorage();

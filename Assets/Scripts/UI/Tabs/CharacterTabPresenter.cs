@@ -13,16 +13,18 @@ public sealed class CharacterTabPresenter : IWindowPresenter
     private readonly GameSession session;
     private readonly PlayerStats stats;
     private readonly IToastService toasts;
+    private readonly UIText text;
     private readonly CompositeDisposable disposables = new CompositeDisposable();
 
     // session: 진행도(읽기 + 명령). 줄의 "살 수 있음"은 CheckUpgrade(바꾸지 않음)라 탭의 레드닷(CanBuyUpgrade)과 같은 규칙이다.
-    // toasts: 명령이 실패한 이유를 알린다.
-    public CharacterTabPresenter(ICharacterTabView view, GameSession session, IToastService toasts)
+    // toasts: 명령이 실패한 이유를 알린다. text: 화면 글.
+    public CharacterTabPresenter(ICharacterTabView view, GameSession session, IToastService toasts, UIText text)
     {
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         this.session = session ?? throw new ArgumentNullException(nameof(session));
         stats = session.Stats;
         this.toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+        this.text = text ?? throw new ArgumentNullException(nameof(text));
 
         stats.Level.Subscribe(_ => RenderHeader()).AddTo(disposables);
         stats.Exp.Subscribe(_ => RenderHeader()).AddTo(disposables);
@@ -48,20 +50,26 @@ public sealed class CharacterTabPresenter : IWindowPresenter
         disposables.Dispose();
     }
 
-    // ── 표시 문자열(현지화가 붙을 자리, UI_DESIGN 9장) ─────────
+    // ── 표시 문자열(글은 화면 글 표 docs/UI_DESIGN.md 10-11, 숫자 표기는 코드) ─────────
 
-    public static string FormatLevel(int level) => $"Lv. {level}";
+    public static string FormatLevel(UIText text, int level) => text.Format(TextKeys.Character.Level, level);
 
-    public static string FormatExp(int exp, int required) =>
-        $"EXP {NumberFormatUtility.Format(exp)} / {NumberFormatUtility.Format(required)}";
+    public static string FormatExp(UIText text, int exp, int required) =>
+        text.Format(TextKeys.Character.Exp, NumberFormatUtility.Format(exp), NumberFormatUtility.Format(required));
 
-    public static string FormatExpPercent(int exp, int required)
+    public static string FormatExpPercent(UIText text, int exp, int required)
     {
         double percent = required > 0 ? (double)exp / required * 100d : 0d;
-        return percent.ToString("0.00", CultureInfo.InvariantCulture) + "%";
+        return text.Format(TextKeys.Common.Percent, percent.ToString("0.00", CultureInfo.InvariantCulture));
     }
 
-    public static string FormatUpgradeLevel(int upgradeLevel) => $"Lv.{upgradeLevel + 1}";
+    public static string FormatUpgradeLevel(UIText text, int upgradeLevel) => text.Format(TextKeys.Common.Level, upgradeLevel + 1);
+
+    public static string FormatUpgradeName(UIText text, UpgradeStatType type)
+    {
+        string key = TextKeys.UpgradeName(type);
+        return key != null ? text.Get(key) : type.ToString();
+    }
 
     // 업그레이드가 올리는 능력치 하나. HP·공격력은 커지는 수라 단위를 줄여 보이고(1.2K),
     // 공격 간격은 작을수록 강해서 그대로 보이면 직관과 반대로 읽히므로 초당 공격 횟수로 바꿔 보인다.
@@ -86,8 +94,8 @@ public sealed class CharacterTabPresenter : IWindowPresenter
         int exp = stats.Exp.Value;
         int required = stats.RequiredExp.Value;
 
-        view.SetLevel(FormatLevel(stats.Level.Value));
-        view.SetExp(required > 0 ? Mathf.Min(1f, (float)exp / required) : 0f, FormatExp(exp, required), FormatExpPercent(exp, required));
+        view.SetLevel(FormatLevel(text, stats.Level.Value));
+        view.SetExp(required > 0 ? Mathf.Min(1f, (float)exp / required) : 0f, FormatExp(text, exp, required), FormatExpPercent(text, exp, required));
     }
 
     private void RenderRows()
@@ -101,35 +109,36 @@ public sealed class CharacterTabPresenter : IWindowPresenter
 
             string value = isMaxed
                 ? FormatStat(type, now)
-                : $"{FormatStat(type, now)} → {FormatStat(type, stats.PreviewUpgrade(type))}";
+                : text.Format(TextKeys.Character.UpgradeValue, FormatStat(type, now), FormatStat(type, stats.PreviewUpgrade(type)));
 
             view.SetUpgradeRow(type, new UpgradeRowModel(
-                FormatUpgradeLevel(stats.UpgradeLevel(type).Value),
+                FormatUpgradeName(text, type),
+                FormatUpgradeLevel(text, stats.UpgradeLevel(type).Value),
                 value,
-                isMaxed ? "MAX" : NumberFormatUtility.Format(cost),
+                isMaxed ? text.Get(TextKeys.Common.Max) : NumberFormatUtility.Format(cost),
                 session.CheckUpgrade(type) == UpgradeResult.Success));
         }
     }
 
     // 명령이 실패한 이유. 성공이면 null(화면은 바뀐 상태를 구독해 따라오므로 따로 알리지 않는다).
-    public static string FormatUpgradeFailure(UpgradeResult result)
+    public static string FormatUpgradeFailure(UIText text, UpgradeResult result)
     {
         switch (result)
         {
             case UpgradeResult.Success: return null;
-            case UpgradeResult.NotEnoughGold: return "골드가 부족합니다";
-            case UpgradeResult.MaxLevel: return "최대 단계입니다";
+            case UpgradeResult.NotEnoughGold: return text.Get(TextKeys.Character.NotEnoughGold);
+            case UpgradeResult.MaxLevel: return text.Get(TextKeys.Character.UpgradeMaxed);
             default: return result.ToString();
         }
     }
 
-    public static string FormatLevelUpFailure(LevelUpResult result)
+    public static string FormatLevelUpFailure(UIText text, LevelUpResult result)
     {
         switch (result)
         {
             case LevelUpResult.Success: return null;
-            case LevelUpResult.NotEnoughExp: return "경험치가 부족합니다";
-            case LevelUpResult.MaxLevel: return "최대 레벨입니다";
+            case LevelUpResult.NotEnoughExp: return text.Get(TextKeys.Character.NotEnoughExp);
+            case LevelUpResult.MaxLevel: return text.Get(TextKeys.Character.MaxLevel);
             default: return result.ToString();
         }
     }
@@ -137,9 +146,9 @@ public sealed class CharacterTabPresenter : IWindowPresenter
     // ── 입력 ────────────────────────────────────────────────
     // 판정은 진행도가 하고(10-1), 실패하면 이유를 토스트로 알린다. 화면은 바뀐 상태를 구독해 따라온다.
 
-    private void HandleLevelUpTapped() => ShowFailure(FormatLevelUpFailure(session.TryLevelUp()));
+    private void HandleLevelUpTapped() => ShowFailure(FormatLevelUpFailure(text, session.TryLevelUp()));
 
-    private void HandleUpgradeTapped(UpgradeStatType type) => ShowFailure(FormatUpgradeFailure(session.TryUpgrade(type)));
+    private void HandleUpgradeTapped(UpgradeStatType type) => ShowFailure(FormatUpgradeFailure(text, session.TryUpgrade(type)));
 
     private void ShowFailure(string reason)
     {

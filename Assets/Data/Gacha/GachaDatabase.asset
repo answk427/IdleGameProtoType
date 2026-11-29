@@ -14,10 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: IdleGameProtoType.Game::GachaDatabase
   entries:
   - id: 1
-    productName: "\uC7A5\uBE44 \uBF51\uAE30 1\uD68C"
     pullCount: 1
     gemCost: 300
   - id: 2
-    productName: "\uC7A5\uBE44 \uBF51\uAE30 10\uD68C"
     pullCount: 10
     gemCost: 2700

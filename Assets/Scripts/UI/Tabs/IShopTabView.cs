@@ -14,8 +14,8 @@ public interface IShopTabView
     // 상품 버튼(뽑기 표의 행마다 하나). 한 번 만든다.
     void SetProducts(IReadOnlyList<ShopProductRow> products);
     void SetProductAvailable(int productId, bool available);
-    // 확률(장비별 %). 한 번 만든다.
-    void SetOdds(IReadOnlyList<GachaOddsRow> odds);
+    // 확률(머리 글 + 장비별 %). 한 번 만든다.
+    void SetOdds(string title, IReadOnlyList<GachaOddsRow> odds);
 }
 
 public readonly struct ShopProductRow

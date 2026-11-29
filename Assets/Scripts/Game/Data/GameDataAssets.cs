@@ -19,6 +19,8 @@ public class GameDataAssets : ScriptableObject
     [SerializeField] private BalanceDatabase balance;
     // 서버 전용 표(docs/CONFIG_DESIGN.md): 같은 엑셀·같은 검사·같은 튜닝 길을 지나지만, 클라이언트 쪽 데이터(GameData)에는 싣지 않는다.
     [SerializeField] private ServerRuleDatabase serverRules;
+    // 화면 글(docs/UI_DESIGN.md 10-11): 같은 엑셀·같은 검사를 지나지만 게임 쪽 데이터(GameData)에는 싣지 않는다. 화면(UIText)만 읽는다.
+    [SerializeField] private TextDatabase texts;
 
     // 게임이 쓸 표를 준비한다. 에디터 플레이에서는 튜닝 덮어쓰기를 적용한 사본(8-7), 그 밖에서는 원본이다.
     // 빠진 표가 있거나 설정 표(밸런스, 서버 규칙)의 설정 행이 없으면 errors에 이유를 담고 null을 돌려준다(필수 데이터라 기본값으로 대신하지 않는다).
@@ -37,6 +39,7 @@ public class GameDataAssets : ScriptableObject
         Require(gacha, nameof(gacha), errors);
         Require(balance, nameof(balance), errors);
         Require(serverRules, nameof(serverRules), errors);
+        Require(texts, nameof(texts), errors);
         if (errors.Count > before) return null;
         RequireSettingsRow(balance.Settings, balance, nameof(balance), errors);
         RequireSettingsRow(serverRules.Settings, serverRules, nameof(serverRules), errors);
@@ -45,7 +48,8 @@ public class GameDataAssets : ScriptableObject
         return new GameTables(
             DataTuning.Prepare(playerStats), DataTuning.Prepare(upgrades), DataTuning.Prepare(monsters), DataTuning.Prepare(stages),
             DataTuning.Prepare(skills), DataTuning.Prepare(characters), DataTuning.Prepare(unlocks),
-            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), DataTuning.Prepare(balance), DataTuning.Prepare(serverRules));
+            DataTuning.Prepare(equipment), DataTuning.Prepare(gacha), DataTuning.Prepare(balance), DataTuning.Prepare(serverRules),
+            DataTuning.Prepare(texts));
     }
 
     private void RequireSettingsRow(IData settings, Object table, string field, List<string> errors)

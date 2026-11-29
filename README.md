@@ -61,8 +61,8 @@ https://answk427.itch.io/unityidlegame
 
 ```mermaid
 flowchart TB
-    GI["GameInitializer.Start()<br/>생성 순서를 한 곳에서"] --> UIP["UIRoot.Prepare(화면 설정)<br/>창 시스템(항상)"]
-    GI --> DATA["GameDataAssets → GameData + Presentation<br/>데이터 한 벌(정적 조회 없음)"]
+    GI["GameInitializer.Start()<br/>생성 순서를 한 곳에서"] --> DATA["GameDataAssets → GameData + Presentation + 화면 글<br/>데이터 한 벌(정적 조회 없음)"]
+    DATA -->|"화면 글(UIText)"| UIP["UIRoot.Prepare(화면 설정, 화면 글)<br/>창 시스템(항상)"]
     GI --> LOAD["ISaveStorage.Load()<br/>+ PlayerSaveFormat(버전·검사)<br/>+ 서버 상태 캐시"]
     LOAD -->|"손상 · 더 새 버전 · 백업만 남음 · 읽기 오류"| ERR["세이브 오류 창<br/>시작 중단, 원본 보존"]
     ERR -.->|"고른 복구(먼저 보관) 뒤 다시 읽기"| LOAD
@@ -117,14 +117,15 @@ DataTables/GameData.xlsx (원본, 시트 이름 = JSON 이름 = 데이터베이�
 DataTables/Json/*.json (Newtonsoft.Json, 게임은 읽지 않는 중간 결과 = git 비교용)
         │  IDataSyncer 구현체를 리플렉션으로 탐색해 타입별로 디스패치
         ▼
-ScriptableObject 데이터베이스 (Monster / Stage / Skill / PlayerStat / Character / ContentUnlock / Equipment / Gacha / PlayerUpgrade / Balance)
+ScriptableObject 데이터베이스 (Monster / Stage / Skill / PlayerStat / Character / ContentUnlock / Equipment / Gacha / PlayerUpgrade / Balance / Text)
         │  프리팹(Assets/Prefabs)·배경(Assets/Textures)은 이름·경로로 자동 연결(못 찾으면 기존 연결 유지 + 경고)
         │  아이콘·VFX·SFX 등 엑셀에 없는 값은 보존
         ▼
-GameDataAssets(표 전부를 가리키는 에셋 하나) → GameData(시뮬레이션 입력) + Presentation(그림 자산) → 런타임
+GameDataAssets(표 전부를 가리키는 에셋 하나) → GameData(시뮬레이션 입력) + Presentation(그림 자산) + 화면 글(UIText) → 런타임
 ```
 
 - 새 데이터 테이블은 데이터 클래스와 `IDataSyncer` 구현 하나로 추가되고, 변환기 본체는 고치지 않습니다.
+- **화면에 보이는 글도 엑셀의 표 한 곳**(`TextDatabase`: 키와 한국어, 현지화 자리)입니다. 스킬·장비·상품 이름은 행의 id로 정한 키(`skill.3.name`)라 데이터 시트에 이름 열이 없고, 데이터 검사가 행마다 이름이 있는지 봅니다. 자리 표시(`{0}`) 문법도 검사합니다.
 - 서버의 경제 규칙(처음 지급 보석, 무료 보석)도 같은 엑셀의 **서버 전용 표**입니다. 같은 검사와 튜닝을 받지만 클라이언트 데이터에는 실리지 않고 가짜 서버에만 넘어가며, 화면·진행도 코드가 그 표를 쓰면 구조 테스트가 실패합니다. 값의 자리 기준은 [docs/CONFIG_DESIGN.md](docs/CONFIG_DESIGN.md)입니다.
 - **에디터에서 값만 바꿔 보기**는 튜닝 덮어쓰기(메뉴 `IdleGame/Data/Tuning Overrides`)로 합니다. 플레이 중 데이터베이스 사본에만 적용되고 엑셀과 에셋은 그대로이며, 빌드에는 이 코드가 없습니다.
 - 데이터와 프리팹의 짝(공격 간격이 있으면 공격 시간표, 스킬 행동 키, 판정 몸 등)은 에디터와 빌드가 검사합니다.
@@ -240,9 +241,10 @@ flowchart LR
 - **Presenter는 uGUI·싱글턴을 모릅니다.** 서비스(토스트, 확인창 포함)를 생성자로 받고, 구독은 창 수명에 묶어 닫힐 때 한 번에 해제합니다. 명령이 실패하면 결과의 이유("골드가 부족합니다", "Lv.3부터 배울 수 있습니다")를 토스트로 알립니다. 버튼은 꺼 두지 않고 모양만 불가로 보여서(`UIButton.Available`) 눌렀을 때 이유가 나옵니다.
 - **해금과 레드닷은 게임 규칙이라 게임 쪽 파생 상태입니다.** 탭은 "창이 연결되고 게임 쪽에서 해금된 탭만" 열립니다(조건은 엑셀 `ContentUnlockDatabase` 시트). 해금은 저장하지 않고 레벨·스테이지에서 계산해서 세이브 형식이 바뀌지 않습니다. 레드닷 조건(레벨업 가능, 살 수 있는 업그레이드, 배울 스킬)도 진행도의 파생 상태이고, 어느 버튼에 묶을지만 UI가 정합니다.
 - **긴 목록은 재사용 스크롤**(`RecyclingList`)입니다. 줄이 몇 개든 셀은 화면에 걸리는 만큼만 만들고, 스크롤로 나간 셀을 새 줄에 다시 묶습니다. 줄 위치를 정하는 것은 목록 하나이고(레이아웃 그룹을 같이 두면 빌드 전 검사가 막습니다), 셀은 상태를 갖지 않아 재사용된 셀에 앞 줄의 선택이 남지 않습니다. 장비 탭 10,000줄을 처음 그리는 데 전에는 에디터가 멈췄고 지금은 약 2ms입니다.
+- **화면 글은 키로만 부릅니다**(`TextKeys` + `UIText`, 프리팹의 고정 글은 `TextLabel`). 코드에 한글 화면 글을 적으면 구조 테스트가 IL에서 찾아 실패시키고(로그·검사 메시지 같은 진단만 예외), 키 상수와 표의 행은 1:1입니다. 두 번째 언어가 오면 Unity Localization을 이 조회 한 곳 뒤에 붙입니다.
 - 입력 차단(`InputBlocker`)은 참조 카운트와 스코프 해제로, 창을 여는 동안과 화면 전환 중에 걸립니다. 모달이 떠 있으면 키보드 이동도 막습니다. 차단막이 켜진 그 프레임의 틈(새 그래픽은 그려지기 전 레이캐스트에 안 잡힘)은 "UI 버튼 클릭은 한 프레임에 하나"(`UIButton`) 규칙이 막습니다. 창이 하나도 없을 때 뒤로가기는 종료 확인창입니다. 모달이 막 뜬 뒤 더블탭 간격 동안의 바깥 터치는 닫기로 받지 않아서, 여는 버튼을 두 번 눌러도 팝업이 바로 닫히지 않습니다.
 
-([UIRoot.cs](Assets/Scripts/UI/Core/UIRoot.cs), [WindowManager.cs](Assets/Scripts/UI/Core/WindowManager.cs), [WindowOptions.cs](Assets/Scripts/UI/Core/WindowOptions.cs), [UIButton.cs](Assets/Scripts/UI/Core/UIButton.cs), [RecyclingList.cs](Assets/Scripts/UI/Core/RecyclingList.cs), [ToastService.cs](Assets/Scripts/UI/Toast/ToastService.cs), [DialogService.cs](Assets/Scripts/UI/Dialog/DialogService.cs), [TabBarPresenter.cs](Assets/Scripts/UI/Tabs/TabBarPresenter.cs), [ContentUnlocks.cs](Assets/Scripts/Game/Progress/ContentUnlocks.cs))
+([UIRoot.cs](Assets/Scripts/UI/Core/UIRoot.cs), [WindowManager.cs](Assets/Scripts/UI/Core/WindowManager.cs), [WindowOptions.cs](Assets/Scripts/UI/Core/WindowOptions.cs), [UIButton.cs](Assets/Scripts/UI/Core/UIButton.cs), [RecyclingList.cs](Assets/Scripts/UI/Core/RecyclingList.cs), [UIText.cs](Assets/Scripts/UI/Core/UIText.cs), [ToastService.cs](Assets/Scripts/UI/Toast/ToastService.cs), [DialogService.cs](Assets/Scripts/UI/Dialog/DialogService.cs), [TabBarPresenter.cs](Assets/Scripts/UI/Tabs/TabBarPresenter.cs), [ContentUnlocks.cs](Assets/Scripts/Game/Progress/ContentUnlocks.cs))
 
 ---
 
@@ -310,7 +312,7 @@ flowchart LR
 
 ## 테스트와 검증
 
-- **EditMode 테스트 715개**(`Assets/Tests/EditMode/`): 지금 수치에서 통과하는지가 아니라 불변식과 극단값을 봅니다. 예: 기대 시각을 오차 0으로 비교, 단계보다 짧은 공격 간격, 이동 속도 1e6에서도 몸을 통과하지 않음, HP·데미지 1e30, 전투 중 할당 0, 흐름의 정확한 대기와 무작위 데이터 장시간 진행, 창 스택의 로드 순서 뒤바뀜, 진행도 교체 뒤 화면 일치, 서버 명령의 무작위 장시간(지연·유실·재시도), 어셈블리 경계(참조 방향, 공개 면, 개발자 도구가 쓰는 internal을 IL로).
+- **EditMode 테스트 778개**(`Assets/Tests/EditMode/`): 지금 수치에서 통과하는지가 아니라 불변식과 극단값을 봅니다. 예: 기대 시각을 오차 0으로 비교, 단계보다 짧은 공격 간격, 이동 속도 1e6에서도 몸을 통과하지 않음, HP·데미지 1e30, 전투 중 할당 0, 흐름의 정확한 대기와 무작위 데이터 장시간 진행, 창 스택의 로드 순서 뒤바뀜, 진행도 교체 뒤 화면 일치, 서버 명령의 무작위 장시간(지연·유실·재시도), 어셈블리 경계(참조 방향, 공개 면, 개발자 도구가 쓰는 internal을 IL로).
 - **프레임률 무관**: 같은 세이브로 30fps, 120fps, 렉을 섞은 실행, 애니메이터를 끈 실행의 처치·타격 시각과 스테이지 입장 시각이 같습니다. 전투 루프(`SimulationLoop`)가 Unity를 모르는 순수 C#이라, 씬·뷰 없이 실제 게임 데이터로 같은 전투를 돌리는 헤드리스 실행이 이것을 테스트로 확인합니다(정지를 처음 재현한 세이브와 시드로 1500초 진행 포함). 헤드리스 기록은 에디터 플레이 기록과 비트 단위로 같습니다.
 - **실기기**: Android(Galaxy S24 Ultra) 개발 빌드에 adb로 설치해 화면 캡처, 실제 터치·뒤로가기 키, logcat으로 확인합니다. 가챠(4차)는 아직 실기기에서 확인하지 않았습니다(사본 에디터 플레이와 Windows·Android 릴리스 빌드까지).
 
@@ -356,6 +358,7 @@ ScriptableObject는 C# 필드 이름을 YAML 키로 씁니다. 데이터 클래�
 - **게임 기능**: 오프라인 보상이 없습니다. 스킬 쿨다운은 저장하지 않습니다.
 - **구조**: Game 어셈블리는 데이터 행·표 에셋 때문에 Unity를 참조합니다(그래서 "게임 규칙에 MonoBehaviour 없음"은 컴파일러가 아니라 테스트가 봅니다). 바깥이 전투를 진행하는 구체 형식을 쥐지 않는지는 필드·인자·반환형만 보고, 메서드 안의 형 변환은 보지 못합니다.
 - **화면**: 안전 영역(SafeArea)을 HUD와 창에 적용했지만 기기에서 아직 확인하지 않았습니다. Android 몰입 모드에서 가장자리를 쓸면 잠깐 나오는 시스템 바는 OS가 위에 덮는 것이라 막지 못합니다.
+- **현지화**: 자리만 있고 언어는 한국어 하나입니다(패키지는 두 번째 언어 때). 글꼴(맑은 고딕)을 앱에 넣어 배포해도 되는지는 아직 확인하지 않았습니다.
 - **밸런스 수치는 기준이 아닙니다.** 구조를 먼저 만들고 있어서 지금 값(예: 슬라임 처치 보상)은 시험용입니다.
 
 ## 문서

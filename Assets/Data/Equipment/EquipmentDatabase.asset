@@ -14,37 +14,31 @@ MonoBehaviour:
   m_EditorClassIdentifier: IdleGameProtoType.Game::EquipmentDatabase
   entries:
   - id: 1
-    equipmentName: "\uB0A1\uC740 \uAC80"
     grade: 1
     statType: 2
     statValue: 5
     gachaWeight: 60
   - id: 2
-    equipmentName: "\uAC00\uC8FD \uAC11\uC637"
     grade: 1
     statType: 1
     statValue: 50
     gachaWeight: 60
   - id: 3
-    equipmentName: "\uAC15\uCCA0 \uAC80"
     grade: 2
     statType: 2
     statValue: 20
     gachaWeight: 25
   - id: 4
-    equipmentName: "\uAC15\uCCA0 \uAC11\uC637"
     grade: 2
     statType: 1
     statValue: 200
     gachaWeight: 25
   - id: 5
-    equipmentName: "\uC6A9\uC758 \uAC80"
     grade: 3
     statType: 2
     statValue: 100
     gachaWeight: 5
   - id: 6
-    equipmentName: "\uC6A9\uC758 \uAC11\uC637"
     grade: 3
     statType: 1
     statValue: 1000

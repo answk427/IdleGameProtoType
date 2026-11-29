@@ -79,7 +79,7 @@ public class PlayerHudPresenterTests
         Object.DestroyImmediate(balance);
     }
 
-    private PlayerHudPresenter Bind() => new PlayerHudPresenter(view, stats, wallet.Gold, hp, () => deadline, () => now);
+    private PlayerHudPresenter Bind() => new PlayerHudPresenter(view, stats, wallet.Gold, hp, () => deadline, () => now, TestText.Real);
 
     [Test]
     public void Bind_DrawsCurrentValues_AndShowsHud()
@@ -187,9 +187,9 @@ public class PlayerHudPresenterTests
     [Test]
     public void FormatBossTime_UsesMinutesAndSeconds()
     {
-        Assert.AreEqual("보스 1:15", PlayerHudPresenter.FormatBossTime(75));
-        Assert.AreEqual("보스 0:05", PlayerHudPresenter.FormatBossTime(5));
-        Assert.AreEqual("보스 10:00", PlayerHudPresenter.FormatBossTime(600));
+        Assert.AreEqual("보스 1:15", PlayerHudPresenter.FormatBossTime(TestText.Real, 75));
+        Assert.AreEqual("보스 0:05", PlayerHudPresenter.FormatBossTime(TestText.Real, 5));
+        Assert.AreEqual("보스 10:00", PlayerHudPresenter.FormatBossTime(TestText.Real, 600));
     }
 
     [Test]

@@ -7,7 +7,7 @@ public interface ICharacterTabView
     event Action LevelUpTapped;
     event Action<UpgradeStatType> UpgradeTapped;
 
-    // 목록에 있는 업그레이드(프리팹에 정의한 순서). 이름과 아이콘은 연출이라 View가 갖는다.
+    // 목록에 있는 업그레이드(프리팹에 정의한 순서). 아이콘은 연출이라 View가 갖고, 이름은 글이라 줄의 값(UpgradeRowModel)으로 받는다.
     IReadOnlyList<UpgradeStatType> UpgradeRows { get; }
 
     void SetLevel(string text);
@@ -19,13 +19,15 @@ public interface ICharacterTabView
 // 업그레이드 목록 한 줄의 표시값.
 public readonly struct UpgradeRowModel
 {
+    public string Name { get; }
     public string Level { get; }
     public string Value { get; }
     public string Cost { get; }
     public bool CanUpgrade { get; }
 
-    public UpgradeRowModel(string level, string value, string cost, bool canUpgrade)
+    public UpgradeRowModel(string name, string level, string value, string cost, bool canUpgrade)
     {
+        Name = name;
         Level = level;
         Value = value;
         Cost = cost;
