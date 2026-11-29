@@ -17,6 +17,7 @@ using UnityEngine;
 public sealed class ServerCommandFlow : IDisposable
 {
     public const string PendingMessage = "연결되면 결과가 반영됩니다";
+    public const string UnavailableMessage = "서버 점검 중입니다. 잠시 후 다시 시도해 주세요";
     public const string UnknownMessage = "결과를 확인하지 못했습니다. 다시 시도할까요?";
     public const string RetryLabel = "다시 시도";
     public const string CancelLabel = "취소";
@@ -122,6 +123,7 @@ public sealed class ServerCommandFlow : IDisposable
             case ServerRejectReason.NotEnoughGems: return "보석이 부족합니다";
             case ServerRejectReason.NotReady: return "아직 받을 수 없습니다";
             case ServerRejectReason.UnknownProduct: return "판매하지 않는 상품입니다";
+            case ServerRejectReason.Unavailable: return UnavailableMessage;
             default: return "서버 오류가 발생했습니다"; // ServerError, RequestMismatch(코드 오류)
         }
     }

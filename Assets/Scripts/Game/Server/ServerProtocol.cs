@@ -20,8 +20,13 @@ public enum ServerRejectReason
     UnknownProduct = 2,  // 서버가 모르는 상품(클라이언트 데이터가 옛것)
     NotReady = 3,        // 무료 보석을 받을 시각 전
     RequestMismatch = 4, // 같은 요청 ID에 다른 내용(코드 오류)
-    ServerError = 5,     // 서버가 처리할 수 없음(가짜 서버 DB를 읽지 못함 등)
+    ServerError = 5,     // 이 요청을 처리하지 못함(DB에 쓰지 못함 등). 서버는 요청을 받고 있다
+    Unavailable = 6,     // 서버가 요청을 받지 않는 상태(점검, 고장: 가짜 서버 DB를 읽지 못함). 상태를 주지 않는다
 }
+
+// ServerError와 Unavailable은 판정이 아니다(서버가 결정하지 못했다). 서버는 이 둘을 요청 ID 기록에 남기지 않아서,
+// 같은 ID로 다시 오면 다시 처리해 본다(서버가 돌아온 뒤 같은 요청이 처리된다). 클라이언트의 연결 상태는 Unavailable이면
+// ServerConnection.Unavailable이다(docs/SERVER_DESIGN.md 8-16).
 
 [Serializable]
 public class ServerRequest

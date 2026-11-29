@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 
+// 연결 상태 = 서버에 마지막으로 닿은 결과(docs/SERVER_DESIGN.md 8-16). 응답이 오는 쪽(Online·Unavailable)은 마지막 응답이 정하고,
+// 시도가 연결 실패·시간 초과로 끝나면 Offline이다. 바깥(상점, 개발자 도구)은 이 값 하나를 구독한다.
 public enum ServerConnection
 {
-    Unknown, // 시작(아직 시도가 끝난 적 없음)
-    Online,  // 마지막으로 응답을 받았다
-    Offline, // 마지막 시도가 연결 실패·시간 초과로 끝났다
+    Unknown,     // 시작(아직 시도가 끝난 적 없음)
+    Online,      // 마지막으로 응답을 받았다
+    Offline,     // 마지막 시도가 연결 실패·시간 초과로 끝났다
+    Unavailable, // 마지막 응답이 "요청을 받지 않는다"(Unavailable 거절: 점검, 고장)였다. 다음 응답이 Unavailable이 아니면 Online
 }
 
 // 서버 명령의 접점(Presenter 시험용, docs/SERVER_DESIGN.md 8-10). 구현은 ServerCommandService 하나다.
@@ -214,7 +217,7 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
         // 1. 상태(리비전 순서 규칙). 2. 서버 시각·연결 상태. 3. 결과(아직 진행 중일 때만: 먼저 온 것이 이긴다).
         if (response.hasState) state.ApplyResponse(response.state);
         Clock.Sync(response.serverTime, now);
-        connection.Value = ServerConnection.Online;
+        connection.Value = ConnectionAfter(response);
         UpdateFreeGemReady();
 
         if (!IsActive(operation)) return; // 이미 끝났다(늦은 응답): 상태만 적용하고 결과는 버린다
@@ -253,6 +256,10 @@ public sealed class ServerCommandService : IServerCommands, IDisposable
     }
 
     private bool IsActive(Operation operation) => operation == command || operation == stateQuery;
+
+    // 응답이 왔다: 서버가 요청을 받지 않는다고 했으면 Unavailable, 아니면(받음이든 판정으로 거절이든) Online.
+    private static ServerConnection ConnectionAfter(ServerResponse response) =>
+        !response.accepted && response.reason == ServerRejectReason.Unavailable ? ServerConnection.Unavailable : ServerConnection.Online;
 
     private void Finish(Operation operation)
     {

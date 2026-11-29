@@ -111,9 +111,9 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 - **서버 소유 상태(`Game.Server` = `ServerOwnedState`: 보석, 가진 장비, 무료 보석, 보유 효과)는 바깥에 읽기 전용이고 바꾸는 길은 서버 응답 하나다**(적용 함수 internal, 진행도와 같은 모양). 저장 계기가 아니고 `LoadSnapshot`도 건드리지 않는다. 서버 소유 데이터를 바꾸는 명령은 서버 소유 재화(보석)만 쓴다.
 - **서버 명령은 `ServerCommandService`(`IServerCommands`) 한 곳**: 요청 ID(재시도 = 같은 ID), 시간 제한·자동 재시도, 리비전 순서 규칙, `Retry`/`Abandon`. 결과는 `ServerCall<T>` + `CommandResult<T>`(예외로 끊지 않는다). **서비스를 만드는 것은 조립 지점뿐, `IGameServer` 구현은 FakeServer뿐**(구조 테스트). 응답은 `GameRunner`가 게임을 진행하기 전에 `Tick`으로 처리한다(고정 단계 밖).
 - **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(클라이언트 설정 에셋의 통신 칸 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
-- 가짜 서버 DB(`fake_server.json`)는 진짜 DB처럼 다룬다(원자적, 읽지 못하면 고장 상태로 멈춤, 리비전은 줄지 않음). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
+- 가짜 서버 DB(`fake_server.json`)는 진짜 DB처럼 다룬다(원자적, 읽지 못하면 고장 상태로 멈춤: 모든 요청을 `Unavailable`로 거절하고 스스로 벗어나지 않는다, 리비전은 줄지 않음). 연결 상태는 서버에 마지막으로 닿은 결과(`Online`/`Offline`/`Unavailable`, SERVER_DESIGN 8-16). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
 - 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
-- **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김은 모양만 불가 + 그대로 보냄, 데이터 없음은 "-".
+- **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김·서버 점검(`Unavailable`)은 모양만 불가 + 그대로 보냄(보내는 것이 곧 확인), 데이터 없음은 "-".
 
 ## 이벤트 버스 (→ CODEBASE)
 

@@ -56,6 +56,7 @@ public class ServerCommandFlowTests
     [TestCase(ServerRejectReason.NotReady, "아직 받을 수 없습니다")]
     [TestCase(ServerRejectReason.UnknownProduct, "판매하지 않는 상품입니다")]
     [TestCase(ServerRejectReason.ServerError, "서버 오류가 발생했습니다")]
+    [TestCase(ServerRejectReason.Unavailable, "서버 점검 중입니다. 잠시 후 다시 시도해 주세요")]
     [TestCase(ServerRejectReason.RequestMismatch, "서버 오류가 발생했습니다")]
     public void Rejected_ShowsTheReason_AndReleases(ServerRejectReason reason, string message)
     {

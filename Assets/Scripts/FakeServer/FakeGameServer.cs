@@ -10,7 +10,8 @@ using System.Collections.Generic;
 // - 요청 ID: 처리한 요청의 ID → 요청 내용과 응답, 최근 RequestLogCapacity개. 같은 ID가 다시 오면 다시 처리하지 않고 처음 응답을 준다.
 //   기록은 메모리에만 있다: 같은 ID를 다시 보내는 클라이언트(한 명령의 재시도)와 같은 프로세스라 함께 끝난다(S8).
 // - 저장: 상태를 바꿀 때마다 DB 파일에 원자적으로 쓴다. 쓰지 못하면 그 변경을 확정하지 않고 ServerError로 거절한다.
-//   DB를 읽지 못하면 새 계정으로 대신하지 않는다: 고장 상태로 모든 요청을 ServerError로 거절하고 파일을 건드리지 않는다.
+//   DB를 읽지 못하면 새 계정으로 대신하지 않는다: 고장 상태로 모든 요청을 Unavailable(상태 없음)로 거절하고 파일을 건드리지 않는다.
+//   스스로 벗어나지 않는다(진짜 DB처럼 멈춘다). 벗어나는 길은 관리 명령의 서버 초기화(백업 뒤)뿐이다.
 // - 리비전: 상태를 바꿀 때마다 +1. 서버 초기화도 바꾸는 것이라 +1이다(줄면 클라이언트의 순서 규칙이 이번 실행의 응답을 버린다).
 // - 관리 명령(보석 지급, 서버 초기화, 통신 흉내)은 서버 접점을 지나지 않는 서버 쪽 일이다. 개발자 도구만 쓴다.
 public sealed class FakeGameServer : IGameServer
@@ -55,7 +56,7 @@ public sealed class FakeGameServer : IGameServer
         LoadAccount();
     }
 
-    // 고장(DB를 읽지 못함). 모든 요청이 ServerError다. 서버 초기화(백업 뒤)로만 벗어난다.
+    // 고장(DB를 읽지 못함). 모든 요청이 Unavailable이다. 서버 초기화(백업 뒤)로만 벗어난다.
     public bool IsBroken => state == null;
     public string BrokenReason { get; private set; }
 
@@ -167,7 +168,8 @@ public sealed class FakeGameServer : IGameServer
 
     private ServerResponse Handle(ServerRequest request)
     {
-        if (IsBroken) return Reject(request, ServerRejectReason.ServerError, withState: false);
+        // 고장: 요청을 받지 않는다. 판정이 아니라 기록하지 않는다(이 앞에서 돌아가므로 Remember에 닿지 않는다).
+        if (IsBroken) return Reject(request, ServerRejectReason.Unavailable, withState: false);
         if (string.IsNullOrEmpty(request.requestId)) return Reject(request, ServerRejectReason.RequestMismatch, withState: true);
 
         if (records.TryGetValue(request.requestId, out Record seen))
@@ -193,8 +195,8 @@ public sealed class FakeGameServer : IGameServer
                 break;
         }
 
-        // 확정하지 못한 변경(ServerError)은 기록하지 않는다: 같은 ID로 다시 보내면 다시 처리해 본다.
-        if (response.accepted || response.reason != ServerRejectReason.ServerError) Remember(request, response);
+        // 판정이 아닌 거절(ServerError, Unavailable: 확정하지 못했다)은 기록하지 않는다: 같은 ID로 다시 보내면 다시 처리해 본다.
+        if (IsDecision(response)) Remember(request, response);
         return response;
     }
 
@@ -293,6 +295,10 @@ public sealed class FakeGameServer : IGameServer
         serverTime = clock.UtcNowMilliseconds,
     };
 
+    // 서버가 결정한 결과인가(받음, 또는 판정으로 거절). ServerError·Unavailable은 결정하지 못한 것이다(ServerProtocol).
+    private static bool IsDecision(ServerResponse response) =>
+        response.accepted || (response.reason != ServerRejectReason.ServerError && response.reason != ServerRejectReason.Unavailable);
+
     private void Remember(ServerRequest request, ServerResponse response)
     {
         records[request.requestId] = new Record(ServerMessage.Copy(request), ServerMessage.Copy(response));
@@ -324,7 +330,7 @@ public sealed class FakeGameServer : IGameServer
     {
         state = null;
         BrokenReason = reason;
-        GameLog.Error($"[FakeGameServer] 서버 DB를 쓸 수 없어 고장 상태로 시작합니다(파일은 그대로, 모든 요청을 ServerError로 거절): {reason}");
+        GameLog.Error($"[FakeGameServer] 서버 DB를 쓸 수 없어 고장 상태로 시작합니다(파일은 그대로, 모든 요청을 Unavailable로 거절): {reason}");
     }
 
     // 처음 계정: 처음 지급 보석, 장비 없음, 무료 보석은 바로 받을 수 있다.

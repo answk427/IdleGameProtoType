@@ -305,7 +305,7 @@ public class FakeGameServerTests
         Assert.IsNull(server.CreateSnapshot());
 
         ServerResponse response = Call(server, Gacha("a"));
-        Assert.AreEqual(ServerRejectReason.ServerError, response.reason);
+        Assert.AreEqual(ServerRejectReason.Unavailable, response.reason, "요청을 받지 않는다(이 요청 하나의 오류인 ServerError와 구분)");
         Assert.IsFalse(response.hasState, "고장 난 서버는 상태를 주지 않는다");
         Assert.AreEqual(contents, File.ReadAllText(kit.DatabasePath), "파일은 그대로");
         Assert.IsFalse(server.TryGrantGems(10, out _));
@@ -356,6 +356,25 @@ public class FakeGameServerTests
         Assert.AreEqual("{ broken", File.ReadAllText(backup), "고장 난 파일을 남긴다");
         Assert.IsFalse(server.IsBroken);
         Assert.IsTrue(Call(server, Gacha("a")).accepted);
+    }
+
+    // Unavailable은 판정이 아니라 기록하지 않는다: 서버가 돌아온 뒤 같은 요청 ID가 오면 처리한다(처음 거절을 돌려주지 않는다).
+    [Test]
+    public void Unavailable_IsNotRemembered_SoTheSameRequestIsProcessedAfterReset()
+    {
+        Directory.CreateDirectory(kit.Folder);
+        File.WriteAllText(kit.DatabasePath, "{ broken");
+        LogAssert.Expect(LogType.Error, new Regex("고장 상태로 시작"));
+        FakeGameServer server = kit.NewServer();
+        Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, Gacha("same")).reason);
+        Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, new ServerRequest("same", ServerRequestKind.StateQuery)).reason,
+            "기록이 없으니 같은 ID에 다른 내용도 RequestMismatch가 아니다");
+
+        Assert.IsTrue(server.TryResetAccount(Path.Combine(kit.Folder, "backups", "broken.json"), out string error), error);
+        ServerResponse after = Call(server, Gacha("same"));
+
+        Assert.IsTrue(after.accepted, "같은 ID가 이번에는 처리된다");
+        Assert.AreEqual(kit.Rules.InitialGems - 300, after.state.gems);
     }
 
     [Test]

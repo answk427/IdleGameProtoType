@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 
 // 상점 탭 Presenter(docs/SERVER_DESIGN.md 8-9, 8-11): 진짜 명령 서비스 + 가짜 서버(가짜 시계) + 가짜 View.
 // 버튼 모양(보석 부족·연결 끊김·데이터 없음), 미리 판정(보내지 않음), 뽑기 성공 → 결과 창, 무료 보석의 남은 시간, 확률, 버린 뒤.
@@ -159,6 +163,43 @@ public class ShopTabPresenterTests
         Assert.AreEqual(1, results.Count);
         Assert.AreEqual("", view.Connection);
         Assert.IsTrue(view.ProductAvailable[1]);
+    }
+
+    // 서버가 요청을 받지 않음(고장, 8-16): 안내 "서버 점검 중", 모양만 불가, 누르면 그대로 보내고 거절은 토스트(확인창 아님).
+    // 서버가 돌아오면(초기화 뒤 조회) 안내가 사라지고 버튼이 돌아온다.
+    [Test]
+    public void Unavailable_LooksUnavailable_WithAMaintenanceNote_TapStillSends_AndRecovers()
+    {
+        Directory.CreateDirectory(kit.Folder);
+        File.WriteAllText(kit.DatabasePath, "{ broken");
+        LogAssert.Expect(LogType.Error, new Regex("고장 상태로 시작"));
+        Create();
+
+        Assert.AreEqual(ShopTabPresenter.UnavailableNote, view.Connection);
+        Assert.AreEqual(EquipmentText.NoDataGems, view.Gems, "받지 않는 서버는 상태를 주지 않는다(캐시가 없으면 \"-\")");
+        Assert.IsFalse(view.ProductAvailable[1]);
+        Assert.IsFalse(view.FreeGemAvailable);
+
+        int before = sent.Sent.Count;
+        view.TapProduct(1);
+        Assert.Greater(sent.Sent.Count, before, "보내는 것이 곧 서버가 돌아왔는지 묻는 것이다");
+        service.Tick();
+        CollectionAssert.AreEqual(new[] { ServerCommandFlow.UnavailableMessage }, toasts.Shown);
+        Assert.IsFalse(dialogs.IsOpen, "결과를 아는 거절이다");
+        Assert.AreEqual(0, block.Active);
+        CollectionAssert.IsEmpty(results);
+
+        view.TapFreeGem();
+        service.Tick();
+        Assert.AreEqual(2, toasts.Shown.Count);
+        Assert.AreEqual(ServerCommandFlow.UnavailableMessage, toasts.Shown[1]);
+
+        Assert.IsTrue(fake.TryResetAccount(Path.Combine(kit.Folder, "backups", "broken.json"), out string error), error);
+        service.RefreshState();
+        service.Tick();
+        Assert.AreEqual("", view.Connection);
+        Assert.IsTrue(view.ProductAvailable[1]);
+        Assert.AreEqual("3,000", view.Gems);
     }
 
     [Test]

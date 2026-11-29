@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 // 명령 서비스(docs/SERVER_DESIGN.md 8-6, 8-11): 가짜 시계와 통신 흉내로 시간 제한·자동 재시도·요청 ID·늦은 응답·순서·Busy를 본다.
 // 마지막에 무작위 장시간 시험(시드 여러 개): 서버 보석의 장부, 클라이언트 리비전이 줄지 않음, 끝나지 않는 명령이 없음.
@@ -99,6 +102,63 @@ public class ServerCommandServiceTests
 
         Assert.AreEqual(CommandStatus.Success, call.Result.Status);
         Assert.AreEqual(2700, fake.CreateSnapshot().gems);
+    }
+
+    // 연결 상태 = 서버에 마지막으로 닿은 결과(8-16). 받지 않는 서버(고장) → Unavailable(응답이라 자동 재시도 없음, 상태 없음),
+    // 연결 실패 → Offline, 다시 닿았는데 여전히 고장 → Unavailable, 서버 초기화 뒤의 응답 → Online.
+    [Test]
+    public void Connection_FollowsTheLastContact_UnavailableOfflineOnline()
+    {
+        Directory.CreateDirectory(kit.Folder);
+        File.WriteAllText(kit.DatabasePath, "{ broken");
+        LogAssert.Expect(LogType.Error, new Regex("고장 상태로 시작"));
+        FakeGameServer fake = kit.NewServer(TestServer.Instant);
+        var server = new CountingServer(fake);
+        ServerOwnedState state = kit.NewState();
+        ServerCommandService service = kit.NewService(server, state);
+
+        ServerCall<long> query = service.RefreshState();
+        service.Tick();
+        Assert.AreEqual(ServerConnection.Unavailable, service.Connection.Value);
+        Assert.AreEqual(CommandStatus.Rejected, query.Result.Status);
+        Assert.AreEqual(ServerRejectReason.Unavailable, query.Result.Reason);
+        Assert.IsFalse(state.HasData.Value, "받지 않는 서버는 상태를 주지 않는다");
+
+        ServerCall<GachaReward> gacha = service.Gacha(1);
+        kit.RunUntil(service, Settings.MaxWaitSeconds + 1d);
+        Assert.AreEqual(ServerRejectReason.Unavailable, gacha.Result.Reason);
+        Assert.AreEqual(2, server.Sent.Count, "응답이 왔으니 자동 재시도하지 않는다");
+        Assert.IsFalse(service.HasUnresolved, "결과를 아는 거절이다(확인창 대상이 아니다)");
+
+        fake.Network = new NetworkSimulation(0d, 0d, 0d, true);
+        service.RefreshState();
+        kit.RunUntil(service, kit.Now + Settings.MaxWaitSeconds);
+        Assert.AreEqual(ServerConnection.Offline, service.Connection.Value);
+
+        fake.Network = TestServer.Instant;
+        service.RefreshState();
+        service.Tick();
+        Assert.AreEqual(ServerConnection.Unavailable, service.Connection.Value, "다시 닿았지만 아직 받지 않는다");
+
+        Assert.IsTrue(fake.TryResetAccount(Path.Combine(kit.Folder, "backups", "broken.json"), out string error), error);
+        service.RefreshState();
+        service.Tick();
+        Assert.AreEqual(ServerConnection.Online, service.Connection.Value);
+        Assert.IsTrue(state.HasData.Value);
+    }
+
+    // 판정으로 거절(보석 부족)도 서버가 받은 것이라 Online이다. ServerError(이 요청 하나를 처리하지 못함)도 같다.
+    [Test]
+    public void JudgedRejection_IsStillOnline()
+    {
+        kit.Rules = new FakeServerRules(initialGems: 0, freeGemAmount: 300, freeGemIntervalMilliseconds: 3_600_000);
+        ServerCommandService service = kit.NewService(kit.NewServer(TestServer.Instant), kit.NewState());
+
+        ServerCall<GachaReward> call = service.Gacha(1);
+        service.Tick();
+
+        Assert.AreEqual(ServerRejectReason.NotEnoughGems, call.Result.Reason);
+        Assert.AreEqual(ServerConnection.Online, service.Connection.Value);
     }
 
     // 모두 유실되면 계산한 시각에 정확히 Timeout: (재시도 + 1) × 제한 + 재시도 × 간격. 시도 수 = 재시도 + 1.

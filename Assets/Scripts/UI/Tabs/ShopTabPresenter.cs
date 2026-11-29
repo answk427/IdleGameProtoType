@@ -9,11 +9,15 @@ using System.Globalization;
 // - 보석 부족 → 모양만 불가. 누르면 서버에 보내지 않고 토스트(클라이언트 미리 판정, 서버와 같은 규칙. 최종 판정은 서버).
 //   무료 보석도 같다: 서버 시각 추정으로 아직이면 보내지 않고 토스트.
 // - 연결 끊김(Offline) → 모양만 불가 + "연결 필요". 누르면 그대로 보낸다(보내는 것이 곧 연결 확인).
+// - 서버가 요청을 받지 않음(Unavailable: 점검, 고장) → 모양만 불가 + "서버 점검 중". 누르면 그대로 보낸다: 서버가 돌아왔는지
+//   알 길은 물어보는 것뿐이고(보내지 않으면 앱을 다시 켤 때까지 갇힌다), 받지 않는 서버는 상태를 바꾸지 않고 거절한다.
+//   거절은 ServerCommandFlow의 토스트다(docs/SERVER_DESIGN.md 8-16).
 // - 데이터 없음(캐시 없음, 첫 응답 전) → 보석 수 "-", 버튼은 누를 수 있다(서버가 판정).
 // 뽑기에 성공하면 결과 창을 연다(성공은 토스트로 알리지 않는다). 무료 보석은 보석 수가 바뀌는 것으로 끝난다.
 public sealed class ShopTabPresenter : IWindowPresenter
 {
     public const string OfflineNote = "연결 필요";
+    public const string UnavailableNote = "서버 점검 중";
 
     private readonly IShopTabView view;
     private readonly IServerCommands commands;
@@ -100,31 +104,52 @@ public sealed class ShopTabPresenter : IWindowPresenter
         RenderProducts();
     }
 
+    // 연결 안내 한 줄(현지화가 붙을 자리). 서버에 닿지 않거나 서버가 받지 않으면 안내가 있고 버튼은 모양만 불가다.
+    public static string FormatConnection(ServerConnection connection)
+    {
+        switch (connection)
+        {
+            case ServerConnection.Offline: return OfflineNote;
+            case ServerConnection.Unavailable: return UnavailableNote;
+            default: return ""; // Unknown(첫 응답 전), Online
+        }
+    }
+
     private void RenderConnection()
     {
-        view.SetConnection(commands.Connection.Value == ServerConnection.Offline ? OfflineNote : "");
+        view.SetConnection(FormatConnection(commands.Connection.Value));
         RenderProducts();
         RenderFreeGem();
     }
 
+    // 버튼이 "될 것 같은" 모양인가: 서버에 닿고 서버가 받는 상태(또는 아직 모른다).
+    private bool CanReachServer
+    {
+        get
+        {
+            ServerConnection connection = commands.Connection.Value;
+            return connection != ServerConnection.Offline && connection != ServerConnection.Unavailable;
+        }
+    }
+
     private void RenderProducts()
     {
-        bool offline = commands.Connection.Value == ServerConnection.Offline;
+        bool reachable = CanReachServer;
         foreach (GachaData product in products.Entries)
         {
             if (product == null) continue;
-            view.SetProductAvailable(product.Id, !offline && !KnownShortOf(product.GemCost));
+            view.SetProductAvailable(product.Id, reachable && !KnownShortOf(product.GemCost));
         }
     }
 
     private void RenderFreeGem()
     {
         shownSeconds = RemainingSeconds();
-        bool offline = commands.Connection.Value == ServerConnection.Offline;
+        bool reachable = CanReachServer;
         if (commands.FreeGemReady.Value)
-            view.SetFreeGem(FormatFreeGemReady(server.FreeGem.Value.Amount), !offline);
+            view.SetFreeGem(FormatFreeGemReady(server.FreeGem.Value.Amount), reachable);
         else if (shownSeconds < 0)
-            view.SetFreeGem(FreeGemUnknownLabel, !offline); // 서버 시각이나 데이터를 모른다: 서버가 판정한다
+            view.SetFreeGem(FreeGemUnknownLabel, reachable); // 서버 시각이나 데이터를 모른다: 서버가 판정한다
         else
             view.SetFreeGem(FormatFreeGemWaiting(shownSeconds), false);
     }
