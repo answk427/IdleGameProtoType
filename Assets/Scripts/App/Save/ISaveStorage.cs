@@ -13,6 +13,8 @@ using System.Collections;
 //   실패의 Detail에는 파일 경로를 넣지 않는다(창에 보인다).
 // - TryRecover는 실패한 Load 뒤에 사용자가 고른 것만 실행한다. 무엇을 바꾸기 전에 지금 세이브를 보관하고,
 //   보관에 실패하면 아무것도 바꾸지 않는다. 보관한 것은 지우지 않는다.
+// - TryArchive는 넘겨받은 진행도를 보관 폴더에 남기기만 한다(세이브 파일은 건드리지 않는다). 서버가 진행도를 받지 않아 되돌리기 전에
+//   부른다(docs/SERVER_DESIGN.md 8-18): 보관에 실패하면 되돌리지 않는다.
 public interface ISaveStorage
 {
     SaveLoadResult Load();
@@ -22,6 +24,9 @@ public interface ISaveStorage
 
     IEnumerator Save(PlayerSaveData data);
     void Delete();
+
+    // 실패하면 false와 경로 없는 이유 한 줄.
+    bool TryArchive(PlayerSaveData data, out string error);
 
     // 뒤에서 할 일(서버 사본: 묶은 올리기 보내기·응답 받기). 실행기가 프레임마다 명령 서비스 다음에 부른다. 로컬 파일은 할 일이 없다.
     void Tick();

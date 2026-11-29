@@ -14,7 +14,7 @@ public enum CommandStatus
 public readonly struct CommandResult<T>
 {
     public readonly CommandStatus Status;
-    public readonly T Value;                    // Success일 때만
+    public readonly T Value;                    // Success일 때, 또는 값을 싣는 거절(세이브 올리기의 ProgressRejected: 되돌릴 세이브)
     public readonly ServerRejectReason Reason;  // Rejected일 때만
 
     private CommandResult(CommandStatus status, T value, ServerRejectReason reason)
@@ -30,6 +30,7 @@ public readonly struct CommandResult<T>
 
     public static CommandResult<T> Success(T value) => new CommandResult<T>(CommandStatus.Success, value, ServerRejectReason.None);
     public static CommandResult<T> Rejected(ServerRejectReason reason) => new CommandResult<T>(CommandStatus.Rejected, default, reason);
+    public static CommandResult<T> Rejected(ServerRejectReason reason, T value) => new CommandResult<T>(CommandStatus.Rejected, value, reason);
     public static CommandResult<T> Failed(CommandStatus status) => new CommandResult<T>(status, default, ServerRejectReason.None);
 
     public override string ToString() => Status == CommandStatus.Rejected ? $"Rejected({Reason})" : Status.ToString();

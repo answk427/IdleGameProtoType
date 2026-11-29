@@ -202,6 +202,65 @@ public class DialogTests
         Assert.AreEqual("계속", view.Cancel);
     }
 
+    // 안내(ConfirmArgs.Notice, 8-18 진행도 되돌림): 취소 버튼 없이(취소 글 null) 확인 하나. 확인은 true로 닫는다.
+    [Test]
+    public void Presenter_Notice_HasNoCancel()
+    {
+        Assert.IsTrue(new ConfirmArgs("t", "m").ShowCancel, "보통의 확인창은 취소가 있다");
+
+        var view = new FakeConfirmView();
+        var context = new FakeContext();
+        new ConfirmDialogPresenter(view, ConfirmArgs.Notice("제목", "본문"), context, TestText.Real);
+
+        Assert.AreEqual("제목", view.Title);
+        Assert.AreEqual("확인", view.Confirm);
+        Assert.IsNull(view.Cancel, "취소 버튼 없음");
+
+        view.TapConfirm();
+        CollectionAssert.AreEqual(new[] { true }, context.Results);
+    }
+
+    // 실제 프리팹: 안내는 취소 버튼을 끄고 확인 버튼을 두 버튼 자리의 가운데로 옮긴다(크기는 그대로). 다시 묻는 창이 되면 프리팹 자리로.
+    [Test]
+    public void Window_Notice_HidesCancel_AndCentersConfirm_ThenRestores()
+    {
+        var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<ConfirmDialogWindow>("Assets/UI/Prefabs/Panels/ConfirmDialogWindow.prefab");
+        Assert.IsNotNull(prefab, "확인창 프리팹");
+        ConfirmDialogWindow window = Object.Instantiate(prefab);
+        try
+        {
+            typeof(UIWindow).GetMethod("NotifyInitialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Invoke(window, new object[] { null });
+            var buttons = window.GetComponentsInChildren<UIButton>(true);
+            RectTransform confirm = null, cancel = null;
+            foreach (UIButton b in buttons)
+            {
+                if (b.name == "ConfirmButton") confirm = (RectTransform)b.transform;
+                if (b.name == "CancelButton") cancel = (RectTransform)b.transform;
+            }
+            Assert.IsNotNull(confirm);
+            Assert.IsNotNull(cancel);
+            Vector2 pairedMin = confirm.anchorMin, pairedMax = confirm.anchorMax;
+            float left = Mathf.Min(cancel.anchorMin.x, pairedMin.x), right = Mathf.Max(cancel.anchorMax.x, pairedMax.x);
+
+            window.SetContent("t", "m", "확인", null);
+            Assert.IsFalse(cancel.gameObject.activeSelf, "취소 버튼을 끈다");
+            Assert.AreEqual((left + right) / 2f, (confirm.anchorMin.x + confirm.anchorMax.x) / 2f, 1e-6f, "두 버튼 바깥 끝 사이의 가운데");
+            Assert.AreEqual(pairedMax.x - pairedMin.x, confirm.anchorMax.x - confirm.anchorMin.x, 1e-6f, "크기는 그대로");
+            Assert.AreEqual(pairedMin.y, confirm.anchorMin.y);
+            Assert.AreEqual(pairedMax.y, confirm.anchorMax.y);
+
+            window.SetContent("t", "m", "확인", "취소");
+            Assert.IsTrue(cancel.gameObject.activeSelf);
+            Assert.AreEqual(pairedMin, confirm.anchorMin, "다시 두 버튼이면 프리팹 자리");
+            Assert.AreEqual(pairedMax, confirm.anchorMax);
+        }
+        finally
+        {
+            Object.DestroyImmediate(window.gameObject);
+        }
+    }
+
     // ── BackNavigator ──
 
     [Test]

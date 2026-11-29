@@ -92,6 +92,7 @@
 | | UI 상태 표시(창 스택, 딤, 입력 차단 이유, 토스트) — UI 2차에서 더함(T8) | `UIRoot.Describe`(읽기 전용 사본)만 |
 
 - **더하기와 바꾸기를 구분한다.** 더하는 명령은 게임의 보상 경로를 그대로 쓴다. 값을 통째로 바꾸는 명령은 모두 `LoadSnapshot`을 지난다. 그래서 모델에 치트용 setter가 생기지 않는다.
+- **진행도를 바꾸면 서버의 검사 기준도 맞춘다**(2026-11-29, S1b, [SERVER_DESIGN.md](SERVER_DESIGN.md) 8-18). 골드·경험치 더하기, 레벨 지정, 복원, 새로 시작이 성공하면 가짜 서버의 관리 명령 `TryRaiseCheckBase`(범위 검사 뒤 기준을 지금 진행도까지 올림)를 부르고 서버 사본을 곧 올린다(`ServerSaveStorage.RequestUpload`). 운영자가 진행도를 고친 것과 같다. 그러지 않으면 다음 올리기가 "말이 안 되는 증가"로 거절돼 진행도가 되돌려진다. 스테이지 이동은 부르지 않는다(검사가 세이브의 스테이지를 이미 센다).
 - **보상 경로는 internal이다(구조 점검 C2, 2026-11-28).** 진행도의 검사 없는 쓰기를 UI에서 컴파일되지 않게 하면서 보상 경로(`GameSession.GrantReward`: 0 이상의 유한한 값만, 골드가 무한대가 되는 보상은 거부)도 internal이 됐다. 도구는 Game 어셈블리의 친구 접근(`InternalsVisibleTo("IdleGameProtoType.DevTools")`)으로 부르고, **도구가 쓰는 Game internal은 그 하나뿐이다**: `ArchitectureTests.DevTools_UseOnlyTheRewardPath_OfTheGameLayersInternals`가 도구 어셈블리의 IL(람다·지역 함수 포함)을 읽어 확인한다. 고른 이유와 다른 선택지(친구 접근만, 더하기도 `LoadSnapshot`)는 [TODO.md](TODO.md) "구조 점검" 묶음 2. 덕분에 골드 x10이 표현 범위를 넘으면(1e308 × 10) 예전처럼 골드에 무한대가 들어가 그 뒤 저장이 매번 거부되는 대신, 아무것도 바꾸지 않고 "골드가 너무 커서 더할 수 없습니다"를 알린다.
 - **백업:** `<세이브 폴더>/dev_backups/<시각>.json`에 둔다.
   - 세이브 폴더는 `SaveProfile.SaveDirectory`를 따른다. 에디터의 프로필별 분리가 그대로 유지된다.

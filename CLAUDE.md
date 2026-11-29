@@ -113,8 +113,9 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 
 - **서버 소유 상태(`Game.Server` = `ServerOwnedState`: 보석, 가진 장비, 무료 보석, 보유 효과)는 바깥에 읽기 전용이고 바꾸는 길은 서버 응답 하나다**(적용 함수 internal, 진행도와 같은 모양). 저장 계기가 아니고 `LoadSnapshot`도 건드리지 않는다. 서버 소유 데이터를 바꾸는 명령은 서버 소유 재화(보석)만 쓴다.
 - **서버 명령은 `ServerCommandService`(`IServerCommands`, 세이브 올리기는 `ISaveUploads`) 한 곳**: 요청 ID(재시도 = 같은 ID), 시간 제한·자동 재시도, 리비전 순서 규칙, `Retry`/`Abandon`. 결과는 `ServerCall<T>` + `CommandResult<T>`(예외로 끊지 않는다). **서비스를 만드는 것은 조립 지점뿐, `IGameServer` 구현은 FakeServer뿐**(구조 테스트). 응답은 `GameRunner`가 게임을 진행하기 전에 `Tick`으로 처리한다(고정 단계 밖).
-- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(클라이언트 설정 에셋의 통신 칸 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
+- **실제 시각은 `IClock`으로만**(Core, 앱은 `SystemClock`). 통신 시간은 단조 실제 시간(배속 무관). **서버의 경제 규칙(처음 지급, 무료 보석, 진행도 검사의 상한)은 엑셀의 서버 전용 표**(`ServerRuleDatabase`): 데이터 한 벌을 지나지만 `GameData`에 싣지 않고 조립 지점이 가짜 서버에만 넘긴다(앱·가짜 서버 말고는 쓰지 않는다, 구조 테스트). 통신 흉내(`FakeServerSettings` 에셋)와 클라이언트 통신 설정(클라이언트 설정 에셋의 통신 칸 `ServerCommandSettings`: 최대 대기 < 입력 차단 경고, 구성 검사)은 게임 값이 아니라 엑셀 밖이다.
 - 가짜 서버 DB(`fake_server.json`: 서버 소유 상태, `fake_server_save.json`: 계정의 세이브와 최근 5개 기록)는 진짜 DB처럼 다룬다(원자적, 둘 중 하나라도 읽지 못하면 고장 상태로 멈춤: 모든 요청을 `Unavailable`로 거절하고 스스로 벗어나지 않는다, 리비전은 줄지 않음). 연결 상태는 서버에 마지막으로 닿은 결과(`Online`/`Offline`/`Unavailable`, SERVER_DESIGN 8-16). 캐시(`server_cache.json`)는 잃어도 된다(빈 상태로 시작). 둘 다 세이브 폴더(`SaveProfile`)에 있다.
+- **진행도 이상치 검사**(SERVER_DESIGN 8-18): 가짜 서버가 세이브를 받기 전에 범위와 "번" 골드·경험치의 증가 상한을 본다(`ProgressLedger`(Game, 서버·시험이 같은 계산) + `ProgressCheck`(FakeServer)). 기준은 받은 것 가운데 가장 높았던 값이라 내려가지 않는다. 거절(`ProgressRejected`)이면 클라이언트가 지금 진행도를 보관(`ISaveStorage.TryArchive`)한 뒤 서버의 세이브로 `Game.LoadSnapshot`(결과 `SnapshotLoad`)하고 안내한다. **보관하지 못하면 바꾸지 않는다.** 골드·경험치를 버는 새 길을 더하면 장부와 처치 보상의 상한도 같이 본다.
 - 보유 효과는 `PlayerStats.ComputeCombatStats`의 맨 끝에 더한다(0이면 비트 단위로 같다: 전투 기준선).
 - **서버 명령의 UI 규칙은 `ServerCommandFlow` 한 곳**(UI, 순수 C#, Presenter마다 하나, 같이 버린다): 결과까지 입력 차단(필드로 쥔다) → 성공은 알리지 않음, 거절은 이유 토스트, 모름은 확인창(다시 시도 = 같은 ID, 취소 = 상태 조회 + 토스트). 명령마다 Presenter가 따로 짜지 않는다. 버튼 모양: 보석 부족은 모양만 불가 + 보내지 않고 토스트, 연결 끊김·서버 점검(`Unavailable`)은 모양만 불가 + 그대로 보냄(보내는 것이 곧 확인), 데이터 없음은 "-".
 
@@ -138,7 +139,7 @@ Unity ScriptableObject(`.asset`)는 **C# 필드 이름을 YAML 키로** 직렬�
 ## 개발자 도구 (→ CODEBASE, `docs/DEV_TOOLS.md`)
 
 - **에디터와 개발 빌드에만 있다**(어셈블리 `IdleGameProtoType.DevTools`, `UNITY_EDITOR || DEVELOPMENT_BUILD`). 게임 코드는 도구를 모른다(도구가 `GameInitializer.Initialized`에 붙는다). **게임 어셈블리에서 DevTools를 참조하지 말 것**(릴리스 빌드가 깨진다).
-- **개발 도구 전용 게임 API를 만들지 않는다.** 더하는 명령은 보상 경로(`GameSession.GrantReward`), 통째로 바꾸는 명령은 `Game.LoadSnapshot` 하나를 지난다. **도구가 쓰는 Game internal은 `GrantReward` 하나다**(`ArchitectureTests`가 IL로 본다). 서버 쪽 일(보석 지급, 서버 초기화(백업 뒤), 통신 흉내)은 FakeServer의 관리 명령 + 상태 조회다. 다른 internal이 필요해지면 먼저 정식 공개 명령이 될 수 있는지 본다. 덮어쓰기 전에는 자동 백업하고, 백업이 실패하면 덮어쓰지 않는다.
+- **개발 도구 전용 게임 API를 만들지 않는다.** 더하는 명령은 보상 경로(`GameSession.GrantReward`), 통째로 바꾸는 명령은 `Game.LoadSnapshot` 하나를 지난다. **도구가 쓰는 Game internal은 `GrantReward` 하나다**(`ArchitectureTests`가 IL로 본다). 진행도를 바꾼 명령 뒤에는 가짜 서버의 검사 기준을 올린다(`TryRaiseCheckBase`, 안 그러면 다음 올리기가 거절돼 되돌려진다). 서버 쪽 일(보석 지급, 서버 초기화(백업 뒤), 통신 흉내)은 FakeServer의 관리 명령 + 상태 조회다. 다른 internal이 필요해지면 먼저 정식 공개 명령이 될 수 있는지 본다. 덮어쓰기 전에는 자동 백업하고, 백업이 실패하면 덮어쓰지 않는다.
 - 화면 오른쪽 위 `DEV` 버튼 또는 에디터의 `` ` `` 키로 연다. 코드에서는 `DevTools.Commands`(Claude가 플레이 중 `script eval`로 쓸 수 있다).
 
 ## 상수·설정의 자리 (→ `docs/CONFIG_DESIGN.md`)

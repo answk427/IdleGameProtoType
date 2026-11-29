@@ -13,6 +13,8 @@ using UnityEngine;
 //       입출력 오류는 다시 시도. 더 새 형식은 없음(앱을 업데이트하면 읽힌다. 새로 시작을 주면 그 진행도를 버리게 된다).
 // TryRecover: 무엇을 바꾸기 전에 파일 셋(원본, .bak, .tmp)을 broken/<UTC 시각>/에 복사해 디스크까지 내린다. 보관에 실패하면
 //       아무것도 바꾸지 않는다. 보관 폴더는 지우지 않는다(문의 때 손으로 살릴 재료. Delete도 건드리지 않는다).
+// TryArchive: 넘겨받은 진행도를 rejected/<UTC 시각>/player_save.json에 쓴다(서버가 받지 않은 진행도, 되돌리기 전. 세이브 파일은 그대로).
+//       보관 폴더처럼 지우지 않는다.
 // Save: 검사를 통과한 값만 원자적으로 쓴다(AtomicFile: 임시 파일 → 교체, 직전 정상본 .bak). 아니면 기존 파일을 남긴다.
 // 형식(버전, 검사)은 PlayerSaveFormat이 정한다. 결과의 이유 줄에는 파일 경로를 넣지 않는다(세이브 오류 창이 그대로 보인다).
 // 폴더는 SaveProfile이 정한다(에디터 검증용 프로필 분리). 호출마다 다시 읽어서 에디터에서 프로필을 바꿔도 따라간다.
@@ -21,6 +23,8 @@ public class LocalFileSaveStorage : ISaveStorage
     public const string FileName = "player_save.json";
     // 복구 전에 지금 세이브를 보관하는 폴더(세이브 폴더 안).
     public const string PreservedFolderName = "broken";
+    // 서버가 받지 않아 되돌리기 전의 진행도를 보관하는 폴더(세이브 폴더 안, docs/SERVER_DESIGN.md 8-18).
+    public const string RejectedFolderName = "rejected";
 
     private readonly Func<string> directory;
     private readonly IClock clock;
@@ -144,6 +148,30 @@ public class LocalFileSaveStorage : ISaveStorage
         GameLog.Trace($"[LocalFileSaveStorage] 저장 완료: {path}");
     }
 
+    public bool TryArchive(PlayerSaveData data, out string error)
+    {
+        if (!PlayerSaveFormat.TrySerialize(data, prettyPrint: true, out string json, out string formatError))
+        {
+            error = $"보관할 진행도가 검사를 통과하지 못했습니다: {formatError}";
+            return false;
+        }
+
+        try
+        {
+            string file = Path.Combine(CreateArchiveFolder(RejectedFolderName), FileName);
+            AtomicFile.Write(file, json);
+            Debug.LogWarning($"[LocalFileSaveStorage] 되돌리기 전의 진행도를 보관했습니다: {file}");
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (IsFileError(e))
+        {
+            Debug.LogError($"[LocalFileSaveStorage] 되돌리기 전의 진행도를 보관하지 못함: {e}");
+            error = $"지금 진행도를 보관하지 못했습니다 ({e.GetType().Name})";
+            return false;
+        }
+    }
+
     // 파일은 Save 안에서 다 쓴다. 뒤에서 할 일이 없다.
     public void Tick() { }
 
@@ -207,7 +235,7 @@ public class LocalFileSaveStorage : ISaveStorage
     {
         try
         {
-            string folder = CreatePreservedFolder();
+            string folder = CreateArchiveFolder(PreservedFolderName);
             int copied = AtomicFile.CopySetTo(path, folder);
             Debug.LogWarning($"[LocalFileSaveStorage] 복구 전에 세이브 파일 {copied}개를 보관했습니다: {folder}");
             error = null;
@@ -221,12 +249,12 @@ public class LocalFileSaveStorage : ISaveStorage
         }
     }
 
-    // broken/<UTC yyyyMMdd-HHmmss>/. 같은 초에 또 보관하면 -2, -3을 붙인다(보관한 것을 덮지 않는다).
-    private string CreatePreservedFolder()
+    // <보관 폴더>/<UTC yyyyMMdd-HHmmss>/(broken, rejected). 같은 초에 또 보관하면 -2, -3을 붙인다(보관한 것을 덮지 않는다).
+    private string CreateArchiveFolder(string folderName)
     {
         string stamp = DateTimeOffset.FromUnixTimeMilliseconds(clock.UtcNowMilliseconds).UtcDateTime
             .ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        string parent = Path.Combine(directory(), PreservedFolderName);
+        string parent = Path.Combine(directory(), folderName);
         string folder = Path.Combine(parent, stamp);
         for (int n = 2; Directory.Exists(folder); n++) folder = Path.Combine(parent, $"{stamp}-{n}");
 

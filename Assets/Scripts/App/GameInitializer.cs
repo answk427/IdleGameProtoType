@@ -205,14 +205,18 @@ public class GameInitializer : MonoBehaviour
 
         // 서버. 진짜 서버로 바꿀 때 이 한 줄(IGameServer 구현)만 바뀐다. 가짜 서버의 DB는 세이브 폴더(검증용 프로필을 따른다)에 있고,
         // 서버의 표는 클라이언트와 같은 데이터 한 벌이다(진짜 서버라면 서버의 표). 경제 규칙(처음 지급, 무료 보석)은 그 안의 서버 전용 표라
-        // 여기서 가짜 서버에만 넘긴다(GameData에는 없다, docs/CONFIG_DESIGN.md). 뽑기 시드는 실행마다 다르다.
+        // 여기서 가짜 서버에만 넘긴다(GameData에는 없다, docs/CONFIG_DESIGN.md). 진행도 검사(세이브를 받기 전, 8-18)의 상한도 그 표다.
+        // 뽑기 시드는 실행마다 다르다.
         // 통신의 시간은 실제 시간(단조)이다: 배속·게임 정지와 무관하게 명령의 시간 제한이 흐른다.
         System.Func<double> realtime = () => Time.realtimeSinceStartupAsDouble;
         var fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
-            FakeServerRules.From(tables.ServerRules.Settings), fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
+            FakeServerRules.From(tables.ServerRules.Settings), new ProgressCheck(data, ProgressCheckRules.From(tables.ServerRules.Settings)),
+            fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
         var serverCommands = new ServerCommandService(fakeServer, game.Server, clientSettings.Network, realtime);
         // 세이브: 로컬에 바로 쓰고 서버 사본은 간격마다 묶어서 올린다(docs/SERVER_DESIGN.md 8-17). 실행기는 이 저장소에 쓴다.
-        var saveStorage = new ServerSaveStorage(storage, serverCommands, realtime, clientSettings.SaveUpload.IntervalSeconds);
+        // 서버가 진행도를 받지 않으면 저장소가 게임의 진행도 교체와 UI의 안내로 되돌린다(8-18).
+        var saveStorage = new ServerSaveStorage(storage, serverCommands, new GameProgressRestorer(game, uiRoot), realtime,
+            clientSettings.SaveUpload.IntervalSeconds);
 
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
         runner.View.Bind(game, presentation, pools, playArea);

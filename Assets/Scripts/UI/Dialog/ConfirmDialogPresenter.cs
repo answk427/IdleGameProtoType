@@ -2,6 +2,7 @@ using System;
 
 // 확인창의 로직. 확인 = true, 취소 = false로 닫는다. 뒤로가기·바깥 터치는 창 옵션(ModalPopup)이 닫는다(결과 없음 = 취소).
 // 버튼 글을 비우면 공용 글(확인, 취소)을 쓴다. 다른 글은 부르는 쪽이 화면 글 표에서 만들어 넘긴다.
+// 안내(ConfirmArgs.Notice)는 취소 버튼 없이 그린다(확인 = true, 부르는 쪽은 답을 쓰지 않는다).
 public sealed class ConfirmDialogPresenter : IWindowPresenter
 {
     private readonly IConfirmDialogView view;
@@ -14,11 +15,14 @@ public sealed class ConfirmDialogPresenter : IWindowPresenter
         if (args == null) throw new ArgumentNullException(nameof(args));
         if (text == null) throw new ArgumentNullException(nameof(text));
 
+        // 안내(ShowCancel = false)는 취소 버튼이 없다: 취소 글 자리에 null.
+        string cancel = !args.ShowCancel ? null
+            : string.IsNullOrEmpty(args.CancelLabel) ? text.Get(TextKeys.Common.Cancel) : args.CancelLabel;
         view.SetContent(
             args.Title ?? string.Empty,
             args.Message ?? string.Empty,
             string.IsNullOrEmpty(args.ConfirmLabel) ? text.Get(TextKeys.Common.Confirm) : args.ConfirmLabel,
-            string.IsNullOrEmpty(args.CancelLabel) ? text.Get(TextKeys.Common.Cancel) : args.CancelLabel);
+            cancel);
 
         view.ConfirmTapped += HandleConfirmTapped;
         view.CancelTapped += HandleCancelTapped;

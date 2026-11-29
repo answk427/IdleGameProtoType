@@ -178,6 +178,26 @@ public class UIRoot : MonoBehaviour
         return windows.Open(args).Closed;
     }
 
+    // 서버가 진행도를 받지 않아 서버에 마지막으로 저장된 진행도로 되돌렸다는 안내(docs/SERVER_DESIGN.md 8-18). 버튼 하나, 답은 쓰지 않는다.
+    // 다른 확인창이 떠 있으면(종료 확인 등) 열리지 않는다(DialogService가 경고). 되돌리기와 보관은 이미 끝났다.
+    // 예외는 여기서 로그로 바꾸므로 async void로 시작해도 새지 않는다.
+    public async void ShowProgressRestored()
+    {
+        if (dialogs == null)
+        {
+            Debug.LogError("[UIRoot] Prepare가 끝나지 않아 진행도 되돌림 안내를 띄울 수 없습니다.");
+            return;
+        }
+        try
+        {
+            await dialogs.Confirm(ConfirmArgs.Notice(text.Get(TextKeys.ProgressRestored.Title), text.Get(TextKeys.ProgressRestored.Message)));
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+        }
+    }
+
     // 세션이 없어도 여는 창. 시작에 실패했을 때도 열 수 있어야 한다.
     private void BindSystemWindows()
     {

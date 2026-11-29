@@ -59,6 +59,12 @@ public static class TextKeys
         public const string ReasonRecoveryFailed = "save_error.reason.recovery_failed";
     }
 
+    public static class ProgressRestored
+    {
+        public const string Title = "progress_restored.title";
+        public const string Message = "progress_restored.message";
+    }
+
     public static class Server
     {
         public const string Pending = "server.pending";

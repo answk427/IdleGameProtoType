@@ -33,7 +33,7 @@
 | 읽는 쪽 | 표 | 막는 것 |
 |---|---|---|
 | 공유 | 장비, 뽑기 상품(서버는 판정, 클라이언트는 표시와 미리 판정. 확률 표시 = 실제 확률, `GachaOdds`) | |
-| **서버 전용** | `ServerRuleDatabase`(처음 지급 보석, 무료 보석 양·간격) | `ArchitectureTests.ServerOnlyTables_AreReadOnlyByTheCompositionRootAndTheFakeServer` |
+| **서버 전용** | `ServerRuleDatabase`(처음 지급 보석, 무료 보석 양·간격, 진행도 검사의 초당 처치 상한·올리기 여유) | `ArchitectureTests.ServerOnlyTables_AreReadOnlyByTheCompositionRootAndTheFakeServer` |
 | 클라이언트 | 나머지 | |
 
 - 서버 전용 표는 **데이터 한 벌(`GameDataAssets`)을 지나** 같은 변환 검사·데이터 검사·튜닝 덮어쓰기를 받는다. 다만 클라이언트 쪽 데이터(`GameData`)에는 싣지 않고, 조립 지점이 가짜 서버에만 넘긴다(`FakeServerRules.From`). 형식·필드·인자·IL에서 이 표를 쓰는 곳은 앱(조립 지점), 가짜 서버, 데이터 한 벌(`GameDataAssets`, `GameTables`, `GameDataChecks`, 그 표 자신)뿐이다.
@@ -91,6 +91,7 @@
 | **게임은 엔진의 Fixed Timestep을 읽지 않는다**(물리와 `FixedUpdate`도 쓰지 않는다). Maximum Allowed Timestep은 조립 지점의 구성 검사만 읽는다: 루프 상한 이상이어야 한다(빌드를 막는다) | Unity는 `Time.deltaTime`을 Maximum Allowed Timestep으로 먼저 자르고 그 뒤에야 루프가 받는다. 그 설정이 루프 상한보다 작으면 엔진 쪽 상한이 소리 없이 이긴다. 둘 다 구조 테스트(`ArchitectureTests.EngineTimeSettings_AreNotTheSourceOfGameValues`)가 IL로 본다 |
 | **서버 경제 규칙은 엑셀의 서버 전용 표**(`ServerRuleDatabase`, 설정 행 하나: `initialGems`, `freeGemAmount`, `freeGemIntervalSeconds`). 같은 값(3000, 300, 3600)으로 옮겼다. `FakeServerSettings`에는 통신 흉내만 남았다 | 1장의 두 축. A6 규칙("밸런스 값은 모두 엑셀")을 지키고, 변환 검사·데이터 검사·튜닝 덮어쓰기를 받는다. 읽는 쪽은 3장 |
 | **설정 행 표의 공통 기반 `SettingsTable<TRow>`**(설정 행 `Settings`, "행 하나(id `SettingsRow.Id`)뿐" 검사). `BalanceDatabase`도 이것을 쓴다 | 같은 규칙(설정 행 id, 행 하나뿐)이 두 표에 따로 있으면 한쪽만 바뀐다. 기반이 바뀌어도 직렬화 필드(`entries`)는 그대로라 `.asset`이 바뀌지 않았다 |
+| **진행도 검사의 값도 서버 전용 표**(2026-11-29, S1b, SERVER_DESIGN 8-18): `maxKillsPerSecond`(초당 처치 상한, 0보다 큰 유한한 수, 10), `uploadSlackSeconds`(올리기 여유 초, 0 이상 유한, 30). 시험이 "최대 능력치의 정상 플레이 처치 속도 ≤ 상한의 절반"을 지킨다 | 서버만 읽는 규칙 수치라 같은 표다. 상한 0은 모든 증가를 거절하는 틀린 값이라 검사가 막는다(직렬화 함정으로 0이 돼도 잡힌다) |
 | **간격 상한:** `freeGemIntervalSeconds` ≤ long 범위 ÷ 1000(`ServerRuleDatabase.MaxFreeGemIntervalSeconds`). 검사를 지나지 못한 값이 들어와도 `FakeServerRules.From`이 long 끝에서 멈춘다 | 서버는 밀리초로 센다. 예전 에셋은 초 × 1000을 범위 검사 없이 곱했다(아주 큰 값이면 넘쳐 엉뚱한 간격이 된다. 옮기면서 극단값을 따지다 찾았다) |
 
 **검증:** 아래 "검증 기록".

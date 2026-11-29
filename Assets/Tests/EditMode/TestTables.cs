@@ -68,9 +68,12 @@ public static class TestTables
         return table;
     }
 
-    public static ServerRuleData ServerRuleRow(long initialGems = 3000, long freeGemAmount = 300, long freeGemIntervalSeconds = 3600, int id = SettingsRow.Id) =>
+    // 진행도 검사의 값(초당 처치 상한, 올리기 여유)도 엑셀의 지금 값이 기본이다(docs/SERVER_DESIGN.md 8-18).
+    public static ServerRuleData ServerRuleRow(long initialGems = 3000, long freeGemAmount = 300, long freeGemIntervalSeconds = 3600, int id = SettingsRow.Id,
+        float maxKillsPerSecond = 10f, float uploadSlackSeconds = 30f) =>
         JsonConvert.DeserializeObject<ServerRuleData>(
-            $"{{\"id\":{id},\"initialGems\":{initialGems},\"freeGemAmount\":{freeGemAmount},\"freeGemIntervalSeconds\":{freeGemIntervalSeconds}}}");
+            $"{{\"id\":{id},\"initialGems\":{initialGems},\"freeGemAmount\":{freeGemAmount},\"freeGemIntervalSeconds\":{freeGemIntervalSeconds}," +
+            $"\"maxKillsPerSecond\":{F(maxKillsPerSecond)},\"uploadSlackSeconds\":{F(uploadSlackSeconds)}}}");
 
     // JSON 숫자(무한대·NaN은 JSON에 없어서 Newtonsoft가 받는 글자로 쓴다).
     private static string F(float v) => float.IsNaN(v) || float.IsInfinity(v) ? $"\"{v.ToString(CultureInfo.InvariantCulture)}\"" : v.ToString("R", CultureInfo.InvariantCulture);

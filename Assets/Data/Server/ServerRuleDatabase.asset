@@ -17,3 +17,5 @@ MonoBehaviour:
     initialGems: 3000
     freeGemAmount: 300
     freeGemIntervalSeconds: 3600
+    maxKillsPerSecond: 10
+    uploadSlackSeconds: 30

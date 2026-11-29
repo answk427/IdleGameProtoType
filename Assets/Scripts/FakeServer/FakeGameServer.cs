@@ -7,6 +7,8 @@ using System.Collections.Generic;
 // - 판정: 보석 차감, 뽑기(GachaOdds의 정수 굴림, 뽑기 난수), 무료 보석(서버 시각 IClock 기준)을 여기서 한다.
 // - 계정의 세이브(8-17): 받은 세이브를 세이브 형식으로 읽을 수 있으면 보관하고 번호를 +1 한다(앞의 세이브는 기록으로 남긴다).
 //   읽을 수 없으면 InvalidSave(판정). 서버 소유 상태는 바뀌지 않는다(리비전 그대로).
+//   받기 전에 이상치 검사(ProgressCheck, 8-18)를 지난다: 통과하지 못하면 ProgressRejected와 되돌릴 세이브(마지막으로 받은 세이브).
+//   되돌릴 세이브가 없으면 InvalidSave다. 받으면 검사 기준을 올린다.
 // - 시각: 요청은 보낸 시각 + 지연의 절반에 처리되고, 응답은 보낸 시각 + 지연에 도착한다. 도착한 결과는 Pump에서 콜백으로 낸다.
 //   지연·유실은 통신 흉내(NetworkSimulation)이고 유실을 정하는 난수는 뽑기 난수와 따로다(유실률을 바꿔도 같은 시드의 뽑기가 같다).
 // - 요청 ID: 처리한 요청의 ID → 요청 내용과 응답, 최근 RequestLogCapacity개. 같은 ID가 다시 오면 다시 처리하지 않고 처음 응답을 준다.
@@ -24,6 +26,7 @@ public sealed class FakeGameServer : IGameServer
     private readonly EquipmentDatabase equipment;
     private readonly GachaDatabase products;
     private readonly FakeServerRules rules;
+    private readonly ProgressCheck progressCheck;
     private readonly IClock clock;
     private readonly Func<double> realtime;
     private readonly Random gachaRandom;
@@ -42,11 +45,13 @@ public sealed class FakeGameServer : IGameServer
     private NetworkSimulation network;
 
     // realtime: 단조 실제 시간(초, 앱은 Time.realtimeSinceStartupAsDouble). 보낸 시각과 Pump의 지금이 같은 원천이어야 한다.
-    // clock: 서버 시각(무료 보석). seed: 뽑기·유실 난수(앱은 실행마다 무작위, 시험은 고정).
+    // clock: 서버 시각(무료 보석, 세이브를 받은 시각). seed: 뽑기·유실 난수(앱은 실행마다 무작위, 시험은 고정).
+    // progressCheck: 세이브를 받기 전의 이상치 검사(서버의 데이터 + 서버 전용 규칙).
     public FakeGameServer(FakeServerDatabase database, EquipmentDatabase equipment, GachaDatabase products,
-        FakeServerRules rules, NetworkSimulation network, IClock clock, Func<double> realtime, int seed)
+        FakeServerRules rules, ProgressCheck progressCheck, NetworkSimulation network, IClock clock, Func<double> realtime, int seed)
     {
         this.database = database ?? throw new ArgumentNullException(nameof(database));
+        this.progressCheck = progressCheck ?? throw new ArgumentNullException(nameof(progressCheck));
         this.equipment = equipment ?? throw new ArgumentNullException(nameof(equipment));
         this.products = products ?? throw new ArgumentNullException(nameof(products));
         this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -152,6 +157,22 @@ public sealed class FakeGameServer : IGameServer
         next.gems += amount;
         next.revision++;
         if (!TryCommit(next, null, null, out error)) return false;
+        return true;
+    }
+
+    // 검사 기준을 지금 진행도까지 올린다(운영자가 진행도를 고친 것: 개발자 도구가 진행도를 바꾼 뒤 부른다, 8-18). 세이브는 보관하지 않는다
+    // (뒤이어 클라이언트가 올린다). 기준은 올라가기만 하므로 그 사이 늦게 도착한 옛 세이브가 끌어내리지 않는다.
+    public bool TryRaiseCheckBase(PlayerSaveData current, out string error)
+    {
+        if (current == null) { error = "진행도가 없습니다."; return false; }
+        if (IsBroken) { error = $"서버가 고장 상태입니다: {BrokenReason}"; return false; }
+        string range = progressCheck.FindRangeError(current);
+        if (range != null) { error = $"데이터 범위 밖의 진행도입니다: {range}"; return false; }
+
+        FakeServerSaveRecord next = saveRecord.Clone();
+        next.checkBase = progressCheck.Raise(saveRecord.checkBase, current, clock.UtcNowMilliseconds);
+        if (!database.TrySaveSave(next, out error)) return false;
+        saveRecord = next;
         return true;
     }
 
@@ -280,15 +301,30 @@ public sealed class FakeGameServer : IGameServer
     }
 
     // 계정의 세이브를 보관한다. 세이브 형식으로 읽을 수 없으면 받지 않는다(판정: 같은 것을 다시 보내면 같은 답). 쓰지 못하면 ServerError.
+    // 받기 전에 이상치 검사를 지난다(8-18). 통과하지 못하면 마지막으로 받은 세이브를 돌려준다(클라이언트가 그것으로 되돌린다).
     private ServerResponse HandleUploadSave(ServerRequest request)
     {
-        if (PlayerSaveFormat.TryRead(request.saveJson, out PlayerSaveData _, out string readError) != SaveReadStatus.Ok)
+        if (PlayerSaveFormat.TryRead(request.saveJson, out PlayerSaveData save, out string readError) != SaveReadStatus.Ok)
         {
             GameLog.Warning($"[FakeGameServer] 읽을 수 없는 세이브라 받지 않았습니다: {readError}");
             return Reject(request, ServerRejectReason.InvalidSave, withState: true);
         }
 
-        FakeServerSaveRecord next = saveRecord.Accept(request.saveJson, clock.UtcNowMilliseconds);
+        long now = clock.UtcNowMilliseconds;
+        string rejection = progressCheck.FindRejection(saveRecord.checkBase, save, now);
+        if (rejection != null)
+        {
+            GameLog.Warning($"[FakeGameServer] 진행도가 검사를 통과하지 못해 받지 않았습니다: {rejection}");
+            if (!saveRecord.hasSave) return Reject(request, ServerRejectReason.InvalidSave, withState: true); // 되돌릴 세이브가 없다
+
+            ServerResponse rejected = Reject(request, ServerRejectReason.ProgressRejected, withState: true);
+            rejected.saveNumber = saveRecord.saveNumber;
+            rejected.restoredSaveJson = saveRecord.saveJson;
+            return rejected;
+        }
+
+        FakeServerSaveRecord next = saveRecord.Accept(request.saveJson, now);
+        next.checkBase = progressCheck.Raise(saveRecord.checkBase, save, now);
         if (!database.TrySaveSave(next, out string error))
         {
             GameLog.Error($"[FakeGameServer] 계정 세이브를 저장하지 못해 받지 않았습니다: {error}");

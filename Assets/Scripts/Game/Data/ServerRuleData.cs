@@ -17,6 +17,10 @@ public class ServerRuleData : IData
     [SerializeField] private long initialGems;            // 계정을 처음 만들 때 주는 보석
     [SerializeField] private long freeGemAmount;          // 무료 보석 한 번의 양
     [SerializeField] private long freeGemIntervalSeconds; // 무료 보석을 다시 받기까지의 간격(초, 서버 시각)
+    // 진행도 이상치 검사(docs/SERVER_DESIGN.md 8-18): 아무리 빨라도 초당 이만큼만 처치한다고 본다(0보다 큼). 정상 플레이보다 넉넉해야 오탐이 없다
+    [SerializeField] private float maxKillsPerSecond;
+    // 경과 시간에 더하는 여유(초, 0 이상): 늦게 도착한 올리기와 재시도 대기를 덮는다
+    [SerializeField] private float uploadSlackSeconds;
 
     [JsonProperty("id")]
     public int Id { get => id; private set => id = value; }
@@ -26,4 +30,8 @@ public class ServerRuleData : IData
     public long FreeGemAmount { get => freeGemAmount; private set => freeGemAmount = value; }
     [JsonProperty("freeGemIntervalSeconds")]
     public long FreeGemIntervalSeconds { get => freeGemIntervalSeconds; private set => freeGemIntervalSeconds = value; }
+    [JsonProperty("maxKillsPerSecond")]
+    public float MaxKillsPerSecond { get => maxKillsPerSecond; private set => maxKillsPerSecond = value; }
+    [JsonProperty("uploadSlackSeconds")]
+    public float UploadSlackSeconds { get => uploadSlackSeconds; private set => uploadSlackSeconds = value; }
 }

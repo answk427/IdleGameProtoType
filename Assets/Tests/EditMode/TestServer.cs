@@ -16,6 +16,10 @@ public sealed class TestServer : IDisposable
     public readonly EquipmentDatabase Equipment;
     public readonly GachaDatabase Products;
     public FakeServerRules Rules = new FakeServerRules(initialGems: 3000, freeGemAmount: 300, freeGemIntervalMilliseconds: 3_600_000);
+    // 진행도 검사(8-18)의 규칙 값: 엑셀의 지금 값(초당 처치 10, 여유 30초). 검사의 표는 실제 데이터 한 벌이다(Data).
+    public ProgressCheckRules CheckRules = new ProgressCheckRules(maxKillsPerSecond: 10d, slackSeconds: 30d);
+
+    private GameData data;
 
     private int nextId;
 
@@ -60,7 +64,18 @@ public sealed class TestServer : IDisposable
     public static NetworkSimulation Latency(double seconds) => new NetworkSimulation(seconds, 0d, 0d, false);
 
     public FakeGameServer NewServer(NetworkSimulation? network = null, int seed = 1) =>
-        new FakeGameServer(Database(), Equipment, Products, Rules, network ?? Instant, Clock, () => Now, seed);
+        new FakeGameServer(Database(), Equipment, Products, Rules, new ProgressCheck(Data, CheckRules), network ?? Instant, Clock, () => Now, seed);
+
+    // 실제 데이터 한 벌(업그레이드 비용, 필요 경험치, 처치 보상, 스테이지). 진행도 검사가 본다.
+    public GameData Data => data ?? (data = RealData());
+
+    public static GameData RealData()
+    {
+        var errors = new List<string>();
+        GameTables tables = HeadlessGame.Load<GameDataAssets>().Prepare(errors);
+        if (tables == null) throw new InvalidOperationException(string.Join("\n", errors));
+        return new GameData(tables);
+    }
 
     public ServerOwnedState NewState() => new ServerOwnedState(Equipment);
 

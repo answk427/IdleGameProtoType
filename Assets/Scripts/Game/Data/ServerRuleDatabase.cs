@@ -24,6 +24,10 @@ public class ServerRuleDatabase : SettingsTable<ServerRuleData>
         if (s.FreeGemAmount < 0) errors.Add($"[GameData] ServerRuleDatabase: freeGemAmount(무료 보석 양)는 0 이상이어야 합니다: {s.FreeGemAmount}");
         if (s.FreeGemIntervalSeconds < 0 || s.FreeGemIntervalSeconds > MaxFreeGemIntervalSeconds)
             errors.Add($"[GameData] ServerRuleDatabase: freeGemIntervalSeconds(무료 보석 간격, 초)는 0~{MaxFreeGemIntervalSeconds}이어야 합니다(서버는 밀리초로 센다): {s.FreeGemIntervalSeconds}");
+        if (!(s.MaxKillsPerSecond > 0f) || float.IsInfinity(s.MaxKillsPerSecond))
+            errors.Add($"[GameData] ServerRuleDatabase: maxKillsPerSecond(초당 처치 상한)는 0보다 큰 유한한 수여야 합니다: {s.MaxKillsPerSecond}");
+        if (!(s.UploadSlackSeconds >= 0f) || float.IsInfinity(s.UploadSlackSeconds))
+            errors.Add($"[GameData] ServerRuleDatabase: uploadSlackSeconds(올리기 여유, 초)는 0 이상의 유한한 수여야 합니다: {s.UploadSlackSeconds}");
         return errors;
     }
 }

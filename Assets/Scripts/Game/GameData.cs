@@ -51,6 +51,8 @@ public sealed class GameData
 
     // 스테이지 사양. 없으면 null.
     public StageSpec Stage(int stageNumber) => stages.TryGetValue(stageNumber, out StageSpec spec) ? spec : null;
+    // 표에 있는 스테이지 전부(순서는 정하지 않는다). 진행도 검사가 처치 하나의 최대 보상을 찾을 때 쓴다.
+    public IReadOnlyCollection<StageSpec> Stages => stages.Values;
 
     // 스킬 사양. 없으면 null.
     public SkillSpec Skill(int id) => skills.TryGetValue(id, out SkillSpec spec) ? spec : null;

@@ -4,6 +4,8 @@
     "id": 1,
     "initialGems": 3000,
     "freeGemAmount": 300,
-    "freeGemIntervalSeconds": 3600
+    "freeGemIntervalSeconds": 3600,
+    "maxKillsPerSecond": 10.0,
+    "uploadSlackSeconds": 30.0
   }
 ]

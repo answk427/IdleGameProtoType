@@ -141,6 +141,7 @@ public class ServerSaveUploadTests
 
     [TestCase("{")]
     [TestCase("")]
+    [TestCase("{\"version\":3,\"saveNumber\":1,\"hasSave\":false,\"savedAt\":0,\"saveJson\":\"\",\"history\":[]}")]
     [TestCase("{\"version\":2,\"saveNumber\":1,\"hasSave\":false,\"savedAt\":0,\"saveJson\":\"\",\"history\":[]}")]
     [TestCase("{\"version\":1,\"saveNumber\":1}")]
     [TestCase("{\"version\":1,\"saveNumber\":1,\"hasSave\":true,\"savedAt\":0,\"saveJson\":\"not a save\",\"history\":[]}")]
@@ -308,8 +309,8 @@ public class ServerSaveUploadTests
         ServerCommandService service = kit.NewService(sent, kit.NewState());
 
         ServerCall<GachaReward> gacha = service.Gacha(1);
-        ServerCall<long> upload = service.UploadSave(Json(5));
-        ServerCall<long> second = service.UploadSave(Json(6));
+        ServerCall<SaveUploadResult> upload = service.UploadSave(Json(5));
+        ServerCall<SaveUploadResult> second = service.UploadSave(Json(6));
 
         Assert.IsTrue(second.IsCompleted);
         Assert.AreEqual(CommandStatus.Busy, second.Result.Status, "올리기는 하나까지");
@@ -320,7 +321,8 @@ public class ServerSaveUploadTests
         kit.RunUntil(service, 1.0);
         Assert.IsTrue(gacha.Result.IsSuccess);
         Assert.IsTrue(upload.Result.IsSuccess);
-        Assert.AreEqual(1, upload.Result.Value, "값 = 서버가 보관한 번호");
+        Assert.AreEqual(1, upload.Result.Value.SaveNumber, "값 = 서버가 보관한 번호");
+        Assert.IsNull(upload.Result.Value.RestoredSaveJson, "받았으면 되돌릴 세이브가 없다");
         Assert.AreEqual(ServerConnection.Online, service.Connection.Value);
         service.Dispose();
     }
@@ -332,7 +334,7 @@ public class ServerSaveUploadTests
         var sent = new CountingServer(server);
         ServerCommandService service = kit.NewService(sent, kit.NewState());
 
-        ServerCall<long> upload = service.UploadSave(Json(5));
+        ServerCall<SaveUploadResult> upload = service.UploadSave(Json(5));
         kit.RunUntil(service, 10.0);
 
         Assert.AreEqual(CommandStatus.NetworkError, upload.Result.Status);
@@ -363,7 +365,7 @@ public class ServerSaveUploadTests
         FakeGameServer server = kit.NewServer(TestServer.Latency(0.2));
         ServerCommandService service = kit.NewService(server, kit.NewState());
         var local = new LocalFileSaveStorage(() => kit.Folder, kit.Clock);
-        var storage = new ServerSaveStorage(local, service, () => kit.Now, 30d);
+        var storage = new ServerSaveStorage(local, service, new FakeProgressRestorer(), () => kit.Now, 30d);
 
         var data = new PlayerSaveData { gold = 1234, currentStageNumber = 2 };
         data.stats.level = 3;

@@ -13,6 +13,8 @@ using UnityEngine;
 //   - 덮어쓰기 전에는 지금 진행도를 백업한다. 백업이 실패하면 덮어쓰지 않는다.
 //   - 서버 쪽 일(보석 지급, 서버 초기화, 통신 흉내)은 가짜 서버의 관리 명령이다(docs/SERVER_DESIGN.md 8-5, 8-10). 서버 소유 상태의
 //     internal 적용 함수는 부르지 않는다: 바꾼 뒤 상태 조회(공개 서버 명령)를 보내 클라이언트가 응답으로 받게 한다.
+//   - 진행도를 바꾼 명령(골드·경험치 더하기, 레벨 지정, 복원, 새로 시작) 뒤에는 서버의 진행도 검사 기준을 지금 진행도로 올리고
+//     (관리 명령) 서버 사본을 곧 올린다(8-18). 그러지 않으면 다음 올리기가 "말이 안 되는 증가"로 거절돼 진행도가 되돌려진다.
 public sealed class DevCommands
 {
     public static readonly float[] TimeScales = { 1f, 2f, 5f, 10f };
@@ -23,9 +25,12 @@ public sealed class DevCommands
     private readonly DevBackupStore backups;
     private readonly IServerCommands serverCommands;
     private readonly FakeGameServer fakeServer;
+    private readonly ServerSaveStorage saveStorage;
 
     // serverCommands·fakeServer: 서버 명령과 가짜 서버(없으면 서버 명령을 하지 않는다. 진짜 서버로 바꾸면 fakeServer가 없다).
-    public DevCommands(Game game, DevBackupStore backups, IServerCommands serverCommands = null, FakeGameServer fakeServer = null)
+    // saveStorage: 세이브 저장소(서버 사본을 곧 올리게 한다. 없으면 다음 간격에 올라간다).
+    public DevCommands(Game game, DevBackupStore backups, IServerCommands serverCommands = null, FakeGameServer fakeServer = null,
+        ServerSaveStorage saveStorage = null)
     {
         this.game = game ?? throw new ArgumentNullException(nameof(game));
         session = game.Session;
@@ -33,6 +38,7 @@ public sealed class DevCommands
         this.backups = backups ?? throw new ArgumentNullException(nameof(backups));
         this.serverCommands = serverCommands;
         this.fakeServer = fakeServer;
+        this.saveStorage = saveStorage;
     }
 
     // 마지막 명령의 결과. 패널이 보여 주고, 콘솔에도 남긴다.
@@ -89,6 +95,7 @@ public sealed class DevCommands
         GameNumber amount = GameNumber.FromDouble(Math.Max(gold * 9d, 10000d));
         // 보상 경로가 값을 검사한다(골드가 표현 범위를 넘으면 주지 않는다).
         bool ok = session.GrantReward(amount, 0);
+        if (ok) SyncServerCheck();
         Report(ok, $"골드 +{NumberFormatUtility.Format(amount)}", "골드가 너무 커서 더할 수 없습니다.");
     }
 
@@ -100,6 +107,7 @@ public sealed class DevCommands
 
         int amount = stats.RequiredExp.Value;
         bool ok = session.GrantReward(GameNumber.Zero, amount);
+        if (ok) SyncServerCheck();
         return Report(ok, $"경험치 +{amount} (LEVEL UP 버튼으로 레벨업)", $"경험치 {amount}를 더하지 못했습니다.");
     }
 
@@ -230,8 +238,20 @@ public sealed class DevCommands
 
     private bool Replace(PlayerSaveData snapshot, string success)
     {
-        bool ok = game.LoadSnapshot(snapshot, out string error);
+        bool ok = game.LoadSnapshot(snapshot, out string error) == SnapshotLoad.Loaded;
+        if (ok) SyncServerCheck();
         return Report(ok, success, error);
+    }
+
+    // 서버의 진행도 검사 기준을 지금 진행도로 올리고(가짜 서버의 관리 명령, 기준은 내려가지 않는다) 서버 사본을 곧 올린다.
+    // 스테이지 이동은 부르지 않는다: 검사가 세이브의 스테이지를 이미 센다(처치 보상의 상한).
+    private void SyncServerCheck()
+    {
+        if (fakeServer == null) return;
+        PlayerSaveData current = game.CreateSaveData();
+        if (!fakeServer.TryRaiseCheckBase(current, out string error))
+            Debug.LogWarning($"[DevTools] 서버의 진행도 검사 기준을 올리지 못했습니다(다음 올리기가 거절돼 되돌려질 수 있음): {error}");
+        saveStorage?.RequestUpload(current);
     }
 
     // CreateSaveData는 사본을 준다(D49). 고쳐도 지금 진행도는 바뀌지 않고, 바꾸는 것은 LoadSnapshot이다.

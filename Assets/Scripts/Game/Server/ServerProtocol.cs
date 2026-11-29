@@ -23,7 +23,8 @@ public enum ServerRejectReason
     RequestMismatch = 4, // 같은 요청 ID에 다른 내용(코드 오류)
     ServerError = 5,     // 이 요청을 처리하지 못함(DB에 쓰지 못함 등). 서버는 요청을 받고 있다
     Unavailable = 6,     // 서버가 요청을 받지 않는 상태(점검, 고장: 가짜 서버 DB를 읽지 못함). 상태를 주지 않는다
-    InvalidSave = 7,     // 서버가 읽을 수 없는 세이브(세이브 형식 검사 실패, 더 새 형식). 판정이다(같은 것을 다시 보내면 같은 답)
+    InvalidSave = 7,     // 서버가 받을 수 없는 세이브(세이브 형식 검사 실패, 더 새 형식, 되돌릴 세이브가 없는데 검사를 통과하지 못함). 판정이다
+    ProgressRejected = 8, // 진행도가 서버의 검사(범위, 증가 상한)를 통과하지 못함. 응답에 되돌릴 세이브(restoredSaveJson)가 있다. 판정이다(8-18)
 }
 
 // ServerError와 Unavailable은 판정이 아니다(서버가 결정하지 못했다). 서버는 이 둘을 요청 ID 기록에 남기지 않아서,
@@ -73,7 +74,8 @@ public class ServerResponse
     public ServerRejectReason reason;    // 거절 이유(받으면 None)
     public GachaPullData[] pulls = new GachaPullData[0]; // 뽑기 결과(뽑은 순서)
     public long gemsReceived;            // 무료 보석으로 받은 양
-    public long saveNumber;              // 세이브를 받으면 서버가 보관한 그 세이브의 번호(계정마다 1부터, 받을 때마다 +1)
+    public long saveNumber;              // 세이브를 받으면 서버가 보관한 그 세이브의 번호(계정마다 1부터, 받을 때마다 +1). 거절이면 지금 보관한 번호
+    public string restoredSaveJson = ""; // ProgressRejected면 되돌릴 세이브(서버가 마지막으로 받은 세이브, 세이브 형식 JSON). 아니면 빈 글
     // 바뀐 뒤의 전체 상태. 거절에도 실린다(캐시가 낡아 보석이 모자랐다면 실제 값으로 맞춘다).
     // 서버가 상태를 줄 수 없으면(고장) hasState가 false다(JsonUtility는 null을 쓰지 않는다).
     public bool hasState;

@@ -371,4 +371,70 @@ public class LocalFileSaveStorageTests
         Assert.AreEqual(1, LoadOk().stats.level);
         Assert.AreEqual(CorruptJson, File.ReadAllText(Path.Combine(Preserved(), LocalFileSaveStorage.FileName)));
     }
+
+    // ── 서버가 받지 않은 진행도의 보관(docs/SERVER_DESIGN.md 8-18) ──
+
+    private string Rejected(string stamp = NowStamp) =>
+        Path.Combine(root, LocalFileSaveStorage.RejectedFolderName, stamp, LocalFileSaveStorage.FileName);
+
+    private static int LevelIn(string file)
+    {
+        Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(File.ReadAllText(file), out PlayerSaveData data, out string error), error);
+        return data.stats.level;
+    }
+
+    [Test]
+    public void Archive_WritesTheProgressToItsOwnFolder_AndLeavesTheSaveAlone()
+    {
+        Run(storage.Save(Sample(3)));
+        byte[] save = File.ReadAllBytes(path);
+
+        LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
+        Assert.IsTrue(storage.TryArchive(Sample(9), out string error), error);
+
+        Assert.AreEqual(9, LevelIn(Rejected()), "넘겨받은 진행도를 세이브 형식 그대로");
+        CollectionAssert.AreEqual(save, File.ReadAllBytes(path), "세이브 파일은 그대로");
+        Assert.IsFalse(File.Exists(Backup), "세이브 파일을 쓰지 않았다(.bak도 없다)");
+        Assert.AreEqual(3, LoadOk().stats.level);
+        Assert.IsFalse(Directory.Exists(PreservedRoot), "복구 때의 보관 폴더와 따로");
+
+        storage.Delete();
+        Assert.IsTrue(File.Exists(Rejected()), "Delete도 보관한 것은 지우지 않는다");
+    }
+
+    [Test]
+    public void ArchivingTwiceInTheSameSecond_KeepsBoth()
+    {
+        LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
+        LogAssert.Expect(LogType.Warning, new Regex("보관했습니다"));
+        Assert.IsTrue(storage.TryArchive(Sample(1), out string error), error);
+        Assert.IsTrue(storage.TryArchive(Sample(2), out error), error);
+
+        Assert.AreEqual(1, LevelIn(Rejected()));
+        Assert.AreEqual(2, LevelIn(Rejected(NowStamp + "-2")));
+    }
+
+    // 보관 자리를 쓸 수 없으면(rejected가 폴더가 아니라 파일) 실패를 경로 없이 알리고 세이브는 그대로다.
+    [Test]
+    public void WhenArchivingFails_ItSaysWhyWithoutThePath_AndTheSaveIsUntouched()
+    {
+        Run(storage.Save(Sample(3)));
+        byte[] save = File.ReadAllBytes(path);
+        WriteRaw(Path.Combine(root, LocalFileSaveStorage.RejectedFolderName), "폴더를 만들 수 없게 막는 파일");
+
+        LogAssert.Expect(LogType.Error, new Regex("보관하지 못함"));
+        Assert.IsFalse(storage.TryArchive(Sample(9), out string error));
+
+        StringAssert.Contains("보관하지 못했습니다", error);
+        StringAssert.DoesNotContain(root, error);
+        CollectionAssert.AreEqual(save, File.ReadAllBytes(path));
+    }
+
+    [Test]
+    public void AnInvalidProgress_IsNotArchived()
+    {
+        Assert.IsFalse(storage.TryArchive(Sample(0), out string error), "레벨 0은 형식 검사가 거부한다");
+        StringAssert.Contains("검사를 통과하지 못했습니다", error);
+        Assert.IsFalse(Directory.Exists(Path.Combine(root, LocalFileSaveStorage.RejectedFolderName)));
+    }
 }

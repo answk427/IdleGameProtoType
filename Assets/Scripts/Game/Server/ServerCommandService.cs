@@ -32,9 +32,23 @@ public interface IServerCommands
 public interface ISaveUploads
 {
     // 세이브 형식의 JSON을 계정의 세이브로 보관한다. 값 = 서버가 보관한 세이브의 번호. 진행 중인 올리기가 있으면 바로 Busy.
+    // 서버가 진행도를 받지 않으면(ProgressRejected, 8-18) 거절에도 값이 실린다: 되돌릴 세이브.
     // 입력을 막지 않고 뒤에서 돈다(명령과 따로 하나까지: 뽑기가 진행 중이어도 보낸다). 결과를 모르고 끝나도 다시 시도할 명령으로 남기지 않는다
     // (부르는 쪽이 다음 간격에 그때의 세이브를 새로 보낸다).
-    ServerCall<long> UploadSave(string saveJson);
+    ServerCall<SaveUploadResult> UploadSave(string saveJson);
+}
+
+// 세이브 올리기의 결과 값.
+public readonly struct SaveUploadResult
+{
+    public readonly long SaveNumber;         // 받았으면 새 번호, 거절이면 서버가 지금 보관한 번호
+    public readonly string RestoredSaveJson; // ProgressRejected면 되돌릴 세이브(서버가 마지막으로 받은 세이브), 아니면 null
+
+    public SaveUploadResult(long saveNumber, string restoredSaveJson)
+    {
+        SaveNumber = saveNumber;
+        RestoredSaveJson = string.IsNullOrEmpty(restoredSaveJson) ? null : restoredSaveJson;
+    }
 }
 
 // 서버 명령 서비스(docs/SERVER_DESIGN.md 3장, 8-6). 요청 ID, 시간 제한, 자동 재시도, 응답 적용을 한 곳에서 한다.
@@ -120,13 +134,15 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         return operation.Call;
     }
 
-    public ServerCall<long> UploadSave(string saveJson)
+    public ServerCall<SaveUploadResult> UploadSave(string saveJson)
     {
         if (string.IsNullOrEmpty(saveJson)) throw new ArgumentException("올릴 세이브가 비어 있습니다.", nameof(saveJson));
-        if (disposed) return Finished<long>(CommandStatus.NetworkError);
-        if (upload != null) return Finished<long>(CommandStatus.Busy);
+        if (disposed) return Finished<SaveUploadResult>(CommandStatus.NetworkError);
+        if (upload != null) return Finished<SaveUploadResult>(CommandStatus.Busy);
 
-        var operation = new Operation<long>(new ServerRequest(newRequestId(), ServerRequestKind.UploadSave, saveJson: saveJson), r => r.saveNumber);
+        // 거절(ProgressRejected)에도 값을 싣는다: 되돌릴 세이브.
+        Func<ServerResponse, SaveUploadResult> convert = r => new SaveUploadResult(r.saveNumber, r.restoredSaveJson);
+        var operation = new Operation<SaveUploadResult>(new ServerRequest(newRequestId(), ServerRequestKind.UploadSave, saveJson: saveJson), convert, convert);
         upload = operation;
         SendAttempt(operation);
         return operation.Call;
@@ -143,7 +159,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         if (command != null) return Finished<T>(CommandStatus.Busy);
 
         unresolved = null;
-        var operation = new Operation<T>(last.Call.Request, last.Convert);
+        var operation = new Operation<T>(last.Call.Request, last.Convert, last.ConvertRejected);
         command = operation;
         SendAttempt(operation);
         return operation.Call;
@@ -351,17 +367,24 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
 
     private sealed class Operation<T> : Operation
     {
-        public Operation(ServerRequest request, Func<ServerResponse, T> convert) : base(request)
+        // convertRejected: 거절에도 값을 싣는 명령(세이브 올리기). 없으면 거절은 이유만.
+        public Operation(ServerRequest request, Func<ServerResponse, T> convert, Func<ServerResponse, T> convertRejected = null) : base(request)
         {
             Convert = convert;
+            ConvertRejected = convertRejected;
             Call = new ServerCall<T>(request);
         }
 
         public Func<ServerResponse, T> Convert { get; }
+        public Func<ServerResponse, T> ConvertRejected { get; }
         public ServerCall<T> Call { get; }
 
-        public override void CompleteWith(ServerResponse response) =>
-            Call.Complete(response.accepted ? CommandResult<T>.Success(Convert(response)) : CommandResult<T>.Rejected(response.reason));
+        public override void CompleteWith(ServerResponse response)
+        {
+            if (response.accepted) Call.Complete(CommandResult<T>.Success(Convert(response)));
+            else if (ConvertRejected != null) Call.Complete(CommandResult<T>.Rejected(response.reason, ConvertRejected(response)));
+            else Call.Complete(CommandResult<T>.Rejected(response.reason));
+        }
 
         public override void CompleteUnknown(CommandStatus status) => Call.Complete(CommandResult<T>.Failed(status));
     }

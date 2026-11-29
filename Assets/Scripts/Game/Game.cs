@@ -111,19 +111,20 @@ public sealed class Game : IDisposable
     // ── 진행도 교체 (docs/DEV_TOOLS.md T5) ──
     // 진행도를 통째로 바꾸고 그 진행도의 스테이지를 처음부터 시작한다(전환 가운데에서 저장).
     // 저장할 때와 같은 검사를 통과한 값만 받는다. 개발 도구의 새로 시작·백업 복원·레벨 지정이 쓰고,
-    // 서버가 진행도를 되돌릴 때(docs/SERVER_DESIGN.md 2장)도 이 길을 쓴다.
-    public bool LoadSnapshot(PlayerSaveData snapshot, out string error)
+    // 서버가 진행도를 되돌릴 때(docs/SERVER_DESIGN.md 2장, 8-18)도 이 길을 쓴다.
+    // 결과: Loaded(바꿈), Busy(스테이지 전환 중: 바꾸지 않았고 나중에 다시 하면 된다), Refused(받을 수 없는 값: 다시 해도 같다).
+    public SnapshotLoad LoadSnapshot(PlayerSaveData snapshot, out string error)
     {
-        if (snapshot == null) { error = "스냅샷이 없습니다."; return false; }
+        if (snapshot == null) { error = "스냅샷이 없습니다."; return SnapshotLoad.Refused; }
 
         // 저장 형식(JSON)으로 한 번 거친다: 검사는 JSON을 보고, 세션은 넘겨받은 객체와 데이터를 공유하지 않는다.
-        if (!PlayerSaveFormat.TrySerialize(snapshot, prettyPrint: false, out string json, out error)) return false;
-        if (PlayerSaveFormat.TryRead(json, out PlayerSaveData copy, out error) != SaveReadStatus.Ok) return false;
+        if (!PlayerSaveFormat.TrySerialize(snapshot, prettyPrint: false, out string json, out error)) return SnapshotLoad.Refused;
+        if (PlayerSaveFormat.TryRead(json, out PlayerSaveData copy, out error) != SaveReadStatus.Ok) return SnapshotLoad.Refused;
         int maxLevel = Session.Stats.MaxLevel;
         if (copy.stats.level > maxLevel)
         {
             error = $"레벨 {copy.stats.level}이 최대 레벨 {maxLevel}보다 큽니다.";
-            return false;
+            return SnapshotLoad.Refused;
         }
 
         // 재시작을 먼저 받아 둔다(실행은 다음 고정 단계). 받지 못하면 진행도를 바꾸지 않는다.
@@ -131,13 +132,13 @@ public sealed class Game : IDisposable
         {
             case RestartResult.Accepted:
                 Session.Apply(copy);
-                return true;
+                return SnapshotLoad.Loaded;
             case RestartResult.NoSuchStage:
                 error = $"스테이지 {copy.currentStageNumber}가 StageDatabase에 없습니다.";
-                return false;
+                return SnapshotLoad.Refused;
             default:
                 error = "스테이지 전환 중입니다. 끝난 뒤 다시 하세요.";
-                return false;
+                return SnapshotLoad.Busy;
         }
     }
 
@@ -159,6 +160,14 @@ public sealed class Game : IDisposable
         Session.SetCurrentStageNumber(entered.StageNumber);
         if (entered.Reason != StageEntryReason.Start) saveRequested.OnNext(SaveReason.StageEntered);
     }
+}
+
+// 진행도 교체(Game.LoadSnapshot)의 결과.
+public enum SnapshotLoad
+{
+    Loaded,  // 바꿨다(그 스테이지를 다음 고정 단계에 처음부터 시작한다)
+    Busy,    // 스테이지 전환 중이라 바꾸지 않았다. 끝난 뒤 다시 하면 된다
+    Refused, // 받을 수 없는 값(검사 실패, 최대 레벨 초과, 데이터에 없는 스테이지). 다시 해도 같다
 }
 
 public enum SaveReason
