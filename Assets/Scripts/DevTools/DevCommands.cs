@@ -146,7 +146,7 @@ public sealed class DevCommands
         return Replace(data, $"복원함: {System.IO.Path.GetFileName(backupPath)}");
     }
 
-    // 처음 설치한 것과 같은 진행도(세이브 파일이 없을 때 LocalFileSaveStorage가 주는 것)로 바꾼다.
+    // 처음 계정과 같은 진행도(서버에 세이브가 없을 때 시작하는 새 진행도)로 바꾼다. 바꾼 진행도는 서버에 올라간다(8-20).
     public bool StartOver()
     {
         if (!TryBackupBeforeReplace("before-reset")) return false;
@@ -179,7 +179,7 @@ public sealed class DevCommands
     }
 
     // 다른 기기가 지금 진행도에서 조금 더 진행해 서버에 올린 것처럼 둔다(가짜 서버의 관리 명령, docs/SERVER_DESIGN.md 8-19). 이 기기의 기준 번호는
-    // 그대로라 다음 올리기(곧 보낸다)가 충돌을 받는다: 둘 다 진행했으므로 이번 실행의 올리기가 멈춘다(고르는 창은 B2).
+    // 그대로라 다음 올리기(곧 보낸다)가 충돌을 받는다: 이 기기는 서버의 진행도(다른 기기의 것)로 바뀌고 안내가 뜬다(8-20).
     public bool SimulateOtherDevice()
     {
         if (!HasFakeServer) return Report(false, "", "가짜 서버가 없습니다.");
@@ -187,7 +187,7 @@ public sealed class DevCommands
         other.gold += OtherDeviceExtraGold;
         if (!fakeServer.TrySimulateOtherDevice(other, out string error)) return Report(false, "", $"다른 기기의 세이브를 두지 못했습니다: {error}");
         saveStorage?.RequestUpload(game.CreateSaveData());
-        return Report(true, $"서버에 다른 기기의 세이브 #{fakeServer.SavedNumber}(골드 +{OtherDeviceExtraGold:0})를 두었습니다. 다음 올리기가 충돌합니다", "");
+        return Report(true, $"서버에 다른 기기의 세이브 #{fakeServer.SavedNumber}(골드 +{OtherDeviceExtraGold:0})를 두었습니다. 다음 올리기가 충돌해 그 진행도로 바뀝니다", "");
     }
 
     // 통신 흉내(지연, 요청·응답 유실, 오프라인). 그 뒤에 보내는 요청부터 따른다.
@@ -223,13 +223,12 @@ public sealed class DevCommands
         // 서버가 보관한 계정 세이브의 번호(docs/SERVER_DESIGN.md 8-17). 아직 없으면 "-".
         long saved = fakeServer.SavedNumber;
         string saveNumber = saved > 0 ? $"#{saved}" : "-";
-        // 이 기기의 기준 번호(이어진 서버 세이브, 8-19)와 맞추지 못한 상태.
+        // 이 기기의 기준 번호(이어진 서버 세이브, 8-19)와 올리기를 멈춘 상태(서버의 세이브로 바꾸지 못함).
         string sync = "";
         if (saveStorage != null)
         {
             sync = $" (기기 기준 #{saveStorage.ConfirmedNumber})";
-            if (saveStorage.HasUnresolvedConflict) sync += " · 충돌: 올리기 멈춤";
-            else if (saveStorage.UploadsStopped) sync += " · 올리기 멈춤";
+            if (saveStorage.UploadsStopped) sync += " · 올리기 멈춤";
         }
         return $"보석 {gems} · 장비 {server.Equipment.Value.Count}종 · 리비전 {server.Revision.Value} · 세이브 {saveNumber}{sync} · {serverCommands.Connection.Value}{busy}{broken}";
     }

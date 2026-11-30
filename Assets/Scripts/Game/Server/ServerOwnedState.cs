@@ -28,8 +28,10 @@ public sealed class ServerOwnedState
     private bool receivedThisRun;
     private long highestRevisionThisRun;
 
-    // 만드는 쪽은 Game.TryCreate다(시험은 친구 접근). 장비 표가 없으면 보유 효과는 0이다.
-    internal ServerOwnedState(EquipmentDatabase equipmentTable)
+    // 빈 상태(받기 전)를 만든다. 앱은 조립 지점이 게임보다 먼저 만들어 명령 서비스가 계정 받기(LoadAccount)의 응답으로 채우고
+    // 게임에 넘긴다(docs/SERVER_DESIGN.md 8-20). 씬 없는 실행과 시험은 Game.TryCreate가 상태 데이터로 만든다.
+    // 빈 상태를 만드는 것은 서버 소유 값을 바꾸지 않으므로 공개다(바꾸는 길은 여전히 응답 하나). 장비 표가 없으면 보유 효과는 0이다.
+    public ServerOwnedState(EquipmentDatabase equipmentTable)
     {
         this.equipmentTable = equipmentTable;
         equipmentBonus = new DerivedProperty<EquipmentBonus>(ComputeBonus, equipment);

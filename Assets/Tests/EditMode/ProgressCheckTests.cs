@@ -380,11 +380,12 @@ public class ProgressCheckTests
     private string SaveFilePath => Path.Combine(kit.Folder, FakeServerDatabase.SaveFileName);
 
     [Test]
-    public void Rejected_AnswersWithTheLastKeptSave_AndKeepsNothing()
+    // 받지 않은 세이브는 거절 기록에만 남는다(8-20). 지금 세이브·기록·기준은 그대로다.
+    public void Rejected_AnswersWithTheLastKeptSave_AndOnlyRecordsTheRejection()
     {
         FakeGameServer server = kit.NewServer();
         Assert.IsTrue(Call(server, Upload("a", Save(gold: 10d))).accepted);
-        string before = JsonUtility.ToJson(server.CreateSaveSnapshot());
+        FakeServerSaveRecord before = server.CreateSaveSnapshot();
 
         ServerResponse rejected = Call(server, Upload("b", Save(gold: Impossible), baseNumber: 1));
 
@@ -394,7 +395,12 @@ public class ProgressCheckTests
         Assert.AreEqual(Json(Save(gold: 10d)), rejected.serverSaveJson, "마지막으로 받은 세이브 그대로");
         Assert.AreEqual(server.CreateSaveSnapshot().savedAt, rejected.serverSavedAt, "그것을 받은 서버 시각");
         Assert.IsTrue(rejected.hasState, "다른 응답처럼 서버 소유 상태가 실린다");
-        Assert.AreEqual(before, JsonUtility.ToJson(server.CreateSaveSnapshot()), "세이브·기록·기준 그대로");
+
+        FakeServerSaveRecord after = server.CreateSaveSnapshot();
+        Assert.AreEqual(1, after.rejected.Length);
+        Assert.AreEqual(Json(Save(gold: Impossible)), after.rejected[0].saveJson, "받지 않은 세이브 그대로");
+        after.rejected = before.rejected;
+        Assert.AreEqual(JsonUtility.ToJson(before), JsonUtility.ToJson(after), "세이브·기록·기준 그대로");
         Assert.AreEqual(ServerRejectReason.ProgressRejected, Call(server, Upload("b", Save(gold: Impossible), baseNumber: 1)).reason, "같은 ID는 같은 답");
     }
 
@@ -473,7 +479,8 @@ public class ProgressCheckTests
                     ",\"history\":[{\"saveNumber\":1,\"savedAt\":10,\"saveJson\":" + JsonConvert.ToString(save1) + "}]}";
 
         Assert.AreEqual(SaveReadStatus.Ok, FakeServerSaveFormat.TryRead(v1, out FakeServerSaveRecord read, out string error), error);
-        Assert.AreEqual(2, read.version);
+        Assert.AreEqual(FakeServerSaveFormat.CurrentVersion, read.version);
+        Assert.AreEqual(0, read.rejected.Length, "v3의 거절 기록은 빈 목록");
         Assert.AreEqual(2, read.saveNumber);
         Assert.IsTrue(read.hasSave);
         Assert.AreEqual(20, read.savedAt);
@@ -488,7 +495,35 @@ public class ProgressCheckTests
         Assert.IsFalse(server.IsBroken);
         Assert.IsTrue(Call(server, Upload("a", Save(gold: Impossible), baseNumber: 2)).accepted, "기준이 없으니 범위만 보고 받는다");
         Assert.AreEqual(Impossible, server.CreateSaveSnapshot().checkBase.maxEarnedGold, "받은 세이브로 기준이 생긴다");
-        Assert.AreEqual(2, JObject.Parse(File.ReadAllText(SaveFilePath))["version"].Value<int>(), "다음 쓰기는 v2");
+        Assert.AreEqual(FakeServerSaveFormat.CurrentVersion, JObject.Parse(File.ReadAllText(SaveFilePath))["version"].Value<int>(), "다음 쓰기는 지금 형식");
+    }
+
+    // v2 → v3(8-20): 거절한 세이브의 목록이 빈 목록으로 생긴다. v3은 그 목록과 항목의 모양을 요구한다.
+    [Test]
+    public void Format_V2_IsReadAsV3_WithNoRejectedSaves_AndV3RequiresTheList()
+    {
+        string v2 = V2Head + ",\"checkBase\":{" + GoodBase + "}}";
+        Assert.AreEqual(SaveReadStatus.Ok, FakeServerSaveFormat.TryRead(v2, out FakeServerSaveRecord read, out string error), error);
+        Assert.AreEqual(3, read.version);
+        Assert.AreEqual(0, read.rejected.Length);
+        Assert.AreEqual(1.5d, read.checkBase.maxEarnedGold, "앞 단계의 값은 그대로");
+
+        string v3Head = V2Head.Replace("\"version\":2", "\"version\":3") + ",\"checkBase\":{" + GoodBase + "}";
+        string entry = "{\"saveNumber\":1,\"savedAt\":5,\"saveJson\":" + JsonConvert.ToString(Json(Save(gold: 9d))) + "}";
+        Assert.AreEqual(SaveReadStatus.Ok, FakeServerSaveFormat.TryRead(v3Head + ",\"rejected\":[" + entry + "]}", out FakeServerSaveRecord ok, out error), error);
+        Assert.AreEqual(1, ok.rejected.Length);
+
+        string[] broken =
+        {
+            v3Head + "}",
+            v3Head + ",\"rejected\":1}",
+            v3Head + ",\"rejected\":[1]}",
+            v3Head + ",\"rejected\":[" + entry.Replace("\"savedAt\":5", "\"savedAt\":\"5\"") + "]}",
+            v3Head + ",\"rejected\":[" + entry.Replace("\"saveNumber\":1", "\"saveNumber\":-1") + "]}",
+            v3Head + ",\"rejected\":[" + string.Join(",", System.Linq.Enumerable.Repeat(entry, FakeServerSaveRecord.RejectedCapacity + 1)) + "]}",
+        };
+        foreach (string text in broken)
+            Assert.AreEqual(SaveReadStatus.Corrupt, FakeServerSaveFormat.TryRead(text, out _, out _), text);
     }
 
     private const string V2Head = "{\"version\":2,\"saveNumber\":0,\"hasSave\":false,\"savedAt\":0,\"saveJson\":\"\",\"history\":[]";
@@ -549,12 +584,6 @@ public class ProgressCheckTests
 
     // ── 끝에서 끝까지 ──
 
-    private static void Write(ISaveStorage storage, PlayerSaveData save)
-    {
-        IEnumerator routine = storage.Save(save);
-        while (routine.MoveNext()) { }
-    }
-
     private void RunUntil(ServerCommandService service, ServerSaveStorage storage, double until)
     {
         while (kit.Now < until)
@@ -566,32 +595,31 @@ public class ProgressCheckTests
     }
 
     [Test]
-    public void EndToEnd_ARejectedSave_IsArchivedOnTheDevice_AndTheServersSaveComesBack()
+    public void EndToEnd_ARejectedSave_IsKeptOnTheServer_AndTheServersSaveComesBack()
     {
         FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
         ServerCommandService service = kit.NewService(server, kit.NewState());
-        var restorer = new FakeProgressRestorer { Current = Save(gold: 10d) };
-        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d, new PlayerSaveData());
+        var progress = new FakeProgressAccess { Current = Save(gold: 10d) };
+        var storage = new ServerSaveStorage(service, progress, () => kit.Now, 30d, new PlayerSaveData(), false, 0);
         try
         {
-            Write(storage, Save(gold: 10d));
+            storage.Save(Save(gold: 10d));
             RunUntil(service, storage, 1d);
             Assert.AreEqual(1, storage.LastSavedNumber);
 
-            restorer.Current = Save(gold: Impossible);
-            Write(storage, Save(gold: Impossible));
+            progress.Current = Save(gold: Impossible);
+            storage.Save(Save(gold: Impossible));
             RunUntil(service, storage, 31d);
 
-            Assert.AreEqual(1, restorer.Restored.Count, "되돌렸다");
-            Assert.AreEqual(10d, restorer.Restored[0].gold, "서버가 마지막으로 받은 세이브로");
-            Assert.AreEqual(1, restorer.Notified);
+            Assert.AreEqual(1, progress.Restored.Count, "되돌렸다");
+            Assert.AreEqual(10d, progress.Restored[0].gold, "서버가 마지막으로 받은 세이브로");
+            Assert.AreEqual(1, progress.Notified);
             Assert.AreEqual(1, server.SavedNumber, "서버는 받지 않았다");
             Assert.IsFalse(storage.HasPending);
 
-            string[] archived = Directory.GetFiles(Path.Combine(kit.Folder, LocalFileSaveStorage.RejectedFolderName),
-                LocalFileSaveStorage.FileName, SearchOption.AllDirectories);
-            Assert.AreEqual(1, archived.Length, "기기에 보관했다");
-            Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(File.ReadAllText(archived[0]), out PlayerSaveData kept, out string error), error);
+            FakeServerSaveRecord record = server.CreateSaveSnapshot();
+            Assert.AreEqual(1, record.rejected.Length, "받지 않은 세이브는 서버의 계정 기록에 남는다(기기에는 세이브 폴더가 없다)");
+            Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(record.rejected[0].saveJson, out PlayerSaveData kept, out string error), error);
             Assert.AreEqual(Impossible, kept.gold, "되돌리기 전의 진행도");
         }
         finally
@@ -607,8 +635,8 @@ public class ProgressCheckTests
         FakeGameServer server = kit.NewServer();
         ServerCommandService service = kit.NewService(server, kit.NewState());
         Game game = NewGame(new PlayerSaveData());
-        var restorer = new FakeProgressRestorer();
-        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d, new PlayerSaveData());
+        var restorer = new FakeProgressAccess();
+        var storage = new ServerSaveStorage(service, restorer, () => kit.Now, 30d, new PlayerSaveData(), false, 0);
         var commands = new DevCommands(game, new DevBackupStore(Path.Combine(kit.Folder, "dev")), service, server, storage);
         try
         {

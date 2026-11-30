@@ -66,58 +66,28 @@
     "ko": "진행도를 불러오지 못했습니다"
   },
   {
+    "Key": 203,
+    "id": 203,
+    "key": "save_error.title_server",
+    "ko": "서버에 연결할 수 없습니다"
+  },
+  {
     "Key": 202,
     "id": 202,
     "key": "save_error.quit",
     "ko": "게임 종료"
   },
   {
-    "Key": 203,
-    "id": 203,
-    "key": "save_error.restore_backup",
-    "ko": "백업으로 복구"
-  },
-  {
-    "Key": 204,
-    "id": 204,
-    "key": "save_error.start_fresh",
-    "ko": "새로 시작"
-  },
-  {
-    "Key": 205,
-    "id": 205,
-    "key": "save_error.confirm_title",
-    "ko": "새로 시작할까요?"
-  },
-  {
-    "Key": 206,
-    "id": 206,
-    "key": "save_error.confirm_body",
-    "ko": "레벨, 골드, 업그레이드, 스킬, 스테이지가 처음부터 시작됩니다. 지금 세이브는 지우지 않고 세이브 폴더 안에 보관해 둡니다. 서버에 저장된 진행도가 있으면 그것으로 이어집니다. 보석과 장비는 서버에 있어 그대로입니다."
-  },
-  {
-    "Key": 207,
-    "id": 207,
-    "key": "save_error.confirm_start_fresh",
-    "ko": "새로 시작"
-  },
-  {
-    "Key": 208,
-    "id": 208,
-    "key": "save_error.back",
-    "ko": "돌아가기"
-  },
-  {
     "Key": 211,
     "id": 211,
     "key": "save_error.body.too_new",
-    "ko": "더 새로운 버전의 게임에서 저장된 세이브라 게임을 시작하지 않았습니다."
+    "ko": "더 새로운 버전의 게임에서 저장된 진행도라 게임을 시작하지 않았습니다."
   },
   {
     "Key": 212,
     "id": 212,
     "key": "save_error.body.read_failed",
-    "ko": "세이브 파일을 읽는 중 오류가 나서 게임을 시작하지 않았습니다."
+    "ko": "기기에 남은 옛 세이브 파일을 읽는 중 오류가 나서 게임을 시작하지 않았습니다."
   },
   {
     "Key": 213,
@@ -129,25 +99,19 @@
     "Key": 214,
     "id": 214,
     "key": "save_error.body.unreadable",
-    "ko": "세이브 파일을 읽을 수 없어 게임을 시작하지 않았습니다."
+    "ko": "서버에 저장된 진행도를 읽을 수 없어 게임을 시작하지 않았습니다."
   },
   {
-    "Key": 221,
-    "id": 221,
-    "key": "save_error.next.restore_or_fresh",
-    "ko": "직전 백업으로 되돌리거나 새로 시작할 수 있습니다."
+    "Key": 215,
+    "id": 215,
+    "key": "save_error.body.server_offline",
+    "ko": "서버에 연결하지 못해 게임을 시작하지 않았습니다."
   },
   {
-    "Key": 222,
-    "id": 222,
-    "key": "save_error.next.restore",
-    "ko": "직전 백업으로 되돌릴 수 있습니다."
-  },
-  {
-    "Key": 223,
-    "id": 223,
-    "key": "save_error.next.fresh_only",
-    "ko": "쓸 수 있는 백업이 없습니다. 새로 시작할 수 있습니다."
+    "Key": 216,
+    "id": 216,
+    "key": "save_error.body.server_unavailable",
+    "ko": "서버 점검 중이라 게임을 시작하지 않았습니다."
   },
   {
     "Key": 224,
@@ -162,46 +126,28 @@
     "ko": "앱을 업데이트한 뒤 다시 실행해 주세요."
   },
   {
-    "Key": 231,
-    "id": 231,
-    "key": "save_error.save.kept_either",
-    "ko": "어느 쪽이든 지금 세이브는 지우지 않고 보관해 둡니다."
-  },
-  {
-    "Key": 232,
-    "id": 232,
-    "key": "save_error.save.kept",
-    "ko": "지금 세이브는 지우지 않고 보관해 둡니다."
-  },
-  {
     "Key": 233,
     "id": 233,
     "key": "save_error.save.unchanged",
-    "ko": "세이브 파일은 바꾸지 않았습니다."
+    "ko": "저장된 진행도는 바꾸지 않았습니다."
   },
   {
     "Key": 241,
     "id": 241,
     "key": "save_error.reason.corrupt",
-    "ko": "세이브 파일이 손상되었습니다"
+    "ko": "저장된 진행도가 손상되었습니다"
   },
   {
     "Key": 242,
     "id": 242,
     "key": "save_error.reason.corrupt_detail",
-    "ko": "세이브 파일이 손상되었습니다: {0}"
-  },
-  {
-    "Key": 243,
-    "id": 243,
-    "key": "save_error.reason.backup_only",
-    "ko": "세이브 파일이 없고 직전 백업만 남아 있습니다(저장하는 도중 끊겼을 수 있습니다)"
+    "ko": "저장된 진행도가 손상되었습니다: {0}"
   },
   {
     "Key": 244,
     "id": 244,
     "key": "save_error.reason.too_new",
-    "ko": "더 새로운 버전의 게임에서 저장된 세이브입니다"
+    "ko": "더 새로운 버전의 게임에서 저장된 진행도입니다"
   },
   {
     "Key": 245,
@@ -224,8 +170,20 @@
   {
     "Key": 248,
     "id": 248,
-    "key": "save_error.reason.recovery_failed",
-    "ko": "{0} / 복구 실패: {1}"
+    "key": "save_error.reason.server_offline",
+    "ko": "연결 실패"
+  },
+  {
+    "Key": 249,
+    "id": 249,
+    "key": "save_error.reason.server_timeout",
+    "ko": "서버 응답 없음"
+  },
+  {
+    "Key": 250,
+    "id": 250,
+    "key": "save_error.reason.server_unavailable",
+    "ko": "서버 점검 중"
   },
   {
     "Key": 301,
@@ -621,18 +579,30 @@
     "Key": 1302,
     "id": 1302,
     "key": "progress_restored.message",
-    "ko": "진행도가 서버의 확인을 통과하지 못해 서버에 마지막으로 저장된 진행도로 되돌렸습니다. 되돌리기 전의 진행도는 기기에 보관해 두었습니다."
+    "ko": "진행도가 서버의 확인을 통과하지 못해 서버에 마지막으로 저장된 진행도로 되돌렸습니다. 되돌리기 전의 진행도는 서버에 기록해 두었습니다."
   },
   {
     "Key": 1303,
     "id": 1303,
-    "key": "progress_received.title",
-    "ko": "서버의 진행도를 받았습니다"
+    "key": "progress_other_device.title",
+    "ko": "다른 기기의 진행도로 이어 갑니다"
   },
   {
     "Key": 1304,
     "id": 1304,
-    "key": "progress_received.message",
-    "ko": "이 기기에는 처음 상태의 진행도만 있어 서버에 저장된 진행도로 이어 갑니다. 이 기기의 진행도는 기기에 보관해 두었습니다."
+    "key": "progress_other_device.message",
+    "ko": "이 계정은 다른 기기에서 더 진행되었습니다. 서버에 저장된 그 진행도로 이어 갑니다."
+  },
+  {
+    "Key": 1401,
+    "id": 1401,
+    "key": "legacy_save_unreadable.title",
+    "ko": "옛 세이브를 읽지 못했습니다"
+  },
+  {
+    "Key": 1402,
+    "id": 1402,
+    "key": "legacy_save_unreadable.message",
+    "ko": "기기에 남아 있던 옛 세이브 파일을 읽을 수 없어 기기 안에 옮겨 두고, 서버에 저장된 진행도로 시작했습니다. 서버에 진행도가 없으면 처음부터 시작합니다."
   }
 ]

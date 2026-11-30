@@ -12,6 +12,7 @@ public enum ServerRequestKind
     Gacha = 2,         // 뽑기(상품 id). 요청 하나 = 보석 차감 한 번
     ClaimFreeGems = 3, // 무료 보석 받기(서버 시각 기준)
     UploadSave = 4,    // 세이브(세이브 형식의 JSON)를 계정의 세이브로 보관한다(ServerSaveStorage가 뒤에서, docs/SERVER_DESIGN.md 8-17)
+    LoadAccount = 5,   // 계정 전부를 받는다: 서버 소유 상태 + 계정의 세이브(시작할 때 게임을 만들기 전에, 8-20)
 }
 
 public enum ServerRejectReason
@@ -79,8 +80,9 @@ public class ServerResponse
     public ServerRejectReason reason;    // 거절 이유(받으면 None)
     public GachaPullData[] pulls = new GachaPullData[0]; // 뽑기 결과(뽑은 순서)
     public long gemsReceived;            // 무료 보석으로 받은 양
-    public long saveNumber;              // 세이브를 받으면 서버가 보관한 그 세이브의 번호(계정마다 1부터, 받을 때마다 +1). 거절이면 지금 보관한 번호
-    // ProgressRejected·SaveConflict면 서버가 지금 보관한 세이브(세이브 형식 JSON)와 그것을 받은 서버 시각. 아니면 빈 글과 0
+    public long saveNumber;              // 세이브를 받으면 서버가 보관한 그 세이브의 번호(계정마다 1부터, 받을 때마다 +1). 거절·계정 받기면 지금 번호
+    // ProgressRejected·SaveConflict·LoadAccount면 서버가 지금 보관한 세이브(세이브 형식 JSON)와 그것을 받은 서버 시각.
+    // 아니면(또는 보관한 세이브가 없으면) 빈 글과 0
     public string serverSaveJson = "";
     public long serverSavedAt;
     // 바뀐 뒤의 전체 상태. 거절에도 실린다(캐시가 낡아 보석이 모자랐다면 실제 값으로 맞춘다).

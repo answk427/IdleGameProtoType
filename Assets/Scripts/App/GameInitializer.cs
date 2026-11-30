@@ -6,27 +6,24 @@ using UnityEngine.Serialization;
 //
 //   0. 데이터 한 벌(GameDataAssets → GameData + Presentation + 화면 글, docs/COMBAT_ARCHITECTURE.md 12절 D46).
 //      빠지면 개발 오류(콘솔 에러만)라 창 시스템도 만들지 않는다.
-//   1. 창 시스템 준비(UIRoot.Prepare: 화면 설정, 화면 글). 시작에 실패해도(2·3) 안내창을 띄울 수 있게 세이브보다 먼저 한다.
+//   1. 창 시스템 준비(UIRoot.Prepare: 화면 설정, 화면 글). 시작에 실패해도(3·4) 안내창을 띄울 수 있게 서버보다 먼저 한다.
 //      화면 글이 데이터 한 벌에 있어서 0 다음이다(docs/UI_DESIGN.md 10-11).
-//   2. 저장소를 만들고 세이브 로드. 저장소를 고르는 곳은 여기 한 곳이다(정적 스위치 없음). 읽기와 복구는 로컬 파일이고,
-//      시작한 뒤의 저장은 4에서 그 로컬을 감싼 세이브 저장소(로컬 + 서버 사본, docs/SERVER_DESIGN.md 8-17)가 한다
-//      이어서 서버 상태 캐시 로드(docs/SERVER_DESIGN.md 8-7 S4. 읽지 못하면 경고만 남기고 빈 상태: 캐시라서)
-//   3. 게임 생성(Game.TryCreate: 진행도 + 서버 소유 상태 + 전투 + 흐름)
-//      2·3에서 세이브를 지키려고 멈추면(읽지 못함, 저장된 스테이지가 데이터에 없음) 세이브 오류 창을 띄우고 사용자의 선택을 기다린다.
-//      고른 복구(백업으로 되돌리기, 새로 시작, 다시 시도)를 저장소에 시키고 2부터 다시 한다(docs/UI_DESIGN.md 10-8).
-//      씬을 다시 읽지 않는다: 1까지는 이미 성공했고, 실패한 2·3은 게임 쪽에 아무것도 만들지 않으므로 같은 자리에서 다시 할 수 있다.
+//   2. 서버(지금은 가짜 서버)와 명령 서비스, 빈 서버 소유 상태. 서버를 고르는 곳은 여기 한 곳이다(정적 스위치 없음).
+//   3. 서버에서 계정 받기(LoadAccount: 서버 소유 상태 + 계정의 세이브, docs/SERVER_DESIGN.md 8-20). 세이브는 서버에만 있다.
+//      기다리는 동안 입력을 막고(스피너) 프레임마다 명령 서비스를 돌린다. 기기에 옛 세이브 파일이 남아 있으면 함께 보고 무엇으로 시작할지
+//      정한다(StartPlan: 한 번 서버로 옮긴다).
+//   4. 게임 생성(Game.TryCreate: 진행도 + 3에서 받은 서버 소유 상태 + 전투 + 흐름)
+//      3·4에서 멈추면(서버에 닿지 못함, 서버의 세이브를 쓸 수 없음, 저장된 스테이지가 데이터에 없음) 시작 오류 창을 띄우고 사용자의 선택을
+//      기다린다. 다시 시도면 3부터 다시 한다(docs/UI_DESIGN.md 10-8). 씬을 다시 읽지 않는다: 2까지는 이미 성공했고, 실패한 3·4는
+//      게임 쪽에 아무것도 만들지 않으므로 같은 자리에서 다시 할 수 있다.
 //      (개발자 도구는 플레이 시작의 첫 씬 로드 때 한 번만 붙는다: 씬을 다시 읽으면 붙지 않는다.)
-//   4. 서버(지금은 가짜 서버)와 명령 서비스, 세이브 저장소(로컬 + 서버 사본). 서버를 고르는 곳도 여기 한 곳이다. 게임을 만든 뒤에만 만든다
-//   5. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다(명령 서비스의 Tick도)
-//   6. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
-//   7. 서버 상태 조회(뒤에서. 캐시로 바로 시작하고 응답이 오면 서버 값으로 맞춘다)와 세이브 올리기(지난 실행의 마지막 올리기가 끊겼을 수 있다)
+//   5. 세이브 저장소(서버에 올리기만). 시작한 진행도가 서버에 없으면(새 계정, 옛 파일에서 이어 감) 곧 올린다
+//   6. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다(명령 서비스의 Tick도)
+//   7. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
 //
-// 실패는 게임을 만들기 전에 판정한다. 세이브를 지키려고 멈추는 경우(2, 3)는 사용자에게 안내하고, 참조·데이터 누락은
-// 개발 오류라 콘솔 에러만 낸다. 어느 쪽이든 게임이 없으므로 저장 경로(종료·일시정지 저장 포함)가 아무것도 쓰지 않아
-// 세이브 파일이 그대로 남는다. 세이브 파일을 바꾸는 것은 사용자가 고른 복구뿐이고, 저장소가 먼저 보관한다.
-//
-// 세이브가 정상이면 Start 안에서 기다리는 일 없이 끝까지 돈다. 복구를 거치면 4부터는 창의 버튼을 누른 그 호출 안에서 돈다
-// (창의 결과는 기다리던 코드를 Set 안에서 바로 잇는다, AwaitableSignal).
+// 실패는 게임을 만들기 전에 판정한다. 진행도를 지키려고 멈추는 경우(3, 4)는 사용자에게 안내하고, 참조·데이터 누락은
+// 개발 오류라 콘솔 에러만 낸다. 어느 쪽이든 게임이 없으므로 저장 경로(종료·일시정지 저장 포함)가 아무것도 올리지 않아
+// 서버의 세이브가 그대로 남는다.
 //
 // Awake가 아니라 Start에서 하는 이유: 각 객체의 Awake(자기 자신 초기화, PlayAreaBounds 계산 등)가
 // 모두 끝난 뒤에 연결해야 하기 때문이다. "Awake = 자기 자신, Start = 다른 객체와 연결", DefaultExecutionOrder로 다른 Start보다 먼저 돈다.
@@ -72,11 +69,14 @@ public class GameInitializer : MonoBehaviour
     public IServerCommands ServerCommands { get; private set; }
     // 가짜 서버(관리 명령: 개발자 도구가 쓴다). 진짜 서버로 바꾸면 null이다.
     public FakeGameServer FakeServer { get; private set; }
-    // 세이브 저장소(로컬 + 서버 사본). 개발자 도구의 상태 줄이 서버 사본의 번호를 본다. 시작에 성공해야 생긴다.
+    // 세이브 저장소(서버에 올리기). 개발자 도구의 상태 줄이 기준 번호를 본다. 시작에 성공해야 생긴다.
     public ServerSaveStorage SaveStorage { get; private set; }
 
     // 조립이 끝났을 때 한 번 알린다. 시작에 실패하면 알리지 않는다.
     public event System.Action<GameInitializer> Initialized;
+
+    // 시작에 성공하기 전까지 이 조립 지점이 쥔 명령 서비스(시작하면 실행기가 쥐고 끝낸다).
+    private ServerCommandService startingCommands;
 
     private async void Start()
     {
@@ -112,117 +112,153 @@ public class GameInitializer : MonoBehaviour
         playArea.Refresh();
         uiRoot.LayoutChanged += playArea.Refresh;
 
-        // 세이브 읽기와 복구는 로컬 파일이다. 게임이 시작한 뒤에는 이것을 감싼 세이브 저장소(서버 사본)가 쓴다(StartGame).
-        ISaveStorage storage = new LocalFileSaveStorage();
-        var serverCache = new ServerStateCache();
+        // 에디터의 검증용 세이브 프로필(가짜 서버 DB와 옛 세이브 파일의 폴더). 검증 절차가 이 경고를 보고 진짜 세이브를 건드리지 않는지 확인한다.
+        if (!SaveProfile.IsDefault)
+            Debug.LogWarning($"[Save] 검증용 프로필 '{SaveProfile.ActiveName}' 사용 중: {SaveProfile.SaveDirectory}");
 
-        // 세이브를 지키려고 멈추면 사용자가 고른 복구를 저장소에 시키고 다시 읽는다. 사용자가 고를 때마다 한 번씩 돈다.
+        // 통신의 시간은 실제 시간(단조)이다: 배속·게임 정지와 무관하게 명령의 시간 제한이 흐른다.
+        System.Func<double> realtime = () => Time.realtimeSinceStartupAsDouble;
+        ServerCommandService serverCommands = CreateServer(data, tables, realtime, out FakeGameServer fakeServer, out ServerOwnedState serverState);
+        startingCommands = serverCommands;
+        var legacy = new LegacyLocalSave();
+
+        // 받고 → 정하고 → 만든다. 멈추면 시작 오류 창의 선택(다시 시도)마다 한 번씩 돈다.
         Game game;
-        PlayerSaveData loadedSave;
-        string recoveryError = null;
-        while ((game = TryCreateGame(data, storage, serverCache, out loadedSave, out SaveErrorArgs failure)) == null)
+        StartPlan plan;
+        long serverNumber;
+        while (true)
         {
+            ServerCall<AccountSnapshot> call = serverCommands.LoadAccount();
+            using (uiRoot.InputBlocker.Acquire("서버에서 계정 받기"))
+            {
+                while (!call.IsCompleted)
+                {
+                    await Awaitable.NextFrameAsync();
+                    if (this == null) return; // 화면이 사라졌다(플레이 종료)
+                    serverCommands.Tick();
+                }
+            }
+
+            SaveErrorArgs failure = TryCreateGame(data, serverState, legacy, call.Result, out game, out plan, out serverNumber);
+            if (game != null) break;
             if (failure == null) return; // 개발 오류(콘솔 에러만)
 
-            if (recoveryError != null) failure = failure.WithRecoveryError(recoveryError);
             WindowResult<SaveRecovery> answer = await uiRoot.ShowSaveError(failure);
-            // 창을 띄우지 못했거나(로그 있음) 화면이 사라졌다(플레이 종료): 시작하지 않는다. 세이브는 그대로다.
+            // 창을 띄우지 못했거나(로그 있음) 화면이 사라졌다(플레이 종료): 시작하지 않는다. 서버의 세이브는 그대로다.
             if (answer.Status != WindowStatus.Closed || this == null) return;
-
-            recoveryError = TryRecover(storage, answer.Value);
         }
 
-        StartGame(game, data, tables, presentation, storage, serverCache, loadedSave);
+        startingCommands = null;
+        StartGame(game, data, presentation, plan, serverNumber, legacy, fakeServer, serverCommands, realtime);
     }
 
-    // 세이브를 읽고 게임을 만든다. 세이브를 지키려고 멈추면 null과 창의 인자(failure), 개발 오류면 null과 null.
-    // loadedSave: 읽은 세이브(세이브 저장소가 서버 세이브 번호의 처음 값과 "이 기기가 올린 것인가"의 비교에 쓴다, docs/SERVER_DESIGN.md 8-19).
-    private Game TryCreateGame(GameData data, ISaveStorage storage, ServerStateCache serverCache, out PlayerSaveData loadedSave, out SaveErrorArgs failure)
+    // 2. 서버. 진짜 서버로 바꿀 때 이 한 줄(IGameServer 구현)만 바뀐다. 가짜 서버의 DB는 세이브 폴더(검증용 프로필을 따른다)에 있고,
+    // 서버의 표는 클라이언트와 같은 데이터 한 벌이다(진짜 서버라면 서버의 표). 경제 규칙(처음 지급, 무료 보석)은 그 안의 서버 전용 표라
+    // 여기서 가짜 서버에만 넘긴다(GameData에는 없다, docs/CONFIG_DESIGN.md). 진행도 검사(세이브를 받기 전, 8-18)의 상한도 그 표다.
+    // 뽑기 시드는 실행마다 다르다. 서버 소유 상태는 게임보다 먼저 만든다: 명령 서비스가 계정 받기의 응답으로 채우고, 게임은 그것을 받는다(8-20).
+    private ServerCommandService CreateServer(GameData data, GameTables tables, System.Func<double> realtime, out FakeGameServer fakeServer,
+        out ServerOwnedState serverState)
     {
-        failure = null;
-        loadedSave = null;
-        SaveLoadResult loaded;
+        fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
+            FakeServerRules.From(tables.ServerRules.Settings), new ProgressCheck(data, ProgressCheckRules.From(tables.ServerRules.Settings)),
+            fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
+        serverState = new ServerOwnedState(data.Equipment);
+        return new ServerCommandService(fakeServer, serverState, clientSettings.Network, realtime);
+    }
+
+    // 계정 받기의 결과로 무엇으로 시작할지 정하고 게임을 만든다. 멈추면 게임 없이 창의 인자, 개발 오류면 게임 없이 null.
+    private SaveErrorArgs TryCreateGame(GameData data, ServerOwnedState serverState, LegacyLocalSave legacy, CommandResult<AccountSnapshot> result,
+        out Game game, out StartPlan plan, out long serverNumber)
+    {
+        game = null;
+        plan = null;
+        serverNumber = 0;
+        SaveRecovery[] retry = { SaveRecovery.Retry };
+
+        if (!result.IsSuccess)
+        {
+            SaveProblem problem;
+            if (result.Status == CommandStatus.Timeout) problem = SaveProblem.ServerTimeout;
+            else if (result.Status == CommandStatus.Rejected && result.Reason == ServerRejectReason.Unavailable) problem = SaveProblem.ServerUnavailable;
+            else if (result.Status == CommandStatus.Rejected)
+            {
+                // 계정 받기는 판정할 것이 없다(읽기). 다른 거절은 코드 오류다. 다시 시도는 둔다(서버가 바뀌었을 수 있다).
+                Debug.LogError($"[GameInitializer] 서버가 계정 받기를 거절했습니다({result.Reason}).");
+                problem = SaveProblem.ServerUnavailable;
+            }
+            else problem = SaveProblem.ServerOffline;
+            Debug.LogWarning($"[GameInitializer] 서버에서 계정을 받지 못해 게임을 시작하지 않습니다: {result}");
+            return SaveErrorArgs.LoadFailed(problem, null, retry);
+        }
+
+        AccountSnapshot account = result.Value;
+        if (account.SaveNumber < 0)
+        {
+            Debug.LogError($"[GameInitializer] 서버가 쓸 수 없는 세이브 번호({account.SaveNumber})를 줬습니다.");
+            return SaveErrorArgs.LoadFailed(SaveProblem.Corrupt, $"saveNumber {account.SaveNumber}", retry);
+        }
+
+        LegacyRead old;
         try
         {
-            loaded = storage.Load();
+            old = legacy.Read();
         }
         catch (System.Exception e)
         {
-            // 저장소는 실패를 결과로 돌려준다(ISaveStorage). 여기에 오는 예외는 저장소의 결함이다. 그래도 새 데이터로 대신하지 않고,
-            // 아무것도 바꾸지 않는 다시 읽기만 고를 수 있다. 메시지에 경로가 있을 수 있어 창에는 형식 이름만 낸다.
-            Debug.LogError($"[GameInitializer] 세이브를 읽다가 예외가 나서 게임을 시작하지 않습니다(원본 보존).\n{e}");
-            failure = SaveErrorArgs.LoadFailed(SaveProblem.ReadFailed, e.GetType().Name, new[] { SaveRecovery.Retry });
-            return null;
+            // 읽기는 실패를 결과로 돌려준다. 여기에 오는 예외는 결함이다. 그래도 옮기지 않고 다시 시도만 준다. 메시지에 경로가 있을 수 있다.
+            Debug.LogError($"[GameInitializer] 옛 세이브 파일을 읽다가 예외가 났습니다(파일 그대로).\n{e}");
+            return SaveErrorArgs.LoadFailed(SaveProblem.ReadFailed, e.GetType().Name, retry);
         }
 
-        if (!loaded.Succeeded)
+        plan = StartPlan.Decide(account, old);
+        if (plan.Problem.HasValue)
         {
-            // 새 데이터로 대신 시작하지 않는다. 게임이 없으면 저장 경로(종료 저장 포함)가 아무것도 쓰지 않으므로 원본이 그대로 남는다.
-            Debug.LogError($"[GameInitializer] 세이브를 읽지 못해 게임을 시작하지 않습니다(원본 보존): {loaded.Problem} {loaded.Detail}");
-            failure = SaveErrorArgs.LoadFailed(loaded.Problem, loaded.Detail, loaded.Recoveries);
-            return null;
+            Debug.LogError($"[GameInitializer] 시작할 진행도를 정하지 못해 게임을 시작하지 않습니다(서버의 세이브·옛 파일 그대로): {plan.Problem} {plan.Detail}");
+            return SaveErrorArgs.LoadFailed(plan.Problem.Value, plan.Detail, plan.CanRetry ? retry : new SaveRecovery[0]);
         }
 
-        // 서버 상태 캐시: 지난 실행의 마지막 서버 상태로 바로 시작한다(보유 효과가 오프라인에서도 같다). 서버 응답이 오면 서버 값으로 바뀐다.
-        ServerStateData cachedServerState = serverCache.Load();
-
-        GameStart start = Game.TryCreate(data, loaded.Data, cachedServerState, new GameOptions(characterId));
+        GameStart start = Game.TryCreate(data, plan.Save, serverState, new GameOptions(characterId));
         switch (start.Error)
         {
             case GameStartError.StageMissing:
                 Debug.LogError($"[GameInitializer] 저장된 스테이지 {start.SavedStageNumber}가 StageDatabase에 없어 게임을 시작하지 않습니다(세이브 보존).");
-                failure = SaveErrorArgs.StageMissing(start.SavedStageNumber);
-                return null;
+                return SaveErrorArgs.StageMissing(start.SavedStageNumber);
             case GameStartError.CharacterMissing:
                 Debug.LogError($"[GameInitializer] 캐릭터 표에 id {characterId}가 없거나 그 행동 시간표가 연결되지 않았습니다.");
                 return null;
         }
-        loadedSave = loaded.Data;
-        return start.Game;
+
+        game = start.Game;
+        serverNumber = account.SaveNumber;
+        return null;
     }
 
-    // 사용자가 고른 복구를 저장소에 시킨다. 실패하면 그 이유(경로 없음, 창의 이유 줄에 더한다). 다음 읽기가 지금 상태를 다시 보인다.
-    private static string TryRecover(ISaveStorage storage, SaveRecovery recovery)
-    {
-        try
-        {
-            if (storage.TryRecover(recovery, out string error)) return null;
-
-            Debug.LogError($"[GameInitializer] 세이브 복구({recovery})에 실패했습니다: {error}");
-            return error;
-        }
-        catch (System.Exception e)
-        {
-            // 저장소의 결함. 무엇이 바뀌었는지는 다음 읽기가 보인다.
-            Debug.LogError($"[GameInitializer] 세이브 복구({recovery}) 중 예외가 났습니다.\n{e}");
-            return e.GetType().Name;
-        }
-    }
-
-    // 4~7. 게임이 만들어진 뒤에만, 한 번.
-    private void StartGame(Game game, GameData data, GameTables tables, Presentation presentation, ISaveStorage storage, ServerStateCache serverCache,
-        PlayerSaveData loadedSave)
+    // 5~7. 게임이 만들어진 뒤에만, 한 번.
+    private void StartGame(Game game, GameData data, Presentation presentation, StartPlan plan, long serverNumber, LegacyLocalSave legacy,
+        FakeGameServer fakeServer, ServerCommandService serverCommands, System.Func<double> realtime)
     {
 #if UNITY_EDITOR
         // 플레이 중에 튜닝 덮어쓰기가 바뀌면 진행도의 파생 상태(전투 능력치, 필요 경험치, 레드닷 조건, 해금)를 다시 계산한다.
         DataTuning.Changed += game.RecomputeFromData;
 #endif
 
-        // 서버. 진짜 서버로 바꿀 때 이 한 줄(IGameServer 구현)만 바뀐다. 가짜 서버의 DB는 세이브 폴더(검증용 프로필을 따른다)에 있고,
-        // 서버의 표는 클라이언트와 같은 데이터 한 벌이다(진짜 서버라면 서버의 표). 경제 규칙(처음 지급, 무료 보석)은 그 안의 서버 전용 표라
-        // 여기서 가짜 서버에만 넘긴다(GameData에는 없다, docs/CONFIG_DESIGN.md). 진행도 검사(세이브를 받기 전, 8-18)의 상한도 그 표다.
-        // 뽑기 시드는 실행마다 다르다.
-        // 통신의 시간은 실제 시간(단조)이다: 배속·게임 정지와 무관하게 명령의 시간 제한이 흐른다.
-        System.Func<double> realtime = () => Time.realtimeSinceStartupAsDouble;
-        var fakeServer = new FakeGameServer(new FakeServerDatabase(() => SaveProfile.SaveDirectory), data.Equipment, data.Gacha,
-            FakeServerRules.From(tables.ServerRules.Settings), new ProgressCheck(data, ProgressCheckRules.From(tables.ServerRules.Settings)),
-            fakeServerSettings.Network, new SystemClock(), realtime, System.Guid.NewGuid().GetHashCode());
-        var serverCommands = new ServerCommandService(fakeServer, game.Server, clientSettings.Network, realtime);
-        // 세이브: 로컬에 바로 쓰고 서버 사본은 간격마다 묶어서 올린다(docs/SERVER_DESIGN.md 8-17). 실행기는 이 저장소에 쓴다.
-        // 서버가 진행도를 받지 않거나(8-18) 서버의 진행도를 받을 때(8-19) 저장소가 게임의 진행도 교체와 UI의 안내로 바꾼다.
-        // 기준 번호(이어진 서버 세이브의 번호)는 읽은 세이브에서 시작한다.
-        var saveStorage = new ServerSaveStorage(storage, serverCommands, new GameProgressRestorer(game, uiRoot), realtime,
-            clientSettings.SaveUpload.IntervalSeconds, loadedSave);
+        // 세이브: 서버에만 올린다(docs/SERVER_DESIGN.md 8-20). 저장 계기마다 바로, 간격마다 바뀌었으면. 실행기는 이 저장소에 쓴다.
+        // 서버가 진행도를 받지 않거나(8-18) 다른 기기가 진행했으면(8-20) 저장소가 게임의 진행도 교체와 UI의 안내로 바꾼다.
+        var saveStorage = new ServerSaveStorage(serverCommands, new GameProgressAccess(game, uiRoot), realtime,
+            clientSettings.SaveUpload.IntervalSeconds, plan.Save, plan.ServerHasStart, serverNumber);
+
+        // 옛 세이브 파일(8-20): 서버로 시작했으면 바로, 그 파일에서 이어 갔으면 서버가 받은 뒤에 옮긴다(받기 전에 꺼지면 다음 시작이 다시 한다).
+        if (plan.Retire == LegacyRetire.Now) legacy.TryRetire(out _);
+        else if (plan.Retire == LegacyRetire.AfterAccepted)
+        {
+            System.Action<long> retire = null;
+            retire = acceptedNumber =>
+            {
+                saveStorage.Accepted -= retire;
+                legacy.TryRetire(out _);
+            };
+            saveStorage.Accepted += retire;
+        }
 
         // 뷰와 UI가 게임을 구독한다. 흐름을 시작하기 전에 잇는다(첫 사건부터 받는다).
         runner.View.Bind(game, presentation, pools, playArea);
@@ -230,14 +266,12 @@ public class GameInitializer : MonoBehaviour
         cameraRig.Bind(game.World, runner.View.Views);
         background.Bind(game.Flow.CurrentStageNumber, presentation);
         uiRoot.BindGame(game, presentation, serverCommands);
-        runner.Run(game, saveStorage, serverCommands, serverCache);
+        runner.Run(game, saveStorage, serverCommands);
 
         game.Begin();
-        // 서버 소유 상태를 다시 받는다(3장 복구 규칙: 앱이 꺼졌거나 응답이 사라졌어도 서버가 기준이라 이것으로 맞는다, S8).
-        serverCommands.RefreshState();
-        // 지금 진행도를 서버 사본으로 올린다(다음 프레임). 지난 실행의 마지막 올리기가 끊겼어도 이것으로 맞고, 서버 세이브와 맞추는 확인도 된다
-        // (서버에 이 기기가 모르는 세이브가 있으면 충돌로 알린다, 8-19).
-        saveStorage.RequestUpload(game.CreateSaveData());
+        // 시작한 진행도가 서버에 없으면(새 계정, 옛 파일에서 이어 감) 곧(다음 프레임) 올린다.
+        if (!plan.ServerHasStart) saveStorage.RequestUpload(game.CreateSaveData());
+        if (plan.LegacyUnreadable) uiRoot.ShowLegacySaveUnreadable();
 
         Game = game;
         ServerCommands = serverCommands;
@@ -249,6 +283,7 @@ public class GameInitializer : MonoBehaviour
     private void OnDestroy()
     {
         if (uiRoot != null && playArea != null) uiRoot.LayoutChanged -= playArea.Refresh;
+        startingCommands?.Dispose(); // 시작하지 못했다(시작했으면 실행기가 끝낸다)
 #if UNITY_EDITOR
         if (Game != null) DataTuning.Changed -= Game.RecomputeFromData;
 #endif

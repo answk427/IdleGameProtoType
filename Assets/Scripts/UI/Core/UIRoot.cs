@@ -181,8 +181,11 @@ public class UIRoot : MonoBehaviour
     // 서버가 진행도를 받지 않아 서버에 마지막으로 저장된 진행도로 되돌렸다는 안내(docs/SERVER_DESIGN.md 8-18).
     public void ShowProgressRestored() => ShowNotice(TextKeys.ProgressRestored.Title, TextKeys.ProgressRestored.Message);
 
-    // 이 기기는 처음 상태이고 서버에 진행도가 있어 그것을 받았다는 안내(docs/SERVER_DESIGN.md 8-19).
-    public void ShowProgressReceived() => ShowNotice(TextKeys.ProgressReceived.Title, TextKeys.ProgressReceived.Message);
+    // 서버에 다른 기기가 진행한 세이브가 있어 그것으로 이어 간다는 안내(docs/SERVER_DESIGN.md 8-20).
+    public void ShowProgressFromOtherDevice() => ShowNotice(TextKeys.ProgressOtherDevice.Title, TextKeys.ProgressOtherDevice.Message);
+
+    // 기기에 남은 옛 세이브 파일을 읽지 못해 옮겨 두고 서버의 진행도(없으면 처음)로 시작했다는 안내(docs/SERVER_DESIGN.md 8-20).
+    public void ShowLegacySaveUnreadable() => ShowNotice(TextKeys.LegacySaveUnreadable.Title, TextKeys.LegacySaveUnreadable.Message);
 
     // 버튼 하나인 안내, 답은 쓰지 않는다. 다른 확인창이 떠 있으면(종료 확인 등) 열리지 않는다(DialogService가 경고). 알릴 일은 이미 끝났다.
     // 예외는 여기서 로그로 바꾸므로 async void로 시작해도 새지 않는다.

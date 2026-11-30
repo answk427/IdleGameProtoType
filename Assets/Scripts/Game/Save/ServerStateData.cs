@@ -1,6 +1,6 @@
 using System;
 
-// 서버 소유 상태의 저장 모양(docs/SERVER_DESIGN.md 8-4). 서버 응답, 서버 상태 캐시(server_cache.json), 가짜 서버 DB(fake_server.json)가
+// 서버 소유 상태의 저장 모양(docs/SERVER_DESIGN.md 8-4). 서버 응답, 가짜 서버 DB(fake_server.json)가
 // 같은 모양이다. JSON과 오가는 길(버전, 검사)은 ServerStateFormat 하나다.
 // 바깥에 보이는 상태는 ServerOwnedState(반응형)이고, 이것은 경계를 넘는 사본이다(받으면 복사해 쥐고, 줄 때는 사본을 준다, D49).
 // 필드 이름이 JSON 키다(JsonUtility). 이름을 바꾸면 형식 버전을 올린다(CLAUDE.md "저장 시스템" ⚠️와 같다).

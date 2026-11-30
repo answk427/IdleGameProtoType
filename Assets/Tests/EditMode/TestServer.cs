@@ -144,6 +144,8 @@ public sealed class CountingServer : IGameServer
     }
 
     public void Pump() => inner.Pump();
+
+    public void Flush() => inner.Flush();
 }
 
 // 시험이 응답을 손으로 내는 서버(순서가 바뀐 응답 등). 받은 요청과 콜백을 쥐고 있다가 Deliver로 낸다.
@@ -170,6 +172,9 @@ public sealed class ScriptedServer : IGameServer
         due.Clear();
         foreach (Action a in now) a();
     }
+
+    // 손으로 내는 서버라 닿게 할 것이 없다(낼 응답은 Deliver가 정한다). 이미 정한 것은 낸다.
+    public void Flush() => Pump();
 
     public static ServerResponse StateResponse(long revision, long gems, params (int id, long count)[] equipment)
     {

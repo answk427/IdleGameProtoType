@@ -120,10 +120,14 @@ public sealed class FakeGameServer : IGameServer
         Enqueue(new Pending(sentAt + latency * 0.5d, PendingKind.Arrive, copy, onResponse, onFailed, sentAt + latency, responseLost));
     }
 
-    public void Pump()
+    public void Pump() => Run(realtime());
+
+    // 일시정지·종료 직전(8-20): 쌓인 것을 시각과 상관없이 모두 처리한다(도착 → 처리 → 응답 순서는 그대로, 사라질 응답은 사라진다).
+    public void Flush() => Run(double.PositiveInfinity);
+
+    private void Run(double until)
     {
-        double now = realtime();
-        while (queue.Count > 0 && queue[0].Time <= now)
+        while (queue.Count > 0 && queue[0].Time <= until)
         {
             Pending next = queue[0];
             queue.RemoveAt(0);
@@ -249,6 +253,16 @@ public sealed class FakeGameServer : IGameServer
             case ServerRequestKind.UploadSave:
                 response = HandleUploadSave(request);
                 break;
+            case ServerRequestKind.LoadAccount:
+                // 계정 전부: 상태 + 지금 세이브(없으면 빈 글, 번호는 지금 번호: 초기화 뒤에도 이어 센다).
+                response = Accept(request, state);
+                response.saveNumber = saveRecord.saveNumber;
+                if (saveRecord.hasSave)
+                {
+                    response.serverSaveJson = saveRecord.saveJson;
+                    response.serverSavedAt = saveRecord.savedAt;
+                }
+                break;
             default:
                 response = Reject(request, ServerRejectReason.RequestMismatch, withState: true);
                 break;
@@ -341,6 +355,14 @@ public sealed class FakeGameServer : IGameServer
         if (rejection != null)
         {
             GameLog.Warning($"[FakeGameServer] 진행도가 검사를 통과하지 못해 받지 않았습니다: {rejection}");
+            // 받지 않은 세이브는 계정 기록에 남긴다(8-20: 문의 때 살릴 재료는 서버가 갖는다). 남기지 못하면 판정하지 않는다(ServerError, 다시 해 본다).
+            FakeServerSaveRecord withRejected = saveRecord.Reject(request.saveJson, request.baseSaveNumber, now);
+            if (!database.TrySaveSave(withRejected, out string rejectError))
+            {
+                GameLog.Error($"[FakeGameServer] 받지 않은 세이브를 남기지 못해 판정하지 않았습니다: {rejectError}");
+                return CommitFailed(request, rejectError);
+            }
+            saveRecord = withRejected;
             if (!saveRecord.hasSave) return Reject(request, ServerRejectReason.InvalidSave, withState: true); // 되돌릴 세이브가 없다
             return WithServerSave(Reject(request, ServerRejectReason.ProgressRejected, withState: true));
         }

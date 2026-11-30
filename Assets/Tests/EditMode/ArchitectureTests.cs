@@ -176,7 +176,9 @@ public class ArchitectureTests
         var violations = new List<string>();
         foreach (Type type in ProgressSurfaces)
         {
-            if (type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0)
+            // 서버 소유 상태는 예외다(docs/SERVER_DESIGN.md 8-20): 조립 지점이 게임보다 먼저 빈 상태를 만들어 명령 서비스가 계정 받기로 채운다.
+            // 빈 상태를 만드는 것으로는 값을 바꿀 수 없다(채우는 길은 응답 하나: 아래의 ApplyCache·ApplyResponse가 공개가 아님을 본다).
+            if (type != typeof(ServerOwnedState) && type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0)
                 violations.Add($"{type.Name}: 공개 생성자(만드는 길은 Game.TryCreate 하나)");
 
             foreach (MethodInfo method in type.GetMethods(PublicDeclared))

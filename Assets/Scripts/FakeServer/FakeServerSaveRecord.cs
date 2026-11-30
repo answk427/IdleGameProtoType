@@ -11,10 +11,13 @@ using UnityEngine;
 // - 기록: 새 세이브를 받을 때 그 앞의 세이브를 앞쪽에 넣고 HistoryCapacity개까지 둔다. 로컬 세이브가 깨져 새로 시작한 진행도가
 //   서버 세이브를 덮어도 그 앞의 진행도가 서버에 남는다(받아오기 단계의 "서버 세이브로 복구"와 문의 대응의 재료).
 // - 검사 기준(v2, 8-18): 받은 세이브 가운데 가장 높았던 번 골드·번 경험치와 그 시각, 닿은 가장 높은 스테이지(ProgressCheck가 정한다).
+// - 거절한 세이브(v3, 8-20): 진행도 검사에서 받지 않은 세이브를 최근 RejectedCapacity개 남긴다(최근이 앞). 세이브는 서버에만 있어서
+//   문의 때 살릴 재료를 기기가 아니라 서버(운영)가 갖는다. 항목의 번호는 그 세이브가 이어졌다고 한 기준 번호다.
 [Serializable]
 public class FakeServerSaveRecord
 {
     public const int HistoryCapacity = 5;
+    public const int RejectedCapacity = 5;
 
     public int version = FakeServerSaveFormat.CurrentVersion;
     public long saveNumber;       // 마지막으로 받은 세이브의 번호(0 = 받은 적 없음)
@@ -23,13 +26,32 @@ public class FakeServerSaveRecord
     public string saveJson = "";  // 받은 세이브(세이브 형식 JSON)
     public FakeServerSaveEntry[] history = new FakeServerSaveEntry[0]; // 앞의 세이브들(최근이 앞)
     public FakeServerCheckBase checkBase = new FakeServerCheckBase();  // 이상치 검사의 기준(v2부터)
+    public FakeServerSaveEntry[] rejected = new FakeServerSaveEntry[0]; // 진행도 검사에서 받지 않은 세이브(v3부터, 최근이 앞)
 
     public FakeServerSaveRecord Clone()
     {
         var copy = (FakeServerSaveRecord)MemberwiseClone();
         copy.checkBase = checkBase?.Clone();
-        copy.history = new FakeServerSaveEntry[history != null ? history.Length : 0];
-        for (int i = 0; i < copy.history.Length; i++) copy.history[i] = history[i]?.Clone();
+        copy.history = CloneEntries(history);
+        copy.rejected = CloneEntries(rejected);
+        return copy;
+    }
+
+    // 거절한 세이브를 남긴 뒤의 기록(이 객체는 바꾸지 않는다). 지금 세이브·번호·기록·기준은 그대로다.
+    public FakeServerSaveRecord Reject(string json, long baseSaveNumber, long serverTime)
+    {
+        FakeServerSaveRecord next = Clone();
+        var list = new List<FakeServerSaveEntry> { new FakeServerSaveEntry(baseSaveNumber, serverTime, json) };
+        list.AddRange(next.rejected);
+        if (list.Count > RejectedCapacity) list.RemoveRange(RejectedCapacity, list.Count - RejectedCapacity);
+        next.rejected = list.ToArray();
+        return next;
+    }
+
+    private static FakeServerSaveEntry[] CloneEntries(FakeServerSaveEntry[] entries)
+    {
+        var copy = new FakeServerSaveEntry[entries != null ? entries.Length : 0];
+        for (int i = 0; i < copy.Length; i++) copy[i] = entries[i]?.Clone();
         return copy;
     }
 
@@ -89,9 +111,10 @@ public class FakeServerSaveEntry
 // 거부 → 그 버전의 모양 → 한 단계씩 변환 → 객체 → 값. 쓰기는 값 검사를 통과한 것만, 현재 버전으로.
 //   v1(S1a): 세이브, 번호, 시각, 기록
 //   v2(S1b): + 검사 기준(checkBase). v1 → v2는 "기준 없음"(다음 세이브를 범위만 보고 받는다: 옛 기록에는 기준을 만들 재료가 없다)
+//   v3(8-20): + 거절한 세이브(rejected). v2 → v3은 빈 목록(전에는 거절한 진행도를 기기가 보관했다)
 public static class FakeServerSaveFormat
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     private static readonly JsonLoadSettings LoadSettings = new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error };
 
@@ -174,6 +197,16 @@ public static class FakeServerSaveFormat
             if (string.IsNullOrEmpty(entry.saveJson)) return $"{nameof(FakeServerSaveRecord.history)}: 세이브 {entry.saveNumber}이(가) 비어 있음";
             above = entry.saveNumber;
         }
+
+        if (record.rejected == null) return $"{nameof(FakeServerSaveRecord.rejected)}: 없음";
+        if (record.rejected.Length > FakeServerSaveRecord.RejectedCapacity)
+            return $"{nameof(FakeServerSaveRecord.rejected)}: {record.rejected.Length}개(최대 {FakeServerSaveRecord.RejectedCapacity})";
+        foreach (FakeServerSaveEntry entry in record.rejected)
+        {
+            if (entry == null) return $"{nameof(FakeServerSaveRecord.rejected)}: 빈 항목이 있음";
+            if (entry.saveNumber < 0 || entry.savedAt < 0) return $"{nameof(FakeServerSaveRecord.rejected)}: 번호나 시각이 0 이상이 아님";
+            if (string.IsNullOrEmpty(entry.saveJson)) return $"{nameof(FakeServerSaveRecord.rejected)}: 세이브가 비어 있음";
+        }
         return null;
     }
 
@@ -203,6 +236,11 @@ public static class FakeServerSaveFormat
                     hasBase = false, maxEarnedGold = 0d, maxEarnedGoldAt = 0L, maxEarnedExp = 0d, maxEarnedExpAt = 0L, maxStage = 0,
                 });
                 return upgraded;
+            case 2:
+                var withRejected = (JObject)root.DeepClone();
+                withRejected[nameof(FakeServerSaveRecord.version)] = 3;
+                withRejected[nameof(FakeServerSaveRecord.rejected)] = new JArray();
+                return withRejected;
             default:
                 throw new InvalidOperationException($"계정 세이브 형식 {from} → {from + 1} 변환이 없습니다.");
         }
@@ -215,12 +253,15 @@ public static class FakeServerSaveFormat
         if (error != null || version < 2) return error;
 
         if (!(root[nameof(FakeServerSaveRecord.checkBase)] is JObject checkBase)) return $"{nameof(FakeServerSaveRecord.checkBase)}: 없거나 객체가 아님";
-        return CheckBool(checkBase, nameof(FakeServerCheckBase.hasBase))
+        error = CheckBool(checkBase, nameof(FakeServerCheckBase.hasBase))
             ?? CheckNumber(checkBase, nameof(FakeServerCheckBase.maxEarnedGold))
             ?? CheckLong(checkBase, nameof(FakeServerCheckBase.maxEarnedGoldAt))
             ?? CheckNumber(checkBase, nameof(FakeServerCheckBase.maxEarnedExp))
             ?? CheckLong(checkBase, nameof(FakeServerCheckBase.maxEarnedExpAt))
             ?? CheckInt(checkBase, nameof(FakeServerCheckBase.maxStage));
+        if (error != null || version < 3) return error;
+
+        return CheckEntries(root, nameof(FakeServerSaveRecord.rejected));
     }
 
     private static string FindShapeErrorV1(JObject root)
@@ -231,14 +272,20 @@ public static class FakeServerSaveFormat
             ?? CheckString(root, nameof(FakeServerSaveRecord.saveJson));
         if (error != null) return error;
 
-        if (!(root[nameof(FakeServerSaveRecord.history)] is JArray history)) return $"{nameof(FakeServerSaveRecord.history)}: 없거나 배열이 아님";
-        foreach (JToken item in history)
+        return CheckEntries(root, nameof(FakeServerSaveRecord.history));
+    }
+
+    // 세이브 항목(FakeServerSaveEntry)의 배열.
+    private static string CheckEntries(JObject root, string key)
+    {
+        if (!(root[key] is JArray items)) return $"{key}: 없거나 배열이 아님";
+        foreach (JToken item in items)
         {
-            if (!(item is JObject entry)) return $"{nameof(FakeServerSaveRecord.history)}: 객체가 아닌 항목이 있음";
-            error = CheckLong(entry, nameof(FakeServerSaveEntry.saveNumber))
+            if (!(item is JObject entry)) return $"{key}: 객체가 아닌 항목이 있음";
+            string error = CheckLong(entry, nameof(FakeServerSaveEntry.saveNumber))
                 ?? CheckLong(entry, nameof(FakeServerSaveEntry.savedAt))
                 ?? CheckString(entry, nameof(FakeServerSaveEntry.saveJson));
-            if (error != null) return $"{nameof(FakeServerSaveRecord.history)}: {error}";
+            if (error != null) return $"{key}: {error}";
         }
         return null;
     }

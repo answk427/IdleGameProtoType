@@ -180,25 +180,6 @@ public class SaveVersionTests
         Assert.IsFalse(PlayerSaveFormat.SameProgress(a, null));
     }
 
-    // 처음 상태 = 세이브가 없을 때 시작한 게임의 진행도(저장소가 "잃는 진행도가 없다"를 이것으로 본다).
-    [Test]
-    public void IsInitial_IsTheProgressOfAGameStartedWithoutASave()
-    {
-        Assert.IsTrue(PlayerSaveFormat.IsInitial(new PlayerSaveData { serverSaveNumber = 5 }));
-        var run = new HeadlessGame(new PlayerSaveData(), challengeBosses: false, record: false);
-        try
-        {
-            Assert.IsTrue(PlayerSaveFormat.IsInitial(run.Game.CreateSaveData()), "새 게임의 진행도는 처음 상태");
-            run.RunUntil(60d, _ => 1d / 60d);
-            Assert.Greater(run.Kills, 0);
-            Assert.IsFalse(PlayerSaveFormat.IsInitial(run.Game.CreateSaveData()), "조금이라도 벌면 처음 상태가 아니다");
-        }
-        finally
-        {
-            run.Game.Dispose();
-        }
-    }
-
     // 읽기가 거부할 값은 쓰지 않는다(그런 파일은 다음 실행에서 막힌다).
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]

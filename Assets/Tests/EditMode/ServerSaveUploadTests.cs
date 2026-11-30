@@ -143,7 +143,7 @@ public class ServerSaveUploadTests
 
     [TestCase("{")]
     [TestCase("")]
-    [TestCase("{\"version\":3,\"saveNumber\":1,\"hasSave\":false,\"savedAt\":0,\"saveJson\":\"\",\"history\":[]}")]
+    [TestCase("{\"version\":4,\"saveNumber\":1,\"hasSave\":false,\"savedAt\":0,\"saveJson\":\"\",\"history\":[]}")]
     [TestCase("{\"version\":2,\"saveNumber\":1,\"hasSave\":false,\"savedAt\":0,\"saveJson\":\"\",\"history\":[]}")]
     [TestCase("{\"version\":1,\"saveNumber\":1}")]
     [TestCase("{\"version\":1,\"saveNumber\":1,\"hasSave\":true,\"savedAt\":0,\"saveJson\":\"not a save\",\"history\":[]}")]
@@ -360,21 +360,18 @@ public class ServerSaveUploadTests
         service.Dispose();
     }
 
-    // ── 끝에서 끝까지: 로컬 파일 + 서버 사본 ──
+    // ── 끝에서 끝까지: 저장소 → 서버(세이브는 서버에만, 8-20) ──
 
     [Test]
-    public void Storage_WritesTheFile_AndTheServerKeepsTheSameSave()
+    public void Storage_TheServerKeepsTheSave_AndTheDeviceWritesNoFile()
     {
         FakeGameServer server = kit.NewServer(TestServer.Latency(0.2));
         ServerCommandService service = kit.NewService(server, kit.NewState());
-        var local = new LocalFileSaveStorage(() => kit.Folder, kit.Clock);
-        var storage = new ServerSaveStorage(local, service, new FakeProgressRestorer(), () => kit.Now, 30d, new PlayerSaveData());
+        var storage = new ServerSaveStorage(service, new FakeProgressAccess(), () => kit.Now, 30d, new PlayerSaveData(), true, 0);
 
         var data = new PlayerSaveData { gold = 1234, currentStageNumber = 2 };
         data.stats.level = 3;
-        IEnumerator routine = storage.Save(data);
-        while (routine.MoveNext()) { }
-        Assert.IsTrue(File.Exists(Path.Combine(kit.Folder, LocalFileSaveStorage.FileName)), "로컬은 그 자리에서");
+        storage.Save(data);
 
         for (int i = 0; i < 50; i++)
         {
@@ -386,9 +383,9 @@ public class ServerSaveUploadTests
         Assert.AreEqual(1, storage.LastSavedNumber);
         FakeServerSaveRecord record = server.CreateSaveSnapshot();
         Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(record.saveJson, out PlayerSaveData kept, out string error), error);
-        Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(File.ReadAllText(Path.Combine(kit.Folder, LocalFileSaveStorage.FileName)), out PlayerSaveData file, out error), error);
-        Assert.AreEqual(JsonUtility.ToJson(file), JsonUtility.ToJson(kept), "서버 사본 = 로컬 파일의 진행도");
+        Assert.IsTrue(PlayerSaveFormat.SameProgress(data, kept), "서버 = 저장한 진행도");
         Assert.AreEqual(1234, kept.gold);
+        Assert.IsFalse(File.Exists(Path.Combine(kit.Folder, LegacyLocalSave.FileName)), "기기에는 세이브 파일을 쓰지 않는다");
         service.Dispose();
     }
 }

@@ -23,40 +23,34 @@ public static class TextKeys
         public const string Confirm = "quit.confirm";
     }
 
+    // 시작 오류 창(세이브 오류 창, docs/UI_DESIGN.md 10-8, docs/SERVER_DESIGN.md 8-20)
     public static class SaveError
     {
-        public const string Title = "save_error.title";
+        public const string Title = "save_error.title";               // 진행도를 읽지 못함
+        public const string TitleServer = "save_error.title_server";  // 서버에 닿지 못함
         public const string Quit = "save_error.quit";
-        public const string RestoreBackup = "save_error.restore_backup";
-        public const string StartFresh = "save_error.start_fresh";
-        public const string ConfirmTitle = "save_error.confirm_title";
-        public const string ConfirmBody = "save_error.confirm_body";
-        public const string ConfirmStartFresh = "save_error.confirm_start_fresh";
-        public const string Back = "save_error.back";
 
-        // 본문 = 무슨 일이 있었나 + 무엇을 할 수 있나 + 세이브는 어떻게 되나(문장 셋)
+        // 본문 = 무슨 일이 있었나 + 무엇을 할 수 있나 + 진행도는 어떻게 되나(문장 셋)
         public const string BodyTooNew = "save_error.body.too_new";
         public const string BodyReadFailed = "save_error.body.read_failed";
         public const string BodyStageMissing = "save_error.body.stage_missing";
         public const string BodyUnreadable = "save_error.body.unreadable";
-        public const string NextRestoreOrFresh = "save_error.next.restore_or_fresh";
-        public const string NextRestore = "save_error.next.restore";
-        public const string NextFreshOnly = "save_error.next.fresh_only";
+        public const string BodyServerOffline = "save_error.body.server_offline";
+        public const string BodyServerUnavailable = "save_error.body.server_unavailable";
         public const string NextRetry = "save_error.next.retry";
         public const string NextUpdate = "save_error.next.update";
-        public const string SaveKeptEither = "save_error.save.kept_either";
-        public const string SaveKept = "save_error.save.kept";
         public const string SaveUnchanged = "save_error.save.unchanged";
 
-        // 이유 한 줄(저장소가 준 진단 원문 {0}은 번역하지 않는다)
+        // 이유 한 줄(저장소·서버가 준 진단 원문 {0}은 번역하지 않는다)
         public const string ReasonCorrupt = "save_error.reason.corrupt";
         public const string ReasonCorruptDetail = "save_error.reason.corrupt_detail";
-        public const string ReasonBackupOnly = "save_error.reason.backup_only";
         public const string ReasonTooNew = "save_error.reason.too_new";
         public const string ReasonReadFailed = "save_error.reason.read_failed";
         public const string ReasonReadFailedDetail = "save_error.reason.read_failed_detail";
         public const string ReasonStageMissing = "save_error.reason.stage_missing";
-        public const string ReasonRecoveryFailed = "save_error.reason.recovery_failed";
+        public const string ReasonServerOffline = "save_error.reason.server_offline";
+        public const string ReasonServerTimeout = "save_error.reason.server_timeout";
+        public const string ReasonServerUnavailable = "save_error.reason.server_unavailable";
     }
 
     public static class ProgressRestored
@@ -65,10 +59,16 @@ public static class TextKeys
         public const string Message = "progress_restored.message";
     }
 
-    public static class ProgressReceived
+    public static class ProgressOtherDevice
     {
-        public const string Title = "progress_received.title";
-        public const string Message = "progress_received.message";
+        public const string Title = "progress_other_device.title";
+        public const string Message = "progress_other_device.message";
+    }
+
+    public static class LegacySaveUnreadable
+    {
+        public const string Title = "legacy_save_unreadable.title";
+        public const string Message = "legacy_save_unreadable.message";
     }
 
     public static class Server

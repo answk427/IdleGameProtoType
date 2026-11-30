@@ -17,14 +17,23 @@ public sealed class Game : IDisposable
     private readonly Subject<SaveReason> saveRequested = new Subject<SaveReason>();
 
     // 데이터와 세이브로 게임을 만든다. 세이브는 바꾸지 않는다. 시작할 수 없으면(저장된 스테이지가 데이터에 없음 등) 게임 없이 이유를 준다.
-    // serverState: 서버 소유 상태의 처음 값(앱은 서버 상태 캐시, S4). null이면 데이터 없음(보유 효과 0)으로 시작하고 서버 응답이 채운다.
-    // 씬 없는 실행과 시험은 서버 없이 여기에 값을 넣는다. 받은 것은 복사해 쥔다.
+    // serverState: 서버 소유 상태의 처음 값. 씬 없는 실행과 시험이 서버 없이 값을 넣는다. null이면 데이터 없음(보유 효과 0)이다.
+    // 받은 것은 복사해 쥔다.
     public static GameStart TryCreate(GameData data, PlayerSaveData save, ServerStateData serverState, in GameOptions options)
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
 
         var server = new ServerOwnedState(data.Equipment);
         server.ApplyCache(serverState);
+        return TryCreate(data, save, server, options);
+    }
+
+    // 앱: 서버에서 받은 상태 그대로(docs/SERVER_DESIGN.md 8-20). 조립 지점이 게임보다 먼저 만들어 명령 서비스가 계정 받기로 채운 것이다.
+    // 시작에 실패하면 게임은 이 상태를 쥐지 않는다(부르는 쪽이 다시 받아 다시 부를 수 있다).
+    public static GameStart TryCreate(GameData data, PlayerSaveData save, ServerOwnedState server, in GameOptions options)
+    {
+        if (data == null) throw new ArgumentNullException(nameof(data));
+        if (server == null) throw new ArgumentNullException(nameof(server));
 
         var session = new GameSession(data.PlayerStats, data.Upgrades, data.Balance, data.SkillRows, data.Unlocks, server.EquipmentBonus);
         session.Apply(save);

@@ -1,14 +1,14 @@
-using System.Collections;
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
 
-// 서버 세이브와 맞추기(docs/SERVER_DESIGN.md 8-19, 받아오기 B1). 가짜 서버의 기준 번호 비교와, 로컬 파일 + 서버 사본 + 가짜 서버를 끝에서 끝까지.
+// 세이브는 서버에만(docs/SERVER_DESIGN.md 8-20)과 서버 세이브와 맞추기(8-19). 가짜 서버의 규칙과, 계정 받기 → 시작 → 올리기를 끝에서 끝까지.
 // - 서버: 기준 번호가 지금 번호면 받고, 아니면 SaveConflict와 서버의 세이브(번호, 받은 시각). 보관한 세이브가 없으면 기준과 상관없이 받는다.
-//   기준 번호 비교가 진행도 검사보다 먼저다. 같은 ID는 같은 답, 같은 ID에 다른 기준은 RequestMismatch.
-// - 끝에서 끝까지: 로컬에서 새로 시작해도 서버의 최신을 덮지 않고 서버의 진행도를 받는다(옛 구조의 결함), 두 기기가 둘 다 진행하면 서로 덮지 않는다,
-//   응답을 잃은 올리기와 비정상 종료 뒤의 세이브는 자기 것으로 알아보고 이어 간다, 보통의 다시 켜기는 충돌 없이 이어 간다,
-//   개발자 도구의 "다른 기기 흉내"가 충돌을 만든다.
+//   기준 번호 비교가 진행도 검사보다 먼저다. 같은 ID는 같은 답, 같은 ID에 다른 기준은 RequestMismatch. 계정 받기는 상태 + 지금 세이브.
+//   Flush는 쌓인 요청을 그 자리에서 처리하고 응답도 낸다. 받지 않은 세이브는 계정 기록에 남긴다.
+// - 끝에서 끝까지: 새 기기는 서버의 진행도로 시작한다, 종료 저장이 서버에 닿아 다시 켜면 그대로 이어 간다, 두 기기를 같이 돌리면 나중 쪽이
+//   서버의(먼저 쪽의) 진행도로 바뀐다, 응답을 잃은 올리기는 자기 것으로 알아본다, 옛 세이브 파일은 한 번 서버로 옮긴다,
+//   개발자 도구의 "다른 기기 흉내"가 그 길을 만든다.
 [TestFixture]
 public class SaveSyncTests
 {
@@ -42,6 +42,12 @@ public class SaveSyncTests
         Assert.IsFalse(failed);
         Assert.IsNotNull(response, $"{request}의 응답이 없다");
         return response;
+    }
+
+    private static PlayerSaveData Read(string json)
+    {
+        Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(json, out PlayerSaveData data, out string error), error);
+        return data;
     }
 
     // ── 가짜 서버 ──
@@ -95,29 +101,125 @@ public class SaveSyncTests
         Assert.AreEqual(checkBase, JsonUtility.ToJson(server.CreateSaveSnapshot().checkBase));
     }
 
+    [Test]
+    public void Server_LoadAccount_GivesTheStateAndTheCurrentSave()
+    {
+        FakeGameServer server = kit.NewServer();
+        ServerResponse empty = Call(server, new ServerRequest("l0", ServerRequestKind.LoadAccount));
+        Assert.IsTrue(empty.accepted);
+        Assert.IsTrue(empty.hasState, "서버 소유 상태(처음 계정)");
+        Assert.AreEqual(kit.Rules.InitialGems, empty.state.gems);
+        Assert.AreEqual(0, empty.saveNumber);
+        Assert.AreEqual("", empty.serverSaveJson, "세이브 없음");
+
+        Call(server, Upload("a", Save(5, level: 2), 0));
+        ServerResponse loaded = Call(server, new ServerRequest("l1", ServerRequestKind.LoadAccount));
+        Assert.AreEqual(1, loaded.saveNumber);
+        Assert.AreEqual(Json(Save(5, level: 2)), loaded.serverSaveJson);
+        Assert.AreEqual(server.CreateSaveSnapshot().savedAt, loaded.serverSavedAt);
+
+        Assert.IsTrue(server.TryResetAccount(Path.Combine(kit.Folder, "backups", "r.json"), out string error), error);
+        ServerResponse reset = Call(server, new ServerRequest("l2", ServerRequestKind.LoadAccount));
+        Assert.AreEqual(1, reset.saveNumber, "초기화 뒤에도 번호는 이어 센다");
+        Assert.AreEqual("", reset.serverSaveJson, "세이브는 없다");
+    }
+
+    [Test]
+    public void Server_Flush_HandlesWhatWasSentAndAnswersAtOnce()
+    {
+        FakeGameServer server = kit.NewServer(TestServer.Latency(5d));
+        ServerResponse received = null;
+        server.Send(Upload("a", Save(1), 0), r => received = r, () => Assert.Fail("연결 실패가 아니다"));
+        server.Pump();
+        Assert.IsNull(received, "지연 전에는 처리하지 않는다");
+
+        server.Flush();
+        Assert.IsNotNull(received, "Flush는 시각과 상관없이 처리하고 응답도 낸다");
+        Assert.IsTrue(received.accepted);
+        Assert.AreEqual(1, server.SavedNumber);
+    }
+
+    [Test]
+    public void Server_KeepsTheSavesItRejected_NewestFirst_UpToTheLimit()
+    {
+        FakeGameServer server = kit.NewServer();
+        Call(server, Upload("a", Save(10), 0));
+        int count = FakeServerSaveRecord.RejectedCapacity + 1;
+        // 받지 않을 진행도들(골드가 상한을 크게 넘는다). 레벨로 서로 구별한다(아주 큰 골드는 JSON 왕복에서 끝자리가 달라질 수 있다).
+        PlayerSaveData Impossible(int i) => Save(1e30, level: 1 + i);
+        for (int i = 0; i < count; i++)
+            Assert.AreEqual(ServerRejectReason.ProgressRejected, Call(server, Upload("x" + i, Impossible(i), 1)).reason);
+
+        FakeServerSaveRecord record = server.CreateSaveSnapshot();
+        Assert.AreEqual(FakeServerSaveRecord.RejectedCapacity, record.rejected.Length);
+        Assert.AreEqual(Json(Impossible(count - 1)), record.rejected[0].saveJson, "최근이 앞, 받은 글 그대로");
+        Assert.AreEqual(Json(Impossible(1)), record.rejected[record.rejected.Length - 1].saveJson, "가장 오래된 것(x0)은 밀려났다");
+        Assert.AreEqual(1, record.rejected[0].saveNumber, "그 세이브가 이어졌다고 한 기준 번호");
+        Assert.AreEqual(1, record.saveNumber, "지금 세이브는 그대로");
+        Assert.AreEqual(10d, Read(record.saveJson).gold);
+
+        Call(server, Upload("x0", Impossible(0), 1)); // 같은 ID: 다시 판정하지 않는다
+        Assert.AreEqual(Json(Impossible(count - 1)), server.CreateSaveSnapshot().rejected[0].saveJson, "같은 요청은 다시 남기지 않는다");
+    }
+
     // ── 끝에서 끝까지 ──
 
+    // 기기 하나: 조립 지점처럼 계정을 받아 시작할 진행도를 정하고(StartPlan), 저장소를 만든다. 게임 대신 진행도 접점의 가짜를 쓴다.
     private sealed class Device
     {
-        public readonly LocalFileSaveStorage Local;
-        public readonly FakeProgressRestorer Restorer = new FakeProgressRestorer();
+        public readonly FakeProgressAccess Progress = new FakeProgressAccess();
         public readonly ServerSaveStorage Storage;
-        public readonly string Folder;
+        public readonly StartPlan Plan;
 
-        public Device(TestServer kit, ServerCommandService service, string folder, PlayerSaveData loaded)
+        public Device(ServerSaveStorage storage, StartPlan plan, PlayerSaveData start)
         {
-            Folder = folder;
-            Local = new LocalFileSaveStorage(() => folder, kit.Clock);
-            Restorer.Current = loaded.Clone();
-            Storage = new ServerSaveStorage(Local, service, Restorer, () => kit.Now, 30d, loaded);
+            Storage = storage;
+            Plan = plan;
+            Progress.Current = start.Clone();
         }
 
         public void Write(PlayerSaveData save)
         {
-            Restorer.Current = save.Clone();
-            IEnumerator routine = Storage.Save(save);
-            while (routine.MoveNext()) { }
+            Progress.Current = save.Clone();
+            Storage.Save(save);
         }
+
+        // 일시정지·종료(GameRunner.SaveGameImmediate).
+        public void Quit()
+        {
+            Storage.Save(Progress.CurrentProgress());
+            Storage.Flush();
+        }
+    }
+
+    private Device StartDevice(ServerCommandService service, LegacyRead legacy = default)
+    {
+        ServerCall<AccountSnapshot> call = service.LoadAccount();
+        for (int i = 0; i < 1000 && !call.IsCompleted; i++)
+        {
+            kit.Advance(0.02);
+            service.Tick();
+        }
+        Assert.IsTrue(call.Result.IsSuccess, call.Result.ToString());
+
+        StartPlan plan = StartPlan.Decide(call.Result.Value, legacy); // default = 옛 파일 없음
+        Assert.IsNull(plan.Problem, plan.Detail);
+        Device device = null;
+        var storage = new ServerSaveStorage(service, new ProgressProxy(() => device.Progress), () => kit.Now, 30d, plan.Save, plan.ServerHasStart,
+            call.Result.Value.SaveNumber);
+        device = new Device(storage, plan, plan.Save);
+        if (!plan.ServerHasStart) storage.RequestUpload(plan.Save);
+        return device;
+    }
+
+    // 저장소를 만든 뒤에 기기가 생겨서 한 번 거쳐 잇는다.
+    private sealed class ProgressProxy : IProgressAccess
+    {
+        private readonly System.Func<FakeProgressAccess> target;
+        public ProgressProxy(System.Func<FakeProgressAccess> target) => this.target = target;
+        public PlayerSaveData CurrentProgress() => target().CurrentProgress();
+        public SnapshotLoad TryRestore(PlayerSaveData save, out string error) => target().TryRestore(save, out error);
+        public void NotifyRestored(SaveReplaceReason reason) => target().NotifyRestored(reason);
     }
 
     private void RunUntil(double until, params (ServerCommandService service, Device device)[] devices)
@@ -133,148 +235,98 @@ public class SaveSyncTests
         }
     }
 
-    // 옛 구조(S1a·S1b)의 결함: 로컬 세이브를 잃고 새로 시작하면 시작 올리기가 처음 진행도를 서버의 최신으로 올렸다(앞의 것은 기록 5개 안에만).
-    // 이제는 기준 번호(0)가 맞지 않아 서버가 덮지 않고, 처음 상태라 묻지 않고 서버의 진행도를 받는다.
     [Test]
-    public void StartingOverLocally_DoesNotOverwriteTheServer_AndReceivesItsProgress()
-    {
-        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
-        ServerCommandService service = kit.NewService(server, kit.NewState());
-        try
-        {
-            var before = new Device(kit, service, Path.Combine(kit.Folder, "device"), new PlayerSaveData());
-            before.Write(Save(500, level: 4));
-            RunUntil(1d, (service, before));
-            Assert.AreEqual(1, server.SavedNumber);
-
-            // 같은 기기, 로컬 세이브를 잃었다(세이브 오류 창의 새로 시작, 재설치): 새 데이터로 시작해 시작 올리기를 보낸다.
-            var fresh = new Device(kit, service, Path.Combine(kit.Folder, "device"), new PlayerSaveData());
-            fresh.Storage.RequestUpload(new PlayerSaveData());
-            RunUntil(2d, (service, fresh));
-
-            FakeServerSaveRecord record = server.CreateSaveSnapshot();
-            Assert.AreEqual(1, record.saveNumber, "서버의 최신을 덮지 않았다");
-            Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(record.saveJson, out PlayerSaveData kept, out string error), error);
-            Assert.AreEqual(500d, kept.gold);
-
-            Assert.AreEqual(1, fresh.Restorer.Restored.Count, "서버의 진행도를 받았다");
-            Assert.AreEqual(500d, fresh.Restorer.Restored[0].gold);
-            Assert.AreEqual(4, fresh.Restorer.Restored[0].stats.level);
-            CollectionAssert.AreEqual(new[] { SaveReplaceReason.Received }, fresh.Restorer.Reasons);
-            Assert.AreEqual(1, fresh.Storage.ConfirmedNumber, "이제 #1 위에서 이어 간다");
-            Assert.IsTrue(Directory.Exists(Path.Combine(fresh.Folder, LocalFileSaveStorage.ReplacedFolderName)), "받기 전의 진행도를 보관했다");
-
-            fresh.Write(Save(510, level: 4)); // 받은 진행도에서 이어 간 세이브
-            RunUntil(40d, (service, fresh));
-            Assert.AreEqual(2, server.SavedNumber, "그 위의 세이브는 평소처럼 받는다");
-        }
-        finally
-        {
-            service.Dispose();
-        }
-    }
-
-    private PlayerSaveData ReadLocal(Device device)
-    {
-        string text = File.ReadAllText(Path.Combine(device.Folder, LocalFileSaveStorage.FileName));
-        Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(text, out PlayerSaveData data, out string error), error);
-        return data;
-    }
-
-    // 가장 흔한 길: 종료 저장에 받아진 번호가 찍혀 있어, 다시 켜면 그 번호 위에 올린다(충돌 없음).
-    [Test]
-    public void ANormalRestart_ContinuesOnTheSameNumber_WithoutAConflict()
-    {
-        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
-        ServerCommandService service = kit.NewService(server, kit.NewState());
-        try
-        {
-            var first = new Device(kit, service, Path.Combine(kit.Folder, "device"), new PlayerSaveData());
-            first.Write(Save(10));
-            RunUntil(1d, (service, first));
-            first.Write(Save(20)); // 종료 저장(종료 때 보낸 올리기는 처리되지 않는다)
-            Assert.AreEqual(1, ReadLocal(first).serverSaveNumber, "종료 저장에 받아진 번호");
-
-            var again = new Device(kit, service, first.Folder, ReadLocal(first));
-            again.Storage.RequestUpload(ReadLocal(first));
-            RunUntil(2d, (service, again));
-
-            Assert.IsFalse(again.Storage.HasUnresolvedConflict);
-            CollectionAssert.IsEmpty(again.Restorer.Restored);
-            Assert.AreEqual(2, server.SavedNumber, "#1 위에 받았다");
-            Assert.AreEqual(2, again.Storage.ConfirmedNumber);
-        }
-        finally
-        {
-            service.Dispose();
-        }
-    }
-
-    // 비정상 종료: 올린 세이브가 받아졌지만 로컬 파일에는 그 번호를 적기 전에 꺼졌다. 다시 켜면 충돌을 받지만 서버의 세이브가 시작한 세이브와
-    // 같아 자기 것으로 알아보고 그 번호로 이어 간다(같은 진행도라 다시 보내지 않는다).
-    [Test]
-    public void ACrashBeforeTheNumberWasWritten_IsRecognisedAtTheNextStart()
-    {
-        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
-        ServerCommandService service = kit.NewService(server, kit.NewState());
-        try
-        {
-            var first = new Device(kit, service, Path.Combine(kit.Folder, "device"), new PlayerSaveData());
-            first.Write(Save(10));
-            RunUntil(1d, (service, first));
-            Assert.AreEqual(1, server.SavedNumber);
-            Assert.AreEqual(0, ReadLocal(first).serverSaveNumber, "파일에는 아직 옛 번호(그 뒤 저장 없이 꺼짐)");
-
-            var again = new Device(kit, service, first.Folder, ReadLocal(first));
-            again.Storage.RequestUpload(ReadLocal(first));
-            RunUntil(40d, (service, again));
-
-            Assert.IsFalse(again.Storage.HasUnresolvedConflict);
-            CollectionAssert.IsEmpty(again.Restorer.Restored, "바꾸지 않았다");
-            Assert.AreEqual(1, again.Storage.ConfirmedNumber, "자기 #1로 이어 간다");
-            Assert.AreEqual(1, server.SavedNumber, "같은 진행도라 다시 보내지 않았다");
-        }
-        finally
-        {
-            service.Dispose();
-        }
-    }
-
-    // 두 기기가 같은 서버 세이브에서 각자 진행했다: 먼저 올린 쪽이 받아지고, 나중 쪽은 충돌로 멈춘다(어느 쪽도 덮지 않는다. 고르는 창은 B2).
-    [Test]
-    public void TwoDevicesThatBothProgressed_DoNotOverwriteEachOther()
+    public void ANewDevice_StartsFromTheServersProgress()
     {
         FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
         ServerCommandService serviceA = kit.NewService(server, kit.NewState());
         ServerCommandService serviceB = kit.NewService(server, kit.NewState());
         try
         {
-            var a = new Device(kit, serviceA, Path.Combine(kit.Folder, "a"), new PlayerSaveData());
-            a.Write(Save(100));
+            Device a = StartDevice(serviceA);
+            Assert.IsFalse(a.Plan.ServerHasStart, "처음 계정: 새 진행도");
             RunUntil(1d, (serviceA, a));
-            Assert.AreEqual(1, a.Storage.ConfirmedNumber);
-
-            // B는 #1에서 시작했다(받아 온 것과 같다). A가 먼저 더 올리고, B도 따로 진행했다.
-            var start = Save(100);
-            start.serverSaveNumber = 1;
-            var b = new Device(kit, serviceB, Path.Combine(kit.Folder, "b"), start);
-            a.Write(Save(200));
-            RunUntil(32d, (serviceA, a));
+            Assert.AreEqual(1, server.SavedNumber, "처음 계정의 진행도가 곧 올라간다");
+            a.Write(Save(30));
+            RunUntil(2d, (serviceA, a));
             Assert.AreEqual(2, server.SavedNumber);
 
-            b.Write(Save(150));
-            RunUntil(33d, (serviceB, b));
+            Device b = StartDevice(serviceB); // 새 기기(재설치)
+            Assert.IsTrue(b.Plan.ServerHasStart);
+            Assert.AreEqual(30d, b.Plan.Save.gold, "서버의 진행도로 시작한다");
+            Assert.AreEqual(2, b.Storage.ConfirmedNumber);
+            RunUntil(40d, (serviceB, b));
+            Assert.AreEqual(2, server.SavedNumber, "받은 그대로라 다시 올리지 않는다");
+        }
+        finally
+        {
+            serviceA.Dispose();
+            serviceB.Dispose();
+        }
+    }
 
-            Assert.IsTrue(b.Storage.HasUnresolvedConflict, "B는 멈췄다");
-            CollectionAssert.IsEmpty(b.Restorer.Restored, "B의 진행도를 바꾸지 않았다");
-            Assert.AreEqual(2, server.SavedNumber, "A의 세이브를 덮지 않았다");
-            Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(File.ReadAllText(Path.Combine(b.Folder, LocalFileSaveStorage.FileName)),
-                out PlayerSaveData bFile, out string error), error);
-            Assert.AreEqual(150d, bFile.gold, "B의 로컬 세이브도 그대로");
+    // 계기가 아닌 골드도 종료 저장으로 서버에 닿는다(가짜 서버의 Flush). 다시 켜면 그 진행도로, 그 번호 위에 이어 간다(충돌 없음).
+    [Test]
+    public void TheQuitSave_ReachesTheServer_AndARestartContinuesFromIt()
+    {
+        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
+        ServerCommandService first = kit.NewService(server, kit.NewState());
+        ServerCommandService second = kit.NewService(server, kit.NewState());
+        try
+        {
+            Device device = StartDevice(first);
+            RunUntil(1d, (first, device));
+            device.Write(Save(10));
+            RunUntil(2d, (first, device));
+            device.Progress.Current = Save(25); // 처치 보상(저장 계기가 아니다)
+            device.Quit();
+            Assert.AreEqual(25d, Read(server.CreateSaveSnapshot().saveJson).gold, "종료 저장이 서버에 닿았다");
+            long quitNumber = server.SavedNumber;
 
-            a.Write(Save(300));
-            RunUntil(70d, (serviceA, a));
-            Assert.AreEqual(3, server.SavedNumber, "A는 계속 올린다");
+            Device again = StartDevice(second);
+            Assert.AreEqual(25d, again.Plan.Save.gold);
+            again.Write(Save(30));
+            RunUntil(4d, (second, again));
+            CollectionAssert.IsEmpty(again.Progress.Restored, "충돌 없이");
+            Assert.AreEqual(quitNumber + 1, server.SavedNumber, "그 번호 위에 받았다");
+        }
+        finally
+        {
+            first.Dispose();
+            second.Dispose();
+        }
+    }
+
+    // 같은 계정을 두 기기에서 같이 돌린다: 먼저 올린 쪽이 받아지고, 나중 쪽은 충돌을 받아 서버의(먼저 쪽의) 진행도로 이어 간다(8-20).
+    [Test]
+    public void TwoDevicesAtOnce_TheLaterOneContinuesFromTheServer()
+    {
+        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
+        ServerCommandService serviceA = kit.NewService(server, kit.NewState());
+        ServerCommandService serviceB = kit.NewService(server, kit.NewState());
+        try
+        {
+            Device a = StartDevice(serviceA);
+            a.Write(Save(100));
+            RunUntil(1d, (serviceA, a));
+            Device b = StartDevice(serviceB);
+            Assert.AreEqual(100d, b.Plan.Save.gold);
+
+            a.Write(Save(200));
+            RunUntil(2d, (serviceA, a));
+            long aNumber = server.SavedNumber;
+
+            b.Write(Save(150)); // B도 따로 진행했다
+            RunUntil(3d, (serviceB, b));
+
+            CollectionAssert.AreEqual(new[] { SaveReplaceReason.OtherDevice }, b.Progress.Reasons, "다른 기기 안내");
+            Assert.AreEqual(200d, b.Progress.Restored[0].gold, "B는 A의 진행도로 바뀌었다");
+            Assert.AreEqual(aNumber, server.SavedNumber, "A의 세이브를 덮지 않았다");
+            Assert.AreEqual(aNumber, b.Storage.ConfirmedNumber);
+
+            b.Write(Save(210));
+            RunUntil(4d, (serviceB, b));
+            Assert.AreEqual(aNumber + 1, server.SavedNumber, "B는 그 위에서 이어 간다");
         }
         finally
         {
@@ -287,27 +339,28 @@ public class SaveSyncTests
     [Test]
     public void AnUploadWhoseAnswerWasLost_IsRecognisedAsItsOwn()
     {
-        FakeGameServer server = kit.NewServer(new NetworkSimulation(0.1, 0d, 1d, false)); // 응답을 모두 잃는다
+        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
         ServerCommandService service = kit.NewService(server, kit.NewState());
         try
         {
-            var device = new Device(kit, service, Path.Combine(kit.Folder, "device"), new PlayerSaveData());
-            device.Write(Save(10));
+            Device device = StartDevice(service);
             RunUntil(1d, (service, device));
-            device.Write(Save(20));
+            Assert.AreEqual(1, device.Storage.ConfirmedNumber);
+
+            server.Network = new NetworkSimulation(0.1, 0d, 1d, false); // 응답을 모두 잃는다
+            device.Write(Save(10));
             RunUntil(20d, (service, device));
-            Assert.AreEqual(1, server.SavedNumber, "받아졌다");
-            Assert.AreEqual(0, device.Storage.ConfirmedNumber, "기기는 모른다");
+            Assert.AreEqual(2, server.SavedNumber, "받아졌다");
+            Assert.AreEqual(1, device.Storage.ConfirmedNumber, "기기는 모른다");
 
             server.Network = TestServer.Latency(0.1);
+            device.Write(Save(20));
             RunUntil(35d, (service, device));
 
-            Assert.IsFalse(device.Storage.HasUnresolvedConflict);
-            CollectionAssert.IsEmpty(device.Restorer.Restored, "바꾸지 않았다");
-            Assert.AreEqual(2, server.SavedNumber, "자기 #1 위에 새 세이브(20)를 올렸다");
-            Assert.AreEqual(2, device.Storage.ConfirmedNumber);
-            Assert.AreEqual(SaveReadStatus.Ok, PlayerSaveFormat.TryRead(server.CreateSaveSnapshot().saveJson, out PlayerSaveData kept, out string error), error);
-            Assert.AreEqual(20d, kept.gold);
+            CollectionAssert.IsEmpty(device.Progress.Restored, "바꾸지 않았다");
+            Assert.AreEqual(3, server.SavedNumber, "자기 #2 위에 새 세이브(20)를 올렸다");
+            Assert.AreEqual(3, device.Storage.ConfirmedNumber);
+            Assert.AreEqual(20d, Read(server.CreateSaveSnapshot().saveJson).gold);
         }
         finally
         {
@@ -315,42 +368,67 @@ public class SaveSyncTests
         }
     }
 
-    // 개발자 도구 "다른 기기 흉내": 서버에 지금 진행도 + 골드를 다른 기기의 세이브로 둔다. 이 기기가 진행했으면 충돌로 멈추고, 처음 상태면 받는다.
-    [TestCase(true)]
-    [TestCase(false)]
-    public void DevTools_SimulatingAnotherDevice_MakesTheNextUploadConflict(bool progressedHere)
+    // 옛 세이브 파일(8-20): 서버에 세이브가 없으면 그 파일로 시작해 올리고, 서버가 받으면 migrated/로 옮긴다. 다음 시작은 서버에서 받는다.
+    [Test]
+    public void AnOldLocalSave_MovesToTheServerOnce()
+    {
+        FakeGameServer server = kit.NewServer(TestServer.Latency(0.1));
+        ServerCommandService first = kit.NewService(server, kit.NewState());
+        ServerCommandService second = kit.NewService(server, kit.NewState());
+        string deviceFolder = Path.Combine(kit.Folder, "device");
+        Directory.CreateDirectory(deviceFolder);
+        File.WriteAllText(Path.Combine(deviceFolder, LegacyLocalSave.FileName), Json(Save(777, level: 5)));
+        var legacy = new LegacyLocalSave(() => deviceFolder, kit.Clock);
+        try
+        {
+            Device device = StartDevice(first, legacy.Read());
+            Assert.AreEqual(LegacyRetire.AfterAccepted, device.Plan.Retire);
+            Assert.AreEqual(777d, device.Plan.Save.gold, "옛 파일로 시작한다");
+            device.Storage.Accepted += _ => Assert.IsTrue(legacy.TryRetire(out string error), error);
+            RunUntil(1d, (first, device));
+
+            Assert.AreEqual(777d, Read(server.CreateSaveSnapshot().saveJson).gold, "서버로 옮겼다");
+            Assert.IsFalse(legacy.Exists, "받은 뒤 옮겼다");
+            Assert.AreEqual(1, Directory.GetFiles(Path.Combine(deviceFolder, LegacyLocalSave.MigratedFolderName), LegacyLocalSave.FileName,
+                SearchOption.AllDirectories).Length, "지우지 않고 migrated/에 둔다");
+
+            Device again = StartDevice(second, legacy.Read());
+            Assert.AreEqual(LegacyRetire.None, again.Plan.Retire, "다시 읽지 않는다");
+            Assert.AreEqual(777d, again.Plan.Save.gold, "서버에서 받는다");
+        }
+        finally
+        {
+            first.Dispose();
+            second.Dispose();
+        }
+    }
+
+    // 개발자 도구 "다른 기기 흉내": 서버에 지금 진행도 + 골드를 다른 기기의 세이브로 둔다. 이 기기의 다음 올리기가 충돌을 받아 그 진행도로 바뀐다.
+    [Test]
+    public void DevTools_SimulatingAnotherDevice_MakesThisDeviceContinueFromIt()
     {
         FakeGameServer server = kit.NewServer();
         ServerCommandService service = kit.NewService(server, kit.NewState());
         Game game = new HeadlessGame(new PlayerSaveData(), challengeBosses: false, record: false).Game;
-        var restorer = new FakeProgressRestorer();
-        var storage = new ServerSaveStorage(new LocalFileSaveStorage(() => kit.Folder, kit.Clock), service, restorer, () => kit.Now, 30d, new PlayerSaveData());
+        var progress = new FakeProgressAccess();
+        var storage = new ServerSaveStorage(service, progress, () => kit.Now, 30d, new PlayerSaveData(), false, 0);
         var commands = new DevCommands(game, new DevBackupStore(Path.Combine(kit.Folder, "dev")), service, server, storage);
         try
         {
-            if (progressedHere)
-            {
-                storage.RequestUpload(game.CreateSaveData());
-                RunStorage(service, storage, 0.1);
-                Assert.IsTrue(game.Session.GrantReward(GameNumber.FromDouble(50), 0));
-            }
+            storage.RequestUpload(game.CreateSaveData());
+            RunStorage(service, storage, 0.1);
+            Assert.AreEqual(1, storage.ConfirmedNumber);
+            Assert.IsTrue(game.Session.GrantReward(GameNumber.FromDouble(50), 0));
 
             Assert.IsTrue(commands.SimulateOtherDevice(), commands.LastMessage);
             long otherNumber = server.SavedNumber;
             RunStorage(service, storage, kit.Now + 0.1);
 
-            if (progressedHere)
-            {
-                Assert.IsTrue(storage.HasUnresolvedConflict, "둘 다 진행했다");
-                Assert.AreEqual(otherNumber, server.SavedNumber, "다른 기기의 세이브를 덮지 않았다");
-                StringAssert.Contains("충돌", commands.ServerStatus());
-            }
-            else
-            {
-                Assert.AreEqual(1, restorer.Restored.Count, "처음 상태라 다른 기기의 진행도를 받았다");
-                Assert.AreEqual(DevCommands.OtherDeviceExtraGold, restorer.Restored[0].gold);
-                Assert.AreEqual(otherNumber, storage.ConfirmedNumber);
-            }
+            CollectionAssert.AreEqual(new[] { SaveReplaceReason.OtherDevice }, progress.Reasons);
+            Assert.AreEqual(50d + DevCommands.OtherDeviceExtraGold, progress.Restored[0].gold, "다른 기기의 진행도로");
+            Assert.AreEqual(otherNumber, server.SavedNumber, "다른 기기의 세이브를 덮지 않았다");
+            Assert.AreEqual(otherNumber, storage.ConfirmedNumber);
+            StringAssert.Contains($"기기 기준 #{otherNumber}", commands.ServerStatus());
         }
         finally
         {

@@ -66,15 +66,12 @@ public static class PlayerSaveFormat
     }
 
     // 두 세이브의 진행도가 같은가(서버 세이브 번호와 형식 번호는 보지 않는다: 진행도가 아니다). 서버의 세이브가 이 기기가 올린 것인지,
-    // 올린 세이브가 처음 상태인지 볼 때 쓴다(docs/SERVER_DESIGN.md 8-19).
+    // 서버가 이미 가진 진행도인지 볼 때 쓴다(docs/SERVER_DESIGN.md 8-19, 8-20).
     public static bool SameProgress(PlayerSaveData a, PlayerSaveData b)
     {
         if (a == null || b == null) return false;
         return JsonUtility.ToJson(ProgressOnly(a)) == JsonUtility.ToJson(ProgressOnly(b));
     }
-
-    // 처음 상태(세이브가 없을 때의 새 진행도)인가.
-    public static bool IsInitial(PlayerSaveData data) => SameProgress(data, new PlayerSaveData());
 
     private static PlayerSaveData ProgressOnly(PlayerSaveData data)
     {

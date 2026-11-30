@@ -37,6 +37,26 @@ public interface ISaveUploads
     // 입력을 막지 않고 뒤에서 돈다(명령과 따로 하나까지: 뽑기가 진행 중이어도 보낸다). 결과를 모르고 끝나도 다시 시도할 명령으로 남기지 않는다
     // (부르는 쪽이 다음 간격에 그때의 세이브를 새로 보낸다).
     ServerCall<SaveUploadResult> UploadSave(string saveJson, long baseSaveNumber);
+
+    // 보낸 요청을 지금 서버에 닿게 하고 도착한 결과를 처리한다(일시정지·종료 직전, IGameServer.Flush, 8-20).
+    void Flush();
+}
+
+// 계정 받기(LoadAccount, docs/SERVER_DESIGN.md 8-20)의 결과 값. 서버 소유 상태는 응답 처리가 상태에 바로 넣는다(여기에는 없다).
+public readonly struct AccountSnapshot
+{
+    public readonly long SaveNumber;       // 서버의 지금 세이브 번호(세이브가 없어도 이어 센 번호일 수 있다)
+    public readonly string ServerSaveJson; // 계정의 세이브(세이브 형식 JSON). 없으면 null
+    public readonly long ServerSavedAt;    // 그 세이브를 서버가 받은 시각(UTC, Unix 밀리초). 없으면 0
+
+    public AccountSnapshot(long saveNumber, string serverSaveJson, long serverSavedAt)
+    {
+        SaveNumber = saveNumber;
+        ServerSaveJson = string.IsNullOrEmpty(serverSaveJson) ? null : serverSaveJson;
+        ServerSavedAt = ServerSaveJson != null ? serverSavedAt : 0;
+    }
+
+    public bool HasSave => ServerSaveJson != null;
 }
 
 // 세이브 올리기의 결과 값.
@@ -59,7 +79,7 @@ public readonly struct SaveUploadResult
 // 만드는 쪽은 조립 지점(App) 하나다(구조 테스트가 본다: 서버를 고르는 것은 조립 지점의 일이다).
 //
 // - 동시에: 명령(뽑기, 무료 보석)은 한 번에 하나, 진행 중에 또 오면 바로 Busy. 상태 조회는 따로 하나까지이고 겹치면 진행 중인 것을 준다.
-//   세이브 올리기도 따로 하나까지다(겹치면 Busy: 내용이 다르다, 8-17).
+//   세이브 올리기도 따로 하나까지다(겹치면 Busy: 내용이 다르다, 8-17). 계정 받기(시작할 때, 8-20)도 따로 하나까지이고 겹치면 진행 중인 것을 준다.
 // - 요청 ID: 명령 하나에 하나. 자동 재시도와 사용자의 "다시 시도"(Retry)가 같은 ID를 쓴다. 새 ID는 새 명령을 부를 때만.
 // - 시간: 실제 시간(단조, 주입). 배속·게임 정지와 무관하다. 시도마다 제한 시간이 있고 넘으면 간격 뒤 같은 ID로 다시 보낸다.
 //   명령 하나의 최대 대기 = ServerCommandSettings.MaxWaitSeconds(입력 차단 경고보다 짧다).
@@ -88,6 +108,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     private Operation command;    // 진행 중인 명령(뽑기, 무료 보석)
     private Operation stateQuery; // 진행 중인 상태 조회
     private Operation upload;     // 진행 중인 세이브 올리기
+    private Operation account;    // 진행 중인 계정 받기(시작할 때)
     private Operation unresolved; // 결과를 모르는 채 끝난 마지막 명령(Retry/Abandon 대기)
     private bool disposed;
 
@@ -154,6 +175,21 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         return operation.Call;
     }
 
+    // 계정 전부를 받는다(시작할 때 게임을 만들기 전에, docs/SERVER_DESIGN.md 8-20). 서버 소유 상태는 응답이 상태에 넣고, 값은 계정의 세이브다.
+    // 다른 줄과 따로 하나까지이고 겹치면 진행 중인 것을 준다. 시간 제한·자동 재시도는 다른 요청과 같다. 결과를 모르고 끝나면 부르는 쪽이
+    // 새로 부른다(다시 시도할 명령으로 남기지 않는다: 읽기라 처리됐어도 바뀐 것이 없다).
+    public ServerCall<AccountSnapshot> LoadAccount()
+    {
+        if (disposed) return Finished<AccountSnapshot>(CommandStatus.NetworkError);
+        if (account != null) return ((Operation<AccountSnapshot>)account).Call;
+
+        var operation = new Operation<AccountSnapshot>(new ServerRequest(newRequestId(), ServerRequestKind.LoadAccount),
+            r => new AccountSnapshot(r.saveNumber, r.serverSaveJson, r.serverSavedAt));
+        account = operation;
+        SendAttempt(operation);
+        return operation.Call;
+    }
+
     // 결과를 모르는 마지막 명령을 같은 요청 ID로 다시 보낸다(자동 재시도도 다시 센다). 다른 명령이 진행 중이면 Busy.
     // 다시 보낼 수 있는 것은 결과를 모르는 채 끝난 마지막 명령뿐이다(아니면 부르는 쪽의 오류: 예외).
     public ServerCall<T> Retry<T>(ServerCall<T> unknown)
@@ -188,8 +224,34 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
 
         server.Pump();
         double now = realtime();
+        ProcessArrivals(now);
 
-        // 도착한 응답·실패. 처리 중에 들어오는 것(결과를 기다리던 코드가 보낸 새 명령의 콜백은 다음 Pump라 없다)은 다음 Tick이다.
+        // 시간 초과(도착보다 뒤). 그 다음 다시 보내기.
+        CheckTimeout(command, now);
+        CheckTimeout(stateQuery, now);
+        CheckTimeout(upload, now);
+        CheckTimeout(account, now);
+        ResendIfDue(command, now);
+        ResendIfDue(stateQuery, now);
+        ResendIfDue(upload, now);
+        ResendIfDue(account, now);
+
+        UpdateFreeGemReady();
+    }
+
+    // 일시정지·종료 직전: 보낸 요청을 서버에 닿게 하고(가짜 서버는 처리하고 응답도 바로 낸다) 도착한 것을 처리한다.
+    // 시간 초과·다시 보내기는 하지 않는다(시간이 흐른 것이 아니다).
+    public void Flush()
+    {
+        if (disposed) return;
+        server.Flush();
+        ProcessArrivals(realtime());
+        UpdateFreeGemReady();
+    }
+
+    // 도착한 응답·실패. 처리 중에 들어오는 것(결과를 기다리던 코드가 보낸 새 명령의 콜백은 다음 Pump라 없다)은 다음 Tick이다.
+    private void ProcessArrivals(double now)
+    {
         processing.Clear();
         processing.AddRange(inbox);
         inbox.Clear();
@@ -199,16 +261,6 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
             else HandleAttemptFailed(arrival.Operation, arrival.Attempt, now, CommandStatus.NetworkError);
         }
         processing.Clear();
-
-        // 시간 초과(도착보다 뒤). 그 다음 다시 보내기.
-        CheckTimeout(command, now);
-        CheckTimeout(stateQuery, now);
-        CheckTimeout(upload, now);
-        ResendIfDue(command, now);
-        ResendIfDue(stateQuery, now);
-        ResendIfDue(upload, now);
-
-        UpdateFreeGemReady();
     }
 
     // 끝낸 뒤로는 결과를 받지 않고 보내지 않는다(진행 중인 명령은 끝나지 않는다: 앱이 끝날 때 부른다).
@@ -302,7 +354,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         SendAttempt(operation);
     }
 
-    private bool IsActive(Operation operation) => operation == command || operation == stateQuery || operation == upload;
+    private bool IsActive(Operation operation) => operation == command || operation == stateQuery || operation == upload || operation == account;
 
     // 사용자가 누른 명령(결과를 모르면 확인창에서 다시 시도하거나 포기한다).
     private static bool IsUserCommand(ServerRequestKind kind) => kind == ServerRequestKind.Gacha || kind == ServerRequestKind.ClaimFreeGems;
@@ -316,6 +368,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         if (operation == command) command = null;
         if (operation == stateQuery) stateQuery = null;
         if (operation == upload) upload = null;
+        if (operation == account) account = null;
     }
 
     private void UpdateFreeGemReady()
