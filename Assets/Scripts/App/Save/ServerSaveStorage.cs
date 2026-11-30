@@ -358,7 +358,8 @@ public sealed class ServerSaveStorage : ISaveStorage
     private void StopUploads(string reason)
     {
         replacement = null;
-        Debug.LogError($"[ServerSaveStorage] {reason}. 이번 실행에서는 서버에 올리지 않습니다(다음 시작이 서버에서 다시 받는다).");
+        // 이유는 문장으로 끝날 수 있어(바깥의 오류 글) 뒤에 둔다.
+        Debug.LogError($"[ServerSaveStorage] 이번 실행에서는 서버에 올리지 않습니다(다음 시작이 서버에서 다시 받는다). 이유: {reason}");
         if (uploadsStopped) return;
         uploadsStopped = true;
         StopReason = reason;

@@ -101,6 +101,17 @@ public sealed class DevCommands
         Report(ok, $"골드 +{NumberFormatUtility.Format(amount)}", "골드가 너무 커서 더할 수 없습니다.");
     }
 
+    // 골드 x10과 같은 보상 경로로 더하되 서버의 검사 기준은 올리지 않는다: 도구 없이 말이 안 되는 증가가 생긴 것을 흉내 낸다(8-18 거절과
+    // 되돌리기를 기기에서 보려고). 곧 올리므로 서버가 받지 않고 마지막으로 받은 세이브로 되돌린다.
+    public void MultiplyGoldUnchecked()
+    {
+        double gold = session.Gold.Value.ToDouble();
+        GameNumber amount = GameNumber.FromDouble(Math.Max(gold * 9d, 10000d));
+        bool ok = session.GrantReward(amount, 0);
+        if (ok) saveStorage?.RequestUpload(game.CreateSaveData());
+        Report(ok, $"골드 +{NumberFormatUtility.Format(amount)}(검사 기준 그대로: 서버가 거절하면 되돌린다)", "골드가 너무 커서 더할 수 없습니다.");
+    }
+
     // 지금 레벨의 필요 경험치만큼 더한다. 레벨업은 게임의 LEVEL UP 버튼으로 한다.
     public bool AddExpForOneLevel()
     {
@@ -188,6 +199,22 @@ public sealed class DevCommands
         if (!fakeServer.TrySimulateOtherDevice(other, out string error)) return Report(false, "", $"다른 기기의 세이브를 두지 못했습니다: {error}");
         saveStorage?.RequestUpload(game.CreateSaveData());
         return Report(true, $"서버에 다른 기기의 세이브 #{fakeServer.SavedNumber}(골드 +{OtherDeviceExtraGold:0})를 두었습니다. 다음 올리기가 충돌해 그 진행도로 바뀝니다", "");
+    }
+
+    // 새 버전 앱의 기기가 이 앱에 없는 스테이지까지 진행해 서버에 올린 것처럼 둔다(가짜 서버의 관리 명령, 데이터 범위를 보지 않음, 8-21).
+    // 다음 올리기가 충돌을 받고, 이 기기는 그 세이브를 받지 못해(스테이지가 데이터에 없음) 올리기를 멈추고 다시 접속을 묻는다.
+    // 다시 접속하면 시작 오류 창(저장된 스테이지가 없음: 앱 업데이트)에서 멈춘다. 되돌리려면 세이브 폴더의 계정 세이브를 손으로 되돌린다.
+    public bool SimulateNewerDevice()
+    {
+        if (!HasFakeServer) return Report(false, "", "가짜 서버가 없습니다.");
+        int lastStage = Math.Max(CurrentStage, 1);
+        while (HasStage(lastStage + 1)) lastStage++;
+        PlayerSaveData other = game.CreateSaveData();
+        other.currentStageNumber = lastStage + 1;
+        if (!fakeServer.TrySimulateOtherDevice(other, out string error, checkRange: false))
+            return Report(false, "", $"새 버전 기기의 세이브를 두지 못했습니다: {error}");
+        saveStorage?.RequestUpload(game.CreateSaveData());
+        return Report(true, $"서버에 새 버전 기기의 세이브 #{fakeServer.SavedNumber}(스테이지 {lastStage + 1})를 두었습니다. 다음 올리기가 충돌해 올리기를 멈춥니다", "");
     }
 
     // 통신 흉내(지연, 요청·응답 유실, 오프라인). 그 뒤에 보내는 요청부터 따른다.

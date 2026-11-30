@@ -139,6 +139,11 @@ public sealed class DevPanel
         ConfirmButton(row, "server-reset", "서버 초기화", () => commands.ResetServer());
         ConfirmButton(row, "other-device", "다른 기기 흉내", () => commands.SimulateOtherDevice());
 
+        // 기기에서 거절·멈춤 길을 보는 흉내(8-18, 8-21). 진행도가 바뀌거나 세션이 멈추므로 두 번 눌러야 한다.
+        row = DevUi.Row(content);
+        ConfirmButton(row, "unchecked-gold", "골드 x10(검사 기준 그대로)", commands.MultiplyGoldUnchecked);
+        ConfirmButton(row, "newer-device", "새 버전 기기 흉내", () => commands.SimulateNewerDevice());
+
         ChoiceRow(content, "지연", Latencies, v => $"{v:0.#}초",
             v => commands.Network.LatencySeconds == v, v => commands.SetNetwork(commands.Network.WithLatency(v)));
         ChoiceRow(content, "요청 유실", LossRates, v => $"{v:P0}",

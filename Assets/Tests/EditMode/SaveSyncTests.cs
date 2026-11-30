@@ -437,6 +437,79 @@ public class SaveSyncTests
         }
     }
 
+    // 개발자 도구 "골드 x10(검사 기준 그대로)": 기준을 올리지 않아 서버가 거절하고 되돌린다(8-18을 기기에서 보는 길).
+    [Test]
+    public void DevTools_UncheckedGold_IsRejected_AndTheServersSaveComesBack()
+    {
+        FakeGameServer server = kit.NewServer();
+        ServerCommandService service = kit.NewService(server, kit.NewState());
+        Game game = new HeadlessGame(new PlayerSaveData(), challengeBosses: false, record: false).Game;
+        var progress = new FakeProgressAccess();
+        var storage = new ServerSaveStorage(service, progress, () => kit.Now, 30d, new PlayerSaveData(), false, 0);
+        var commands = new DevCommands(game, new DevBackupStore(Path.Combine(kit.Folder, "dev")), service, server, storage);
+        try
+        {
+            storage.RequestUpload(game.CreateSaveData());
+            RunStorage(service, storage, 0.1);
+            Assert.AreEqual(1, server.SavedNumber);
+
+            for (int i = 0; i < 3; i++) commands.MultiplyGoldUnchecked(); // 1만 → 10만 → 100만
+            RunStorage(service, storage, kit.Now + 0.1);
+
+            CollectionAssert.AreEqual(new[] { SaveReplaceReason.Rejected }, progress.Reasons, "거절 → 되돌림 안내");
+            Assert.AreEqual(1, server.SavedNumber, "서버는 받지 않았다");
+            Assert.AreEqual(1, server.CreateSaveSnapshot().rejected.Length, "받지 않은 세이브를 남겼다");
+        }
+        finally
+        {
+            game.Dispose();
+            service.Dispose();
+        }
+    }
+
+    // 개발자 도구 "새 버전 기기 흉내": 이 앱에 없는 스테이지의 세이브가 서버의 최신이 된다. 충돌 → 게임이 받지 않음(스테이지 없음) → 올리기 멈춤(8-21).
+    [Test]
+    public void DevTools_NewerDevice_StopsUploads_BecauseTheGameCannotTakeThatSave()
+    {
+        FakeGameServer server = kit.NewServer();
+        ServerCommandService service = kit.NewService(server, kit.NewState());
+        var run = new HeadlessGame(new PlayerSaveData(), challengeBosses: false, record: false);
+        run.RunUntil(5d, _ => 1d / 60d); // 시작 전환을 지나 인카운터 중(전환 중이면 교체가 Busy로 미뤄진다)
+        Game game = run.Game;
+        var storage = new ServerSaveStorage(service, new GameAccess(game), () => kit.Now, 30d, new PlayerSaveData(), false, 0);
+        var commands = new DevCommands(game, new DevBackupStore(Path.Combine(kit.Folder, "dev")), service, server, storage);
+        try
+        {
+            storage.RequestUpload(game.CreateSaveData());
+            RunStorage(service, storage, 0.1);
+
+            // 이 기기도 그 사이 조금 벌었다(서버가 가진 진행도와 같으면 올리지 않아 충돌도 없다. 실제 플레이에서는 늘 번다).
+            Assert.IsTrue(game.Session.GrantReward(GameNumber.FromDouble(5), 0));
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex(@"\[ServerSaveStorage\].*게임이 받지 않았습니다.*StageDatabase"));
+            Assert.IsTrue(commands.SimulateNewerDevice(), commands.LastMessage);
+            RunStorage(service, storage, kit.Now + 0.1);
+
+            Assert.AreEqual(SaveSync.Stopped, storage.Sync.Value);
+            StringAssert.Contains("StageDatabase", storage.StopReason);
+            Assert.AreEqual(1, game.Session.CurrentStageNumber.Value, "진행도는 바뀌지 않았다");
+        }
+        finally
+        {
+            game.Dispose();
+            service.Dispose();
+        }
+    }
+
+    // 진짜 게임의 진행도 교체(Game.LoadSnapshot). 안내는 하지 않는다.
+    private sealed class GameAccess : IProgressAccess
+    {
+        private readonly Game game;
+        public GameAccess(Game game) => this.game = game;
+        public PlayerSaveData CurrentProgress() => game.CreateSaveData();
+        public SnapshotLoad TryRestore(PlayerSaveData save, out string error) => game.LoadSnapshot(save, out error);
+        public void NotifyRestored(SaveReplaceReason reason) { }
+    }
+
     private void RunStorage(ServerCommandService service, ServerSaveStorage storage, double until)
     {
         while (kit.Now < until)

@@ -183,11 +183,13 @@ public sealed class FakeGameServer : IGameServer
 
     // 다른 기기가 올린 것처럼 이 진행도를 계정의 지금 세이브로 둔다(관리 명령, 개발자 도구의 "다른 기기 흉내", 8-19). 이 기기의 기준 번호는
     // 그대로라 다음 올리기가 SaveConflict를 받는다. 검사 기준도 올린다(다른 기기가 그만큼 진행했다).
-    public bool TrySimulateOtherDevice(PlayerSaveData progress, out string error)
+    // checkRange = false: 데이터 범위를 보지 않는다. 새 버전 앱(스테이지가 더 있는 데이터)의 기기가 진행한 것을 흉내 낸다(8-21: 이 앱은 그 세이브를
+    // 받지 못해 올리기를 멈추고 다시 접속을 묻는다). 세이브 형식은 언제나 본다(서버 DB가 읽을 수 있어야 한다).
+    public bool TrySimulateOtherDevice(PlayerSaveData progress, out string error, bool checkRange = true)
     {
         if (progress == null) { error = "진행도가 없습니다."; return false; }
         if (IsBroken) { error = $"서버가 고장 상태입니다: {BrokenReason}"; return false; }
-        string range = progressCheck.FindRangeError(progress);
+        string range = checkRange ? progressCheck.FindRangeError(progress) : null;
         if (range != null) { error = $"데이터 범위 밖의 진행도입니다: {range}"; return false; }
         if (!PlayerSaveFormat.TrySerialize(progress, prettyPrint: false, out string json, out error)) return false;
 
