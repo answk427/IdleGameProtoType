@@ -28,7 +28,9 @@ public static class TextKeys
     {
         public const string Title = "save_error.title";               // 진행도를 읽지 못함
         public const string TitleServer = "save_error.title_server";  // 서버에 닿지 못함
+        public const string TitleSync = "save_error.title_sync";      // 실행 중 서버와 진행도를 맞추지 못함(8-21)
         public const string Quit = "save_error.quit";
+        public const string Reconnect = "save_error.reconnect";
 
         // 본문 = 무슨 일이 있었나 + 무엇을 할 수 있나 + 진행도는 어떻게 되나(문장 셋)
         public const string BodyTooNew = "save_error.body.too_new";
@@ -37,9 +39,15 @@ public static class TextKeys
         public const string BodyUnreadable = "save_error.body.unreadable";
         public const string BodyServerOffline = "save_error.body.server_offline";
         public const string BodyServerUnavailable = "save_error.body.server_unavailable";
+        public const string BodyServerOfflineRunning = "save_error.body.server_offline_running";
+        public const string BodyServerUnavailableRunning = "save_error.body.server_unavailable_running";
+        public const string BodySyncStopped = "save_error.body.sync_stopped";
         public const string NextRetry = "save_error.next.retry";
         public const string NextUpdate = "save_error.next.update";
+        public const string NextReconnect = "save_error.next.reconnect";
         public const string SaveUnchanged = "save_error.save.unchanged";
+        public const string SaveResumeOnConnect = "save_error.save.resume_on_connect";
+        public const string SaveUnsyncedLost = "save_error.save.unsynced_lost";
 
         // 이유 한 줄(저장소·서버가 준 진단 원문 {0}은 번역하지 않는다)
         public const string ReasonCorrupt = "save_error.reason.corrupt";
@@ -51,6 +59,8 @@ public static class TextKeys
         public const string ReasonServerOffline = "save_error.reason.server_offline";
         public const string ReasonServerTimeout = "save_error.reason.server_timeout";
         public const string ReasonServerUnavailable = "save_error.reason.server_unavailable";
+        public const string ReasonSyncStopped = "save_error.reason.sync_stopped";
+        public const string ReasonSyncStoppedDetail = "save_error.reason.sync_stopped_detail";
     }
 
     public static class ProgressRestored

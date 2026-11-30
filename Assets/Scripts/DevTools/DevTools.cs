@@ -26,13 +26,20 @@ public sealed class DevTools : MonoBehaviour
     private IDisposable inputLease;
     private bool isOpen;
 
-    // 도메인 리로드를 끈 플레이에서도 이전 플레이의 명령이 남지 않게 한다.
+    // 도메인 리로드를 끈 플레이에서도 이전 플레이의 명령이 남지 않게 한다. 씬을 읽을 때마다 붙는다: 세션 다시 시작은 씬 다시 읽기다
+    // (docs/SERVER_DESIGN.md 8-21). 도구의 GameObject는 그 씬에 있어 씬과 함께 사라진다.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetStatics() => Commands = null;
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void Bootstrap()
+    private static void ResetStatics()
     {
+        Commands = null;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    // 첫 씬도 이것으로 온다. 같은 씬에 두 번 붙지 않게 이미 있으면 그대로 둔다.
+    private static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+    {
+        if (FindAnyObjectByType<DevTools>() != null) return;
         GameInitializer found = FindAnyObjectByType<GameInitializer>();
         if (found == null) return; // 게임 씬이 아니다
 

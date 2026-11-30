@@ -72,10 +72,22 @@
     "ko": "서버에 연결할 수 없습니다"
   },
   {
+    "Key": 204,
+    "id": 204,
+    "key": "save_error.title_sync",
+    "ko": "진행도를 맞추지 못했습니다"
+  },
+  {
     "Key": 202,
     "id": 202,
     "key": "save_error.quit",
     "ko": "게임 종료"
+  },
+  {
+    "Key": 205,
+    "id": 205,
+    "key": "save_error.reconnect",
+    "ko": "다시 접속"
   },
   {
     "Key": 211,
@@ -114,6 +126,24 @@
     "ko": "서버 점검 중이라 게임을 시작하지 않았습니다."
   },
   {
+    "Key": 217,
+    "id": 217,
+    "key": "save_error.body.server_offline_running",
+    "ko": "서버 연결이 끊겨 게임을 멈췄습니다."
+  },
+  {
+    "Key": 218,
+    "id": 218,
+    "key": "save_error.body.server_unavailable_running",
+    "ko": "서버 점검 중이라 게임을 멈췄습니다."
+  },
+  {
+    "Key": 219,
+    "id": 219,
+    "key": "save_error.body.sync_stopped",
+    "ko": "서버와 진행도를 맞추지 못해 게임을 멈췄습니다."
+  },
+  {
     "Key": 224,
     "id": 224,
     "key": "save_error.next.retry",
@@ -126,10 +156,28 @@
     "ko": "앱을 업데이트한 뒤 다시 실행해 주세요."
   },
   {
+    "Key": 226,
+    "id": 226,
+    "key": "save_error.next.reconnect",
+    "ko": "다시 접속하면 서버에 저장된 진행도로 다시 시작합니다."
+  },
+  {
     "Key": 233,
     "id": 233,
     "key": "save_error.save.unchanged",
     "ko": "저장된 진행도는 바꾸지 않았습니다."
+  },
+  {
+    "Key": 234,
+    "id": 234,
+    "key": "save_error.save.resume_on_connect",
+    "ko": "다시 연결되면 이어서 저장합니다."
+  },
+  {
+    "Key": 235,
+    "id": 235,
+    "key": "save_error.save.unsynced_lost",
+    "ko": "서버에 저장되지 않은 이 기기의 진행도는 사라집니다."
   },
   {
     "Key": 241,
@@ -184,6 +232,18 @@
     "id": 250,
     "key": "save_error.reason.server_unavailable",
     "ko": "서버 점검 중"
+  },
+  {
+    "Key": 251,
+    "id": 251,
+    "key": "save_error.reason.sync_stopped",
+    "ko": "올리기 멈춤"
+  },
+  {
+    "Key": 252,
+    "id": 252,
+    "key": "save_error.reason.sync_stopped_detail",
+    "ko": "올리기 멈춤: {0}"
   },
   {
     "Key": 301,

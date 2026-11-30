@@ -17,6 +17,7 @@ public sealed class SaveErrorPresenter : IWindowPresenter
     {
         None,
         Retry,
+        Reconnect,
         Quit,
     }
 
@@ -53,12 +54,17 @@ public sealed class SaveErrorPresenter : IWindowPresenter
     public static bool IsServerProblem(SaveProblem problem) =>
         problem == SaveProblem.ServerOffline || problem == SaveProblem.ServerTimeout || problem == SaveProblem.ServerUnavailable;
 
-    public static string FormatTitle(UIText text, SaveErrorArgs args) =>
-        text.Get(IsServerProblem(args.Problem) ? TextKeys.SaveError.TitleServer : TextKeys.SaveError.Title);
+    public static string FormatTitle(UIText text, SaveErrorArgs args)
+    {
+        if (args.Problem == SaveProblem.SyncStopped) return text.Get(TextKeys.SaveError.TitleSync);
+        return text.Get(IsServerProblem(args.Problem) ? TextKeys.SaveError.TitleServer : TextKeys.SaveError.Title);
+    }
 
     // 본문: 무슨 일이 있었나 + 무엇을 할 수 있나 + 진행도는 어떻게 되나. 할 수 있는 것이 없으면 그 문장은 빠진다.
+    // 시작(게임을 시작하지 않았다)과 실행 중(게임을 멈췄다, 8-21)이 다르다.
     public static string FormatBody(UIText text, SaveErrorArgs args)
     {
+        bool running = args.Phase == SaveErrorPhase.Running;
         string what;
         switch (args.Problem)
         {
@@ -66,17 +72,27 @@ public sealed class SaveErrorPresenter : IWindowPresenter
             case SaveProblem.ReadFailed: what = TextKeys.SaveError.BodyReadFailed; break;
             case SaveProblem.StageMissing: what = TextKeys.SaveError.BodyStageMissing; break;
             case SaveProblem.ServerOffline:
-            case SaveProblem.ServerTimeout: what = TextKeys.SaveError.BodyServerOffline; break;
-            case SaveProblem.ServerUnavailable: what = TextKeys.SaveError.BodyServerUnavailable; break;
+            case SaveProblem.ServerTimeout:
+                what = running ? TextKeys.SaveError.BodyServerOfflineRunning : TextKeys.SaveError.BodyServerOffline;
+                break;
+            case SaveProblem.ServerUnavailable:
+                what = running ? TextKeys.SaveError.BodyServerUnavailableRunning : TextKeys.SaveError.BodyServerUnavailable;
+                break;
+            case SaveProblem.SyncStopped: what = TextKeys.SaveError.BodySyncStopped; break;
             default: what = TextKeys.SaveError.BodyUnreadable; break; // Corrupt
         }
 
         string next;
-        if (Offers(args, SaveRecovery.Retry)) next = TextKeys.SaveError.NextRetry;
+        if (Offers(args, SaveRecovery.Reconnect)) next = TextKeys.SaveError.NextReconnect;
+        else if (Offers(args, SaveRecovery.Retry)) next = TextKeys.SaveError.NextRetry;
         else if (args.Problem == SaveProblem.TooNew || args.Problem == SaveProblem.StageMissing) next = TextKeys.SaveError.NextUpdate;
         else next = null;
 
-        string save = text.Get(TextKeys.SaveError.SaveUnchanged);
+        string saveKey;
+        if (args.Problem == SaveProblem.SyncStopped) saveKey = TextKeys.SaveError.SaveUnsyncedLost;
+        else if (running) saveKey = TextKeys.SaveError.SaveResumeOnConnect;
+        else saveKey = TextKeys.SaveError.SaveUnchanged;
+        string save = text.Get(saveKey);
         return next != null
             ? text.Get(what) + SentenceSeparator + text.Get(next) + SentenceSeparator + save
             : text.Get(what) + SentenceSeparator + save;
@@ -106,13 +122,24 @@ public sealed class SaveErrorPresenter : IWindowPresenter
                 return text.Get(TextKeys.SaveError.ReasonServerTimeout);
             case SaveProblem.ServerUnavailable:
                 return text.Get(TextKeys.SaveError.ReasonServerUnavailable);
+            case SaveProblem.SyncStopped:
+                return args.Detail != null
+                    ? text.Format(TextKeys.SaveError.ReasonSyncStoppedDetail, args.Detail)
+                    : text.Get(TextKeys.SaveError.ReasonSyncStopped);
             default:
                 return args.Problem.ToString();
         }
     }
 
-    public static string LabelOf(UIText text, SaveRecovery recovery) =>
-        recovery == SaveRecovery.Retry ? text.Get(TextKeys.Common.Retry) : recovery.ToString();
+    public static string LabelOf(UIText text, SaveRecovery recovery)
+    {
+        switch (recovery)
+        {
+            case SaveRecovery.Retry: return text.Get(TextKeys.Common.Retry);
+            case SaveRecovery.Reconnect: return text.Get(TextKeys.SaveError.Reconnect);
+            default: return recovery.ToString();
+        }
+    }
 
     // ── 단계 ──
 
@@ -133,12 +160,21 @@ public sealed class SaveErrorPresenter : IWindowPresenter
         switch (action)
         {
             case ButtonAction.Retry: return LabelOf(text, SaveRecovery.Retry);
+            case ButtonAction.Reconnect: return LabelOf(text, SaveRecovery.Reconnect);
             case ButtonAction.Quit: return text.Get(TextKeys.SaveError.Quit);
             default: return null; // 숨긴다
         }
     }
 
-    private static ButtonAction ActionOf(SaveRecovery recovery) => recovery == SaveRecovery.Retry ? ButtonAction.Retry : ButtonAction.None;
+    private static ButtonAction ActionOf(SaveRecovery recovery)
+    {
+        switch (recovery)
+        {
+            case SaveRecovery.Retry: return ButtonAction.Retry;
+            case SaveRecovery.Reconnect: return ButtonAction.Reconnect;
+            default: return ButtonAction.None;
+        }
+    }
 
     private static bool Offers(SaveErrorArgs args, SaveRecovery recovery)
     {
@@ -159,7 +195,11 @@ public sealed class SaveErrorPresenter : IWindowPresenter
         {
             case ButtonAction.Retry:
                 finished = true;
-                window.Close(SaveRecovery.Retry); // 기다리던 조립 지점이 이 호출 안에서 이어서 돈다(다시 받기, 같은 창을 다시 열기)
+                window.Close(SaveRecovery.Retry); // 기다리던 쪽이 이 호출 안에서 이어서 돈다(다시 받기·보내기, 같은 창을 다시 열기)
+                break;
+            case ButtonAction.Reconnect:
+                finished = true;
+                window.Close(SaveRecovery.Reconnect);
                 break;
             case ButtonAction.Quit:
                 finished = true; // 종료가 끝나기 전에 다시 눌러도 한 번만 부른다

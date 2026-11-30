@@ -119,13 +119,55 @@ public class SaveErrorPresenterTests
         AssertLabels(null, null, "게임 종료");
     }
 
+    // ── 실행 중(8-21) ──
+
+    [TestCase(SaveProblem.ServerOffline, "서버 연결이 끊겨 게임을 멈췄습니다.")]
+    [TestCase(SaveProblem.ServerTimeout, "서버 연결이 끊겨 게임을 멈췄습니다.")]
+    [TestCase(SaveProblem.ServerUnavailable, "서버 점검 중이라 게임을 멈췄습니다.")]
+    public void WhileRunning_TheServerCannotBeReached_SaysTheGameIsPaused_AndSavingResumes(SaveProblem problem, string what)
+    {
+        Bind(SaveErrorArgs.Running(problem, null, new[] { SaveRecovery.Retry }));
+
+        Assert.AreEqual("서버에 연결할 수 없습니다", view.Title);
+        Assert.AreEqual(what + " 다시 시도해 보세요. 다시 연결되면 이어서 저장합니다.", view.Body);
+        AssertLabels(null, "다시 시도", "게임 종료");
+    }
+
+    [Test]
+    public void SyncStopped_OffersReconnect_AndSaysWhatIsLost()
+    {
+        Bind(SaveErrorArgs.Running(SaveProblem.SyncStopped, "서버의 세이브를 읽지 못했습니다", new[] { SaveRecovery.Reconnect }));
+
+        Assert.AreEqual("진행도를 맞추지 못했습니다", view.Title);
+        Assert.AreEqual("서버와 진행도를 맞추지 못해 게임을 멈췄습니다. 다시 접속하면 서버에 저장된 진행도로 다시 시작합니다. " +
+                        "서버에 저장되지 않은 이 기기의 진행도는 사라집니다.", view.Body);
+        Assert.AreEqual("올리기 멈춤: 서버의 세이브를 읽지 못했습니다", view.Reason);
+        AssertLabels(null, "다시 접속", "게임 종료");
+
+        view.Tap(view.SlotOf("다시 접속"));
+        view.Tap(view.SlotOf("다시 접속"));
+        CollectionAssert.AreEqual(new[] { SaveRecovery.Reconnect }, window.Closed, "한 번만");
+    }
+
+    [Test]
+    public void Args_KeepThePhase_AndRefuseProblemsOfTheOtherPhase()
+    {
+        Assert.AreEqual(SaveErrorPhase.Start, Failed(SaveProblem.ServerOffline, null, SaveRecovery.Retry).Phase);
+        Assert.AreEqual(SaveErrorPhase.Running, SaveErrorArgs.Running(SaveProblem.ServerOffline, null, new[] { SaveRecovery.Retry }).Phase);
+        Assert.Throws<ArgumentException>(() => Failed(SaveProblem.SyncStopped, null), "올리기 멈춤은 실행 중에만");
+        foreach (SaveProblem startOnly in new[] { SaveProblem.Corrupt, SaveProblem.TooNew, SaveProblem.ReadFailed, SaveProblem.StageMissing })
+            Assert.Throws<ArgumentException>(() => SaveErrorArgs.Running(startOnly, null, new SaveRecovery[0]), startOnly.ToString());
+    }
+
     // 모든 이유가 제목·본문·이유 줄을 화면 글로 만든다(키가 그대로 보이지 않는다).
     [Test]
     public void EveryProblem_HasTextForEveryLine()
     {
         foreach (SaveProblem problem in Enum.GetValues(typeof(SaveProblem)))
         {
-            SaveErrorArgs args = problem == SaveProblem.StageMissing ? SaveErrorArgs.StageMissing(3) : Failed(problem, null, SaveRecovery.Retry);
+            SaveErrorArgs args = problem == SaveProblem.StageMissing ? SaveErrorArgs.StageMissing(3)
+                : problem == SaveProblem.SyncStopped ? SaveErrorArgs.Running(problem, null, new[] { SaveRecovery.Reconnect })
+                : Failed(problem, null, SaveRecovery.Retry);
             SetUp();
             Bind(args);
             foreach (string line in new[] { view.Title, view.Body, view.Reason })

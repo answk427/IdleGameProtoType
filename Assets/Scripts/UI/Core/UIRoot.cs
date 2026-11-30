@@ -167,15 +167,20 @@ public class UIRoot : MonoBehaviour
     // (Closed). 게임 종료는 창이 직접 한다. 창을 띄울 수 없으면(Prepare 전) Failed가 바로 온다.
     public Awaitable<WindowResult<SaveRecovery>> ShowSaveError(SaveErrorArgs args)
     {
-        if (windows == null)
-        {
-            Debug.LogError("[UIRoot] Prepare가 끝나지 않아 세이브 오류 창을 띄울 수 없습니다.");
-            var failed = new AwaitableCompletionSource<WindowResult<SaveRecovery>>();
-            failed.SetResult(new WindowResult<SaveRecovery>(WindowStatus.Failed, default));
-            return failed.Awaitable;
-        }
+        WindowHandle<SaveRecovery> handle = OpenSaveError(args);
+        if (handle != null) return handle.Closed;
 
-        return windows.Open(args).Closed;
+        var failed = new AwaitableCompletionSource<WindowResult<SaveRecovery>>();
+        failed.SetResult(new WindowResult<SaveRecovery>(WindowStatus.Failed, default));
+        return failed.Awaitable;
+    }
+
+    // 같은 창을 손잡이로 연다(실행 중 연결 끊김: 연결이 돌아오면 부르는 쪽이 닫는다, docs/SERVER_DESIGN.md 8-21). Prepare 전이면 null.
+    public WindowHandle<SaveRecovery> OpenSaveError(SaveErrorArgs args)
+    {
+        if (windows != null) return windows.Open(args);
+        Debug.LogError("[UIRoot] Prepare가 끝나지 않아 세이브 오류 창을 띄울 수 없습니다.");
+        return null;
     }
 
     // 서버가 진행도를 받지 않아 서버에 마지막으로 저장된 진행도로 되돌렸다는 안내(docs/SERVER_DESIGN.md 8-18).

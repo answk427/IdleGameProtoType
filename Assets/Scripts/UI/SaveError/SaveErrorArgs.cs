@@ -15,6 +15,9 @@ public sealed class SaveErrorArgs : IWindowArgs<SaveErrorWindow, SaveRecovery>
 
     public SaveProblem Problem { get; }
 
+    // 언제 멈췄나(시작 / 실행 중, docs/SERVER_DESIGN.md 8-21). 글이 다르다.
+    public SaveErrorPhase Phase { get; }
+
     // 경로 없는 이유 한 줄(검사기 메시지, 예외 형식 이름). 없을 수 있다.
     public string Detail { get; }
 
@@ -24,25 +27,37 @@ public sealed class SaveErrorArgs : IWindowArgs<SaveErrorWindow, SaveRecovery>
     // 고를 수 있는 것(보이는 순서). 비어 있으면 게임 종료만. 만든 뒤 바뀌지 않는다(받은 목록을 복사해 둔다).
     public IReadOnlyList<SaveRecovery> Recoveries => recoveries;
 
-    private SaveErrorArgs(SaveProblem problem, string detail, int stageNumber, SaveRecovery[] recoveries)
+    private SaveErrorArgs(SaveProblem problem, SaveErrorPhase phase, string detail, int stageNumber, SaveRecovery[] recoveries)
     {
         Problem = problem;
+        Phase = phase;
         Detail = detail;
         StageNumber = stageNumber;
         this.recoveries = recoveries;
     }
 
-    // 서버에 닿지 못함, 서버의 세이브를 쓸 수 없음, 옛 세이브 파일을 읽지 못함.
+    // 시작할 때: 서버에 닿지 못함, 서버의 세이브를 쓸 수 없음, 옛 세이브 파일을 읽지 못함.
     public static SaveErrorArgs LoadFailed(SaveProblem problem, string detail, IReadOnlyList<SaveRecovery> recoveries)
     {
         if (problem == SaveProblem.StageMissing)
             throw new ArgumentException("스테이지 없음은 StageMissing(번호)로 만든다.", nameof(problem));
-        return new SaveErrorArgs(problem, detail, 0, Checked(recoveries));
+        if (problem == SaveProblem.SyncStopped)
+            throw new ArgumentException("올리기 멈춤은 실행 중에만 있다(Running).", nameof(problem));
+        return new SaveErrorArgs(problem, SaveErrorPhase.Start, detail, 0, Checked(recoveries));
+    }
+
+    // 실행 중(8-21): 서버에 닿지 못함(ServerOffline·ServerTimeout·ServerUnavailable), 올리기를 멈춤(SyncStopped).
+    public static SaveErrorArgs Running(SaveProblem problem, string detail, IReadOnlyList<SaveRecovery> recoveries)
+    {
+        if (problem != SaveProblem.ServerOffline && problem != SaveProblem.ServerTimeout && problem != SaveProblem.ServerUnavailable &&
+            problem != SaveProblem.SyncStopped)
+            throw new ArgumentException($"실행 중에는 서버 문제와 올리기 멈춤만 있다({problem}).", nameof(problem));
+        return new SaveErrorArgs(problem, SaveErrorPhase.Running, detail, 0, Checked(recoveries));
     }
 
     // 세이브는 읽혔지만 저장된 스테이지가 게임 데이터에 없음(데이터 쪽 오류라 고칠 것이 없다: 게임 종료만).
     public static SaveErrorArgs StageMissing(int stageNumber) =>
-        new SaveErrorArgs(SaveProblem.StageMissing, null, stageNumber, NoRecoveries);
+        new SaveErrorArgs(SaveProblem.StageMissing, SaveErrorPhase.Start, null, stageNumber, NoRecoveries);
 
     private static SaveRecovery[] Checked(IReadOnlyList<SaveRecovery> recoveries)
     {

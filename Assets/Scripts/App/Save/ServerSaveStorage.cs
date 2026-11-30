@@ -23,6 +23,9 @@ using UnityEngine;
 //   서버에서 그 진행도를 받는다). 서버의 세이브를 읽지 못함(더 새 형식 포함)·게임이 받지 않음(Refused)·쓸 수 없는 번호면 바꾸지 않고
 //   이번 실행의 올리기를 멈춘다(에러 로그).
 // - 일시정지·종료(Flush): 마지막 진행도를 보내고 서버에 닿게 한다(ISaveUploads.Flush). 보내는 중인 것이 있으면 그것을 먼저 끝낸다.
+// - 연결 상태(Sync, 8-21): 올리기 하나가 끝날 때마다 그 결과로 정하고 알린다(SyncReported). 응답이 왔으면 Ok, 연결 실패 Offline,
+//   시간 초과 Timeout, 점검·서버 오류 Unavailable, Busy는 그대로. 올리기를 멈추면 Stopped(이번 실행 내내). 바깥(SaveSyncGuard)이 이것으로
+//   게임을 멈추고 묻는다. RetryNow는 간격을 기다리지 않고 다음 Tick에 다시 보낸다.
 // 실제 시간(단조, 배속과 무관)으로 잰다.
 public sealed class ServerSaveStorage : ISaveStorage
 {
@@ -61,6 +64,9 @@ public sealed class ServerSaveStorage : ISaveStorage
     private Replacement replacement; // 바꿀 서버의 세이브. 있는 동안 올리기를 멈춘다
     private bool uploadsStopped;     // 이번 실행에서는 올리지 않는다(바꾸지 못함)
 
+    private readonly ReactiveProperty<SaveSync> sync = new ReactiveProperty<SaveSync>(SaveSync.Ok);
+    private readonly Subject<SaveSync> syncReported = new Subject<SaveSync>();
+
     // uploads: 명령 서비스(세이브 올리기 줄). progress: 지금 진행도를 읽고 서버의 세이브로 바꾸는 쪽(게임 + 안내).
     // intervalSeconds: 간격 올리기와 실패 뒤 다시 보내기의 간격(0보다 큼).
     // start: 시작한 진행도. serverHasStart: 서버가 이미 그 진행도를 갖고 있다(서버에서 받아 시작했다). 아니면(새 계정, 옛 로컬 세이브에서
@@ -93,6 +99,21 @@ public sealed class ServerSaveStorage : ISaveStorage
 
     // 서버가 올린 세이브를 받았을 때(번호). 조립 지점이 옛 로컬 세이브를 옮기는 때로 쓴다(8-20).
     public event Action<long> Accepted;
+
+    // 마지막으로 끝난 올리기로 본 연결 상태(8-21). 처음은 Ok(계정을 받고 시작했다).
+    public IReadOnlyReactiveProperty<SaveSync> Sync => sync;
+    // 올리기 하나가 끝날 때마다(같은 상태가 이어져도) 그 결과, 그리고 올리기를 멈출 때 Stopped. 다시 시도의 결과를 기다리는 쪽이 본다.
+    public Observable<SaveSync> SyncReported => syncReported;
+    // 올리기를 멈춘 이유(경로 없는 한 줄). 멈추지 않았으면 null.
+    public string StopReason { get; private set; }
+
+    // 간격을 기다리지 않고 다음 Tick에 다시 보낸다(연결 끊김 창의 "다시 시도"). 보낼 것이 없거나 멈췄으면 false(보내지 않는다).
+    public bool RetryNow()
+    {
+        if (uploadsStopped || replacement != null || pending == null) return false;
+        nextSendAt = double.NegativeInfinity;
+        return true;
+    }
 
     public void Save(PlayerSaveData data)
     {
@@ -144,7 +165,32 @@ public sealed class ServerSaveStorage : ISaveStorage
         sending = null;
         Complete(result);
         sendingData = null;
+        Report(SyncAfter(result));
         return true;
+    }
+
+    // 끝난 올리기 하나의 결과로 본 연결 상태. null이면 바꾸지 않는다(Busy: 보내지 않았다).
+    private static SaveSync? SyncAfter(CommandResult<SaveUploadResult> result)
+    {
+        switch (result.Status)
+        {
+            case CommandStatus.Success: return SaveSync.Ok;
+            case CommandStatus.NetworkError: return SaveSync.Offline;
+            case CommandStatus.Timeout: return SaveSync.Timeout;
+            case CommandStatus.Rejected:
+                return result.Reason == ServerRejectReason.Unavailable || result.Reason == ServerRejectReason.ServerError
+                    ? SaveSync.Unavailable
+                    : SaveSync.Ok; // 판정으로 거절했다: 서버에 닿았다
+            default: return null;
+        }
+    }
+
+    // 멈춘 뒤로는 Stopped 그대로다(그 실행 내내).
+    private void Report(SaveSync? state)
+    {
+        if (state == null || uploadsStopped) return;
+        sync.Value = state.Value;
+        syncReported.OnNext(state.Value);
     }
 
     private void Offer(PlayerSaveData data)
@@ -312,9 +358,23 @@ public sealed class ServerSaveStorage : ISaveStorage
     private void StopUploads(string reason)
     {
         replacement = null;
-        uploadsStopped = true;
         Debug.LogError($"[ServerSaveStorage] {reason}. 이번 실행에서는 서버에 올리지 않습니다(다음 시작이 서버에서 다시 받는다).");
+        if (uploadsStopped) return;
+        uploadsStopped = true;
+        StopReason = reason;
+        sync.Value = SaveSync.Stopped;
+        syncReported.OnNext(SaveSync.Stopped);
     }
+}
+
+// 서버와의 연결 상태(세이브 올리기로 본 것, docs/SERVER_DESIGN.md 8-21).
+public enum SaveSync
+{
+    Ok,          // 마지막 올리기가 서버에 닿았다(받음, 또는 판정으로 거절)
+    Offline,     // 마지막 올리기가 연결 실패로 끝났다
+    Timeout,     // 마지막 올리기가 응답 없이 끝났다
+    Unavailable, // 서버가 요청을 받지 않았다(점검, 고장) 또는 처리하지 못했다(서버 오류)
+    Stopped,     // 이번 실행에서는 더 올리지 않는다(서버의 세이브로 바꾸지 못함 등). 다시 접속해야 한다
 }
 
 // 서버의 세이브로 진행도를 바꾸는 이유(안내가 다르다).

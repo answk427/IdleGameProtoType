@@ -597,6 +597,102 @@ public class ServerSaveStorageTests
         AssertUploadsStopped();
     }
 
+    // ── 연결 상태(8-21) ──
+
+    private static IEnumerable<TestCaseData> SyncCases()
+    {
+        yield return new TestCaseData(Ok(1), SaveSync.Ok).SetName("Sync_Success_IsOk");
+        yield return new TestCaseData(Failed(CommandStatus.NetworkError), SaveSync.Offline).SetName("Sync_NetworkError_IsOffline");
+        yield return new TestCaseData(Failed(CommandStatus.Timeout), SaveSync.Timeout).SetName("Sync_Timeout_IsTimeout");
+        yield return new TestCaseData(Rejected(ServerRejectReason.Unavailable), SaveSync.Unavailable).SetName("Sync_Unavailable_IsUnavailable");
+        yield return new TestCaseData(Rejected(ServerRejectReason.ServerError), SaveSync.Unavailable).SetName("Sync_ServerError_IsUnavailable");
+        yield return new TestCaseData(Rejected(ServerRejectReason.InvalidSave), SaveSync.Ok).SetName("Sync_ADecision_IsOk");
+        yield return new TestCaseData(Conflict(4, Json(99)), SaveSync.Ok).SetName("Sync_Conflict_IsOk");
+    }
+
+    [TestCaseSource(nameof(SyncCases))]
+    public void EachFinishedUpload_ReportsTheSync(CommandResult<SaveUploadResult> result, SaveSync expected)
+    {
+        var reported = new List<SaveSync>();
+        storage.SyncReported.Subscribe(reported.Add);
+        Save(1);
+        TickAt(0);
+        LogAssert.ignoreFailingMessages = true; // InvalidSave는 에러 로그를 낸다(그 시험은 따로 있다)
+        uploads.Answer(0, result);
+        TickAt(1);
+        LogAssert.ignoreFailingMessages = false;
+
+        CollectionAssert.AreEqual(new[] { expected }, reported);
+        Assert.AreEqual(expected, storage.Sync.Value);
+    }
+
+    [Test]
+    public void TheSameFailureAgain_IsReportedAgain_AndASuccessBringsItBack()
+    {
+        var reported = new List<SaveSync>();
+        storage.SyncReported.Subscribe(reported.Add);
+        Save(1);
+        TickAt(0);
+        uploads.Answer(0, Failed(CommandStatus.NetworkError));
+        TickAt(1);
+        TickAt(1 + Interval);
+        uploads.Answer(1, Failed(CommandStatus.NetworkError));
+        TickAt(2 + Interval);
+        CollectionAssert.AreEqual(new[] { SaveSync.Offline, SaveSync.Offline }, reported, "같은 상태가 이어져도 올리기마다 알린다(다시 시도의 결과)");
+
+        TickAt(2 + 2 * Interval);
+        uploads.Answer(2, Ok(1));
+        TickAt(3 + 2 * Interval);
+        Assert.AreEqual(SaveSync.Ok, storage.Sync.Value);
+    }
+
+    [Test]
+    public void Busy_DoesNotChangeTheSync()
+    {
+        var reported = new List<SaveSync>();
+        storage.SyncReported.Subscribe(reported.Add);
+        uploads.Immediate = Failed(CommandStatus.Busy);
+        Save(1);
+        TickAt(0);
+        CollectionAssert.IsEmpty(reported, "보내지 않았다");
+        Assert.AreEqual(SaveSync.Ok, storage.Sync.Value);
+    }
+
+    [Test]
+    public void Stopped_IsReportedOnce_StaysForTheRun_AndKeepsTheReason()
+    {
+        var reported = new List<SaveSync>();
+        storage.SyncReported.Subscribe(reported.Add);
+        Save(10);
+        TickAt(0);
+        LogAssert.Expect(LogType.Error, new Regex(@"\[ServerSaveStorage\].*서버의 세이브를 읽지 못했습니다"));
+        uploads.Answer(0, Conflict(4, "{broken"));
+        TickAt(1);
+
+        CollectionAssert.AreEqual(new[] { SaveSync.Stopped }, reported);
+        Assert.AreEqual(SaveSync.Stopped, storage.Sync.Value);
+        StringAssert.Contains("서버의 세이브를 읽지 못했습니다", storage.StopReason);
+        Assert.IsFalse(storage.RetryNow(), "멈춘 뒤에는 다시 보내지 않는다");
+    }
+
+    [Test]
+    public void RetryNow_SendsAtTheNextTick_WithoutWaitingTheInterval()
+    {
+        Save(1);
+        TickAt(0);
+        uploads.Answer(0, Failed(CommandStatus.NetworkError));
+        TickAt(1);
+        Assert.IsTrue(storage.RetryNow());
+        TickAt(2);
+        Assert.AreEqual(2, uploads.Sent.Count, "간격 전에 다시 보냈다");
+    }
+
+    [Test]
+    public void RetryNow_WithNothingToSend_IsFalse()
+    {
+        Assert.IsFalse(storage.RetryNow(), "올릴 것이 없다");
+    }
+
     // 결과를 모르는 올리기는 정해진 수까지만 기억한다(가장 오래된 것부터 잊는다). 잊은 것이 서버에 있으면 자기 것인지 알 수 없어
     // 다른 기기의 것으로 본다(서버의 진행도로 이어 간다: 잃는 것은 그 뒤 이 기기에서 받지 못한 진행도다).
     [Test]

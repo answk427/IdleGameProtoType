@@ -16,10 +16,12 @@ using UnityEngine.Serialization;
 //      3·4에서 멈추면(서버에 닿지 못함, 서버의 세이브를 쓸 수 없음, 저장된 스테이지가 데이터에 없음) 시작 오류 창을 띄우고 사용자의 선택을
 //      기다린다. 다시 시도면 3부터 다시 한다(docs/UI_DESIGN.md 10-8). 씬을 다시 읽지 않는다: 2까지는 이미 성공했고, 실패한 3·4는
 //      게임 쪽에 아무것도 만들지 않으므로 같은 자리에서 다시 할 수 있다.
-//      (개발자 도구는 플레이 시작의 첫 씬 로드 때 한 번만 붙는다: 씬을 다시 읽으면 붙지 않는다.)
+//   (세션 = 이 씬 한 번. 실행 중에 세션을 다시 시작하는 길은 RestartSession(씬 다시 읽기) 하나다, docs/SERVER_DESIGN.md 8-21.
+//    개발자 도구는 씬을 읽을 때마다 붙는다.)
 //   5. 세이브 저장소(서버에 올리기만). 시작한 진행도가 서버에 없으면(새 계정, 옛 파일에서 이어 감) 곧 올린다
 //   6. 뷰(BattleView, 이펙트, 배경)와 UI가 게임을 구독, 실행기(GameRunner)가 프레임마다 돌린다(명령 서비스의 Tick도)
 //   7. 흐름 시작(game.Begin). 모든 구독이 연결된 뒤라 처음 값(스테이지 번호, 플레이어 등장 등)이 그대로 전달된다.
+//      실행 중 서버 연결은 SaveSyncGuard가 지킨다(끊기면 진행을 멈추고 묻는다, 8-21).
 //
 // 실패는 게임을 만들기 전에 판정한다. 진행도를 지키려고 멈추는 경우(3, 4)는 사용자에게 안내하고, 참조·데이터 누락은
 // 개발 오류라 콘솔 에러만 낸다. 어느 쪽이든 게임이 없으므로 저장 경로(종료·일시정지 저장 포함)가 아무것도 올리지 않아
@@ -77,6 +79,19 @@ public class GameInitializer : MonoBehaviour
 
     // 시작에 성공하기 전까지 이 조립 지점이 쥔 명령 서비스(시작하면 실행기가 쥐고 끝낸다).
     private ServerCommandService startingCommands;
+    // 실행 중 서버 연결을 지키는 쪽(docs/SERVER_DESIGN.md 8-21). 시작에 성공한 뒤에만 있다.
+    private SaveSyncGuard syncGuard;
+    private bool restarting;
+
+    // 세션을 다시 시작한다: 이 씬을 다시 읽어 계정 받기부터(세션 = 게임 씬 한 번, docs/SERVER_DESIGN.md 8-21). 서버가 받지 못한 이 기기의
+    // 진행도는 잃는다(부르는 쪽이 알린 뒤에 부른다). 붙어 있던 것(게임, 뷰, UI, 명령 서비스)은 씬과 함께 사라진다.
+    public void RestartSession()
+    {
+        if (restarting) return;
+        restarting = true;
+        Debug.LogWarning("[GameInitializer] 세션을 다시 시작합니다(씬을 다시 읽고 서버에서 계정을 받는다).");
+        UnityEngine.SceneManagement.SceneManager.LoadScene(gameObject.scene.buildIndex);
+    }
 
     private async void Start()
     {
@@ -267,6 +282,9 @@ public class GameInitializer : MonoBehaviour
         background.Bind(game.Flow.CurrentStageNumber, presentation);
         uiRoot.BindGame(game, presentation, serverCommands);
         runner.Run(game, saveStorage, serverCommands);
+        // 실행 중에 서버에 닿지 못하면 진행을 멈추고 묻는다. 복구할 수 없으면 다시 접속(세션 다시 시작)을 묻는다(8-21).
+        syncGuard = new SaveSyncGuard(saveStorage.SyncReported, () => saveStorage.StopReason, saveStorage.RetryNow, OpenSyncPrompt,
+            runner.Suspend, runner.Resume, () => uiRoot.InputBlocker.Acquire("서버에 다시 연결"), RestartSession);
 
         game.Begin();
         // 시작한 진행도가 서버에 없으면(새 계정, 옛 파일에서 이어 감) 곧(다음 프레임) 올린다.
@@ -280,9 +298,36 @@ public class GameInitializer : MonoBehaviour
         Initialized?.Invoke(this);
     }
 
+    // 실행 중 연결 끊김의 창(시작 오류 창과 같은 창). 닫히면 onClosed, 돌려준 함수는 밖에서 닫기.
+    private System.Action OpenSyncPrompt(SaveErrorArgs args, System.Action<WindowResult<SaveRecovery>> onClosed)
+    {
+        WindowHandle<SaveRecovery> handle = uiRoot.OpenSaveError(args);
+        if (handle == null)
+        {
+            onClosed(new WindowResult<SaveRecovery>(WindowStatus.Failed, default));
+            return () => { };
+        }
+        AwaitPrompt(handle, onClosed);
+        return handle.Close;
+    }
+
+    // 예외는 로그로 바꾸므로 async void로 시작해도 새지 않는다.
+    private static async void AwaitPrompt(WindowHandle<SaveRecovery> handle, System.Action<WindowResult<SaveRecovery>> onClosed)
+    {
+        try
+        {
+            onClosed(await handle.Closed);
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogException(e);
+        }
+    }
+
     private void OnDestroy()
     {
         if (uiRoot != null && playArea != null) uiRoot.LayoutChanged -= playArea.Refresh;
+        syncGuard?.Dispose();
         startingCommands?.Dispose(); // 시작하지 못했다(시작했으면 실행기가 끝낸다)
 #if UNITY_EDITOR
         if (Game != null) DataTuning.Changed -= Game.RecomputeFromData;
