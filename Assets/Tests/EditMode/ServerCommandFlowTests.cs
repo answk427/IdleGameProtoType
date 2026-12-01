@@ -184,8 +184,8 @@ public class ServerCommandFlowTests
     [Test]
     public void RetryRefusedByTheService_EndsWithThePendingMessage()
     {
-        var throwing = new RefusingRetry(commands);
-        flow = new ServerCommandFlow(throwing, block.Acquire, dialogs, toasts, TestText.Real);
+        var refusing = new RefusingRetry(commands);
+        flow = new ServerCommandFlow(refusing, block.Acquire, dialogs, toasts, TestText.Real);
         var run = flow.Run("Gacha", () => commands.Gacha(1));
         FakeServerCommands.Complete(commands.LastGacha, CommandResult<GachaReward>.Failed(CommandStatus.Timeout));
         dialogs.Answer(true);
@@ -195,7 +195,7 @@ public class ServerCommandFlowTests
         Assert.AreEqual(0, block.Active);
     }
 
-    // 그 사이 다른 명령이 이 명령을 포기시킨 서비스(Retry가 거부한다).
+    // 그 사이 다른 명령이 이 명령을 포기시킨 서비스(TryRetry가 받지 않는다).
     private sealed class RefusingRetry : IServerCommands
     {
         private readonly FakeServerCommands inner;
@@ -207,7 +207,11 @@ public class ServerCommandFlowTests
         public ServerCall<GachaReward> Gacha(int productId) => inner.Gacha(productId);
         public ServerCall<long> ClaimFreeGems() => inner.ClaimFreeGems();
         public ServerCall<long> RefreshState() => inner.RefreshState();
-        public ServerCall<T> Retry<T>(ServerCall<T> unknown) => throw new ArgumentException("포기된 명령");
+        public bool TryRetry<T>(ServerCall<T> unknown, out ServerCall<T> retried)
+        {
+            retried = null;
+            return false;
+        }
         public bool Abandon<T>(ServerCall<T> unknown) => false;
     }
 }

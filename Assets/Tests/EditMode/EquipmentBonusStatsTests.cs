@@ -65,9 +65,9 @@ public class EquipmentBonusStatsTests
     public void ZeroBonus_IsBitwiseTheSameAsNoBonusSource()
     {
         ServerOwnedState noEquipment = kit.NewState();
-        noEquipment.ApplyCache(new ServerStateData { revision = 1, gems = 5000, equipment = new OwnedEquipmentData[0] });
+        noEquipment.ApplyInitial(new ServerStateData { revision = 1, gems = 5000, equipment = new OwnedEquipmentData[0] });
         ServerOwnedState unknownEquipment = kit.NewState();
-        unknownEquipment.ApplyCache(new ServerStateData { revision = 1, equipment = new[] { new OwnedEquipmentData(999, 50) } });
+        unknownEquipment.ApplyInitial(new ServerStateData { revision = 1, equipment = new[] { new OwnedEquipmentData(999, 50) } });
 
         foreach (PlayerStatsSaveData save in Saves())
         {
@@ -84,7 +84,7 @@ public class EquipmentBonusStatsTests
     public void Bonus_IsAddedLast_AndPreviewMatchesTheActualAfterBuying()
     {
         ServerOwnedState state = kit.NewState();
-        state.ApplyCache(new ServerStateData { revision = 1, equipment = new[] { new OwnedEquipmentData(1, 3), new OwnedEquipmentData(2, 2) } });
+        state.ApplyInitial(new ServerStateData { revision = 1, equipment = new[] { new OwnedEquipmentData(1, 3), new OwnedEquipmentData(2, 2) } });
         EquipmentBonus bonus = state.EquipmentBonus.Value; // 공격력 30, 최대 HP 200
 
         foreach (PlayerStatsSaveData save in Saves())

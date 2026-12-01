@@ -10,8 +10,8 @@ public enum FakeServerLoad
 
 // 가짜 서버의 DB(docs/SERVER_DESIGN.md 8-5, 8-8, 8-17). 표 둘이 파일 둘이다. 진짜 서버 DB처럼 다룬다:
 // 쓰기는 원자적(AtomicFile), 읽지 못하면 새 계정으로 대신하지 않는다(부르는 쪽이 고장 상태로 멈춘다), 파일은 건드리지 않는다.
-//   fake_server.json      서버 소유 상태(보석, 장비, 무료 보석). 형식은 응답·캐시와 같은 모양(ServerStateFormat)
-//   fake_server_save.json 계정의 세이브(받은 진행도와 기록, FakeServerSaveFormat). 응답·캐시와 섞지 않으려고 따로 둔다
+//   fake_server.json      서버 소유 상태(보석, 장비, 무료 보석). 형식은 응답의 상태와 같은 모양(ServerStateFormat)
+//   fake_server_save.json 계정의 세이브(받은 진행도와 기록, FakeServerSaveFormat). 응답의 상태와 섞지 않으려고 따로 둔다
 // 폴더는 앱이 정한다(세이브 폴더, 에디터의 검증용 프로필을 따른다). 시험은 임시 폴더를 넘긴다.
 public sealed class FakeServerDatabase
 {

@@ -19,9 +19,9 @@ public class FakeGameServerTests
     [TearDown]
     public void TearDown() => kit.Dispose();
 
-    private static ServerRequest Gacha(string id, int product = 1) => new ServerRequest(id, ServerRequestKind.Gacha, product);
-    private static ServerRequest Query(string id) => new ServerRequest(id, ServerRequestKind.StateQuery);
-    private static ServerRequest Free(string id) => new ServerRequest(id, ServerRequestKind.ClaimFreeGems);
+    private static ServerRequest Gacha(string id, int product = 1) => TestRequests.Gacha(id, product);
+    private static ServerRequest Query(string id) => TestRequests.Query(id);
+    private static ServerRequest Free(string id) => TestRequests.FreeGems(id);
 
     private ServerResponse Call(FakeGameServer server, ServerRequest request)
     {
@@ -63,6 +63,30 @@ public class FakeGameServerTests
         Assert.AreEqual(1, commits);
         Assert.AreEqual(2700, server.CreateSnapshot().gems, "차감 한 번");
         Assert.AreEqual(JsonUtility.ToJson(first), JsonUtility.ToJson(again), "처음 응답 그대로");
+    }
+
+    // 재전송에는 처음 응답을 주되 서버 시각은 보낼 때 새로 찍는다(docs/SERVER_DESIGN.md 8-22). 처음 시각을 그대로 주면
+    // 클라이언트의 서버 시각 추정이 그만큼 뒤로 간다.
+    [Test]
+    public void SameRequestId_Later_GivesTheSameAnswer_StampedWhenItIsSent()
+    {
+        FakeGameServer server = kit.NewServer();
+        ServerResponse first = Call(server, Gacha("a"));
+        Assert.AreEqual(TestServer.StartUtc, first.serverTime);
+
+        kit.Advance(300d);
+        ServerResponse again = Call(server, Gacha("a"));
+        Assert.AreEqual(TestServer.StartUtc + 300_000, again.serverTime, "보낸 시각");
+        Assert.AreEqual(2700, server.CreateSnapshot().gems, "차감 한 번");
+
+        again.serverTime = first.serverTime;
+        Assert.AreEqual(JsonUtility.ToJson(first), JsonUtility.ToJson(again), "시각 말고는 처음 응답 그대로");
+
+        // 받지 않은 요청(고장 아님, 판정으로 거절)의 응답도 보낸 시각이다.
+        kit.Advance(10d);
+        ServerResponse mismatch = Call(server, Gacha("a", product: 2));
+        Assert.IsFalse(mismatch.accepted);
+        Assert.AreEqual(TestServer.StartUtc + 310_000, mismatch.serverTime);
     }
 
     [Test]
@@ -125,10 +149,11 @@ public class FakeGameServerTests
         FakeGameServer server = kit.NewServer();
         ServerResponse response = Call(server, Gacha("a", product: 2));
 
-        Assert.AreEqual(10, response.pulls.Length);
-        Assert.IsTrue(response.pulls.All(p => p.equipmentId == 9));
-        Assert.IsTrue(response.pulls[0].isNew);
-        Assert.IsTrue(response.pulls.Skip(1).All(p => !p.isNew), "10회 안에서 두 번째부터는 새것이 아니다");
+        GachaPullData[] pulls = response.Pulls();
+        Assert.AreEqual(10, pulls.Length);
+        Assert.IsTrue(pulls.All(p => p.equipmentId == 9));
+        Assert.IsTrue(pulls[0].isNew);
+        Assert.IsTrue(pulls.Skip(1).All(p => !p.isNew), "10회 안에서 두 번째부터는 새것이 아니다");
         Assert.AreEqual(10, server.CreateSnapshot().equipment.Single().count);
     }
 
@@ -150,9 +175,9 @@ public class FakeGameServerTests
             for (int i = 0; i < 10; i++)
             {
                 (ServerResponse r, _) = other.Call(single, Gacha("s" + i, product: 1));
-                singles.Add(r.pulls.Single().equipmentId);
+                singles.Add(r.Pulls().Single().equipmentId);
             }
-            CollectionAssert.AreEqual(singles, tenResponse.pulls.Select(p => p.equipmentId).ToList());
+            CollectionAssert.AreEqual(singles, tenResponse.Pulls().Select(p => p.equipmentId).ToList());
         }
         finally
         {
@@ -196,7 +221,7 @@ public class FakeGameServerTests
         FakeGameServer server = kit.NewServer();
         ServerResponse first = Call(server, Free("f0"));
         Assert.IsTrue(first.accepted);
-        Assert.AreEqual(300, first.gemsReceived);
+        Assert.AreEqual(300, first.GemsReceived());
         long readyAt = server.CreateSnapshot().freeGemReadyAt;
         Assert.AreEqual(kit.Clock.UtcNowMilliseconds + 3_600_000, readyAt, "받은 시각 + 간격(서버 시각)");
 
@@ -367,7 +392,7 @@ public class FakeGameServerTests
         LogAssert.Expect(LogType.Error, new Regex("고장 상태로 시작"));
         FakeGameServer server = kit.NewServer();
         Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, Gacha("same")).reason);
-        Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, new ServerRequest("same", ServerRequestKind.StateQuery)).reason,
+        Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, TestRequests.Query("same")).reason,
             "기록이 없으니 같은 ID에 다른 내용도 RequestMismatch가 아니다");
 
         Assert.IsTrue(server.TryResetAccount(Path.Combine(kit.Folder, "backups", "broken.json"), out string error), error);

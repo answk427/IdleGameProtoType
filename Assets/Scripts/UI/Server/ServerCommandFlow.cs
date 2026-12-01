@@ -8,7 +8,8 @@ using UnityEngine;
 //      (UI_DESIGN 7장 "코루틴 지역변수로 using하지 않는다").
 //   3. Success → 차단을 풀고 값을 돌려준다. 성공은 알리지 않는다(10-6).
 //   4. Rejected → 차단을 풀고 이유 문장을 토스트로.
-//   5. NetworkError/Timeout(서비스의 자동 재시도 뒤) → 차단을 풀고 확인창("다시 시도"/"취소"). 다시 시도 → 같은 요청 ID로 2번부터.
+//   5. NetworkError/Timeout(서비스의 자동 재시도 뒤) → 차단을 풀고 확인창("다시 시도"/"취소"). 다시 시도 → 같은 요청 ID로 2번부터
+//      (서비스가 받지 않으면, 곧 그 사이 다른 명령이 이 명령을 포기시켰으면 취소와 같은 안내로 끝난다).
 //      취소(뒤로가기·바깥 터치 포함) → 서비스가 상태를 다시 조회하고 토스트 "연결되면 결과가 반영됩니다".
 //      확인창이 떠 있는 동안은 입력 차단을 걸지 않는다(확인창이 모달이다).
 //
@@ -88,16 +89,13 @@ public sealed class ServerCommandFlow : IDisposable
                     return result;
                 }
 
-                try
-                {
-                    call = commands.Retry(call);
-                }
-                catch (ArgumentException)
+                if (!commands.TryRetry(call, out ServerCall<T> retried))
                 {
                     // 그 사이 다른 명령이 이 명령을 포기시켰다(서비스가 상태를 이미 조회했다).
                     toasts.Show(text.Get(TextKeys.Server.Pending));
                     return result;
                 }
+                call = retried;
             }
         }
         finally

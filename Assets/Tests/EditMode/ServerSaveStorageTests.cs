@@ -28,8 +28,7 @@ public class ServerSaveStorageTests
 
         public ServerCall<SaveUploadResult> UploadSave(string saveJson, long baseSaveNumber)
         {
-            var call = new ServerCall<SaveUploadResult>(new ServerRequest("u" + Sent.Count, ServerRequestKind.UploadSave, saveJson: saveJson,
-                baseSaveNumber: baseSaveNumber));
+            var call = new ServerCall<SaveUploadResult>(TestRequests.Upload("u" + Sent.Count, saveJson, baseSaveNumber));
             if (Immediate.HasValue) call.Complete(Immediate.Value);
             Sent.Add((saveJson, baseSaveNumber, call));
             return call;

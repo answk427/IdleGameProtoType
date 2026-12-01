@@ -367,7 +367,7 @@ public class ProgressCheckTests
 
     // baseNumber: 그 세이브가 이어진 서버 세이브의 번호(8-19). 보관한 세이브 위에 올릴 때는 그 번호여야 기준 번호 비교를 지나 검사에 닿는다.
     private static ServerRequest Upload(string id, PlayerSaveData save, long baseNumber = 0) =>
-        new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: Json(save), baseSaveNumber: baseNumber);
+        TestRequests.Upload(id, Json(save), baseNumber);
 
     private ServerResponse Call(FakeGameServer server, ServerRequest request)
     {
@@ -391,9 +391,9 @@ public class ProgressCheckTests
 
         Assert.IsFalse(rejected.accepted);
         Assert.AreEqual(ServerRejectReason.ProgressRejected, rejected.reason);
-        Assert.AreEqual(1, rejected.saveNumber, "지금 보관한 번호");
-        Assert.AreEqual(Json(Save(gold: 10d)), rejected.serverSaveJson, "마지막으로 받은 세이브 그대로");
-        Assert.AreEqual(server.CreateSaveSnapshot().savedAt, rejected.serverSavedAt, "그것을 받은 서버 시각");
+        Assert.AreEqual(1, rejected.Save().saveNumber, "지금 보관한 번호");
+        Assert.AreEqual(Json(Save(gold: 10d)), rejected.Save().serverSaveJson, "마지막으로 받은 세이브 그대로");
+        Assert.AreEqual(server.CreateSaveSnapshot().savedAt, rejected.Save().serverSavedAt, "그것을 받은 서버 시각");
         Assert.IsTrue(rejected.hasState, "다른 응답처럼 서버 소유 상태가 실린다");
 
         FakeServerSaveRecord after = server.CreateSaveSnapshot();
@@ -414,7 +414,7 @@ public class ProgressCheckTests
         ServerResponse response = Call(server, Upload("a", Save(gold: Impossible)));
 
         Assert.AreEqual(ServerRejectReason.InvalidSave, response.reason, "되돌릴 세이브가 없다");
-        Assert.AreEqual("", response.serverSaveJson);
+        Assert.AreEqual("", response.Save().serverSaveJson);
     }
 
     [Test]

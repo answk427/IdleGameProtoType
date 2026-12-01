@@ -4,8 +4,8 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 
-// 서버 소유 상태(docs/SERVER_DESIGN.md 8-4): 경계에서 복사, 리비전 순서 규칙(이번 실행에서 받은 것보다 작으면 버림, 캐시와는 비교하지 않음),
-// 보유 효과 합(표에 없는 장비는 효과 없음), 알림은 내용이 바뀔 때만.
+// 서버 소유 상태(docs/SERVER_DESIGN.md 8-4): 경계에서 복사, 리비전 순서 규칙(이번 실행에서 받은 것보다 작으면 버림, 처음 값과는 비교하지 않음),
+// 보유 효과 합(표에 없는 장비는 효과 없음).
 [TestFixture]
 public class ServerOwnedStateTests
 {
@@ -64,28 +64,28 @@ public class ServerOwnedStateTests
         Assert.AreEqual(6, state.Revision.Value);
     }
 
-    // 캐시의 리비전과는 비교하지 않는다: 서버가 기준이라 서버 리비전이 내려가도(DB를 지움) 이번 실행의 첫 응답이 이긴다.
+    // 처음 값(서버 없는 실행·시험이 넣는 값)의 리비전과는 비교하지 않는다: 서버가 기준이라 이번 실행의 첫 응답이 이긴다.
     [Test]
-    public void FirstResponse_BeatsTheCache_EvenWithALowerRevision()
+    public void FirstResponse_BeatsTheInitialValue_EvenWithALowerRevision()
     {
         ServerOwnedState state = kit.NewState();
-        state.ApplyCache(State(10, 9999, (1, 5)));
+        state.ApplyInitial(State(10, 9999, (1, 5)));
         Assert.IsTrue(state.HasData.Value);
         Assert.AreEqual(9999, state.Gems.Value);
 
         Assert.IsTrue(state.ApplyResponse(State(0, 3000)));
         Assert.AreEqual(3000, state.Gems.Value);
         Assert.AreEqual(0, state.CountOf(1));
-        Assert.AreEqual(EquipmentBonus.None, state.EquipmentBonus.Value, "캐시의 장비 효과도 서버 값으로 사라진다");
+        Assert.AreEqual(EquipmentBonus.None, state.EquipmentBonus.Value, "처음 값의 장비 효과도 서버 값으로 사라진다");
     }
 
     [Test]
-    public void CacheAfterAResponse_IsNotApplied()
+    public void InitialValueAfterAResponse_IsNotApplied()
     {
         ServerOwnedState state = kit.NewState();
         state.ApplyResponse(State(1, 100));
-        LogAssert.Expect(LogType.Error, new Regex("응답을 받은 뒤에는 캐시를"));
-        state.ApplyCache(State(50, 99999));
+        LogAssert.Expect(LogType.Error, new Regex("응답을 받은 뒤에는 처음 값을"));
+        state.ApplyInitial(State(50, 99999));
         Assert.AreEqual(100, state.Gems.Value);
     }
 
@@ -97,8 +97,8 @@ public class ServerOwnedStateTests
         Assert.IsFalse(state.ApplyResponse(State(1, -5)));
         Assert.IsFalse(state.HasData.Value);
 
-        LogAssert.Expect(LogType.Warning, new Regex("캐시가 잘못돼"));
-        state.ApplyCache(State(1, 10, (1, 1), (1, 2)));
+        LogAssert.Expect(LogType.Warning, new Regex("처음 값이 잘못돼"));
+        state.ApplyInitial(State(1, 10, (1, 1), (1, 2)));
         Assert.IsFalse(state.HasData.Value);
     }
 
@@ -121,35 +121,5 @@ public class ServerOwnedStateTests
         ServerOwnedState state = kit.NewState();
         state.ApplyResponse(State(1, 0, (2, long.MaxValue)));
         Assert.AreEqual(100d * long.MaxValue, state.EquipmentBonus.Value.MaxHp.ToDouble());
-    }
-
-    [Test]
-    public void Changed_FiresOncePerContentChange_AfterEverythingIsUpdated()
-    {
-        ServerOwnedState state = kit.NewState();
-        var seen = new List<(long revision, long gems)>();
-        state.Changed.Subscribe(r => seen.Add((r, state.Gems.Value)));
-
-        state.ApplyResponse(State(1, 100));
-        state.ApplyResponse(State(1, 100)); // 같은 내용
-        state.ApplyResponse(State(2, 50, (1, 1)));
-        state.ApplyResponse(State(1, 999)); // 버린다
-
-        CollectionAssert.AreEqual(new[] { (1L, 100L), (2L, 50L) }, seen);
-    }
-
-    // 리비전이 같아도 내용이 다르면(가짜 서버 DB를 지우고 새 계정) 알린다: 캐시가 낡은 채 남지 않게.
-    [Test]
-    public void Changed_FiresForSameRevisionWithDifferentContent()
-    {
-        ServerOwnedState state = kit.NewState();
-        state.ApplyCache(State(0, 3000));
-        int changes = 0;
-        state.Changed.Subscribe(_ => changes++);
-
-        ServerStateData fresh = State(0, 3000);
-        fresh.freeGemReadyAt = 123456;
-        state.ApplyResponse(fresh);
-        Assert.AreEqual(1, changes);
     }
 }

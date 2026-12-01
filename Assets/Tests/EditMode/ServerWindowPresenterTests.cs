@@ -117,7 +117,7 @@ public class ServerWindowPresenterTests
     public void EquipmentTab_UnknownOwnedEquipment_ComesLast_WithoutEffect()
     {
         ServerOwnedState state = kit.NewState();
-        state.ApplyCache(State(1, (777, 4), (3, 2)));
+        state.ApplyInitial(State(1, (777, 4), (3, 2)));
         var view = new FakeEquipmentView();
         new EquipmentTabPresenter(view, state, kit.Equipment, text);
 

@@ -26,14 +26,6 @@ public class GameRunner : MonoBehaviour
     public Game Game { get; private set; }
     public BattleView View => battleView;
 
-    // 전투 진행을 멈췄다(서버 연결이 끊겨 묻는 동안, docs/SERVER_DESIGN.md 8-21). 그리기·명령 서비스·저장소는 계속 돈다.
-    // 멈춘 동안 게임 시간이 흐르지 않으므로 올리지 못한 진행도가 쌓이지 않는다.
-    public bool IsSuspended { get; private set; }
-
-    public void Suspend() => IsSuspended = true;
-
-    public void Resume() => IsSuspended = false;
-
     // 씬 참조의 오류(GameInitializer가 모은다).
     public void CollectReferenceErrors(System.Collections.Generic.List<string> errors)
     {
@@ -65,8 +57,9 @@ public class GameRunner : MonoBehaviour
         storage.Tick();
 
         // 흐른 게임 시간만큼 고정 단계를 돌린다(배속과 한 프레임 상한이 들어 있다). 단계 밖의 사건도 여기서 배달된다.
-        // 멈춘 동안은 진행하지 않는다(그 프레임의 시간은 버린다: 다시 이어 갈 때 한꺼번에 따라잡지 않는다).
-        if (!IsSuspended) Game.Advance(Time.deltaTime);
+        // 서버 연결이 끊겨 묻는 동안은 게임이 멈춰 있다(Game.Suspended, docs/SERVER_DESIGN.md 8-21·8-22): 그때는 단계가 돌지 않는다.
+        // 그리기·명령 서비스·저장소는 계속 돈다.
+        Game.Advance(Time.deltaTime);
         battleView.Render(Game.RenderAlpha); // 그려지는 위치는 실제 시뮬레이션보다 최대 한 단계 늦다
     }
 
@@ -75,7 +68,16 @@ public class GameRunner : MonoBehaviour
 
     private void OnApplicationPause(bool pauseStatus)
     {
-        if (pauseStatus) SaveGameImmediate();
+        if (pauseStatus)
+        {
+            SaveGameImmediate();
+            return;
+        }
+
+        // 다시 앞으로 왔다: 서버 상태를 한 번 조회한다(docs/SERVER_DESIGN.md 8-22). 내려가 있던 동안 기기의 단조 시계가 흘렀는지는
+        // 기기마다 다를 수 있어, 서버 시각 추정(무료 보석의 남은 시간)을 흐른 시간이 아니라 새 응답으로 맞춘다.
+        // 진행 중인 조회가 있으면 그것을 쓴다. 게임을 시작하기 전(계정 받는 중)에는 하지 않는다.
+        if (Game != null) serverCommands.RefreshState();
     }
 
     private void OnDestroy()

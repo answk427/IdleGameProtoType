@@ -4,12 +4,12 @@ using System.Collections.Generic;
 // 서버 소유 상태(보석, 가진 장비, 무료 보석)의 클라이언트 쪽 사본(docs/SERVER_DESIGN.md 8-4). 반응형이고 바깥에는 읽기만 공개한다.
 //
 // - 바꾸는 길은 서버 응답 하나다(1장 규칙 1). 적용 함수는 internal이라 같은 어셈블리의 ServerCommandService(응답)와
-//   Game(시작할 때의 캐시)만 부른다. 화면 쪽 어셈블리와 개발자 도구에서는 부르지 않는다(구조 테스트가 본다, 8-10).
+//   Game(서버 없는 실행의 처음 값)만 부른다. 화면 쪽 어셈블리와 개발자 도구에서는 부르지 않는다(구조 테스트가 본다, 8-10).
 //   진행도(GameSession)와 같은 모양이다: 공개 = 읽기 전용 상태, 쓰기 = internal.
 // - 적용은 GameSession.Apply와 같은 규칙이다: 객체를 새로 만들지 않고 값만 덮어쓰고, 받은 것을 복사해 쥔다(D49).
-//   사본을 먼저 다 바꾸고 상태를 알린다(리비전이 마지막: 캐시를 쓰는 쪽이 리비전을 구독해 다 바뀐 사본을 읽는다).
+//   사본을 먼저 다 바꾸고 상태를 알린다(리비전이 마지막).
 // - 순서 규칙: 이번 실행에서 이미 받은 리비전보다 작은 응답은 버린다(늦게 온 옛 응답이 새 상태를 되돌리지 않게).
-//   캐시의 리비전과는 비교하지 않는다. 서버가 기준이라 서버 리비전이 내려가도(가짜 서버 DB를 지움) 이번 실행의 첫 응답이 캐시를 이긴다.
+//   처음 값(ApplyInitial)의 리비전과는 비교하지 않는다. 서버가 기준이라 이번 실행의 첫 응답이 처음 값을 이긴다.
 // - 보유 효과(EquipmentBonus)는 가진 장비와 장비 표에서 계산하는 파생 상태다. 표에 없는 장비(클라이언트 데이터가 옛것)는 효과가 없다(8-3).
 public sealed class ServerOwnedState
 {
@@ -22,7 +22,6 @@ public sealed class ServerOwnedState
         new ReactiveProperty<IReadOnlyList<OwnedEquipment>>(Array.Empty<OwnedEquipment>());
     private readonly ReactiveProperty<FreeGemState> freeGem = new ReactiveProperty<FreeGemState>();
     private readonly DerivedProperty<EquipmentBonus> equipmentBonus;
-    private readonly Subject<long> changed = new Subject<long>();
 
     private ServerStateData data; // 지금 상태의 사본(받은 것을 복사해 쥔다). 받기 전에는 null
     private bool receivedThisRun;
@@ -37,12 +36,10 @@ public sealed class ServerOwnedState
         equipmentBonus = new DerivedProperty<EquipmentBonus>(ComputeBonus, equipment);
     }
 
-    // 캐시나 서버 응답을 한 번이라도 받았다. 아니면 보석 수를 "-"로 보인다(8-9).
+    // 값을 한 번이라도 받았다(서버 응답, 또는 서버 없는 실행의 처음 값). 아니면 보석 수를 "-"로 보인다(8-9).
+    // 앱에서는 계정을 받은 뒤에 게임을 만들므로(8-20) 게임이 도는 동안 늘 참이다.
     public IReadOnlyReactiveProperty<bool> HasData => hasData;
     public IReadOnlyReactiveProperty<long> Revision => revision;
-    // 적용으로 내용이 바뀌었다(값 = 리비전). 모든 상태를 다 알린 뒤에 한 번 낸다. 앱이 구독해 캐시를 쓴다(8-7).
-    // 리비전만 보지 않는 이유: 가짜 서버 DB를 지우면 같은 리비전의 다른 내용(새 계정)이 올 수 있다.
-    public Observable<long> Changed => changed;
     public IReadOnlyReactiveProperty<long> Gems => gems;
     // 가진 장비(개수 1 이상), 서버가 준 순서. 바뀌면 목록을 통째로 교체한다(UI_DESIGN 5-3 "모음 데이터").
     public IReadOnlyReactiveProperty<IReadOnlyList<OwnedEquipment>> Equipment => equipment;
@@ -62,29 +59,30 @@ public sealed class ServerOwnedState
         return 0;
     }
 
-    // 지금 상태의 사본(캐시 저장용). 데이터가 없으면 null.
-    public ServerStateData CreateSnapshot() => data?.Clone();
+    // ── 게임 층 안에서만(서버 응답, 서버 없는 실행의 처음 값) ──
 
-    // ── 게임 층 안에서만(서버 응답, 시작할 때의 캐시) ──
+    // 지금 상태의 사본(시험이 서버의 상태와 비교한다). 데이터가 없으면 null.
+    internal ServerStateData CreateSnapshot() => data?.Clone();
 
-    // 시작할 때 캐시(지난 실행에서 받은 마지막 상태)로 채운다. 이번 실행의 리비전 기록은 건드리지 않는다:
-    // 캐시보다 리비전이 작아도 이번 실행의 첫 응답이 이긴다. null이면 데이터 없음 그대로. 값이 잘못됐으면 쓰지 않는다(캐시라서 잃는 것이 없다).
-    internal void ApplyCache(ServerStateData cache)
+    // 서버 없이 처음 값을 넣는다(씬 없는 실행과 시험: Game.TryCreate에 상태 데이터를 넘길 때). 이번 실행의 리비전 기록은 건드리지 않는다:
+    // 이 값보다 리비전이 작아도 이번 실행의 첫 응답이 이긴다. null이면 데이터 없음 그대로. 값이 잘못됐으면 쓰지 않는다.
+    // 앱은 쓰지 않는다: 계정 받기의 응답이 채운다(8-20. 예전에는 기기에 둔 서버 상태 캐시를 이 길로 넣었다).
+    internal void ApplyInitial(ServerStateData initial)
     {
-        if (cache == null) return;
+        if (initial == null) return;
         if (receivedThisRun)
         {
-            GameLog.Error("[ServerOwnedState] 서버 응답을 받은 뒤에는 캐시를 적용하지 않습니다.");
+            GameLog.Error("[ServerOwnedState] 서버 응답을 받은 뒤에는 처음 값을 넣지 않습니다.");
             return;
         }
 
-        string error = ServerStateFormat.FindValueError(cache);
+        string error = ServerStateFormat.FindValueError(initial);
         if (error != null)
         {
-            GameLog.Warning($"[ServerOwnedState] 서버 상태 캐시가 잘못돼 쓰지 않습니다: {error}");
+            GameLog.Warning($"[ServerOwnedState] 처음 값이 잘못돼 쓰지 않습니다: {error}");
             return;
         }
-        Set(cache.Clone());
+        Set(initial.Clone());
     }
 
     // 서버 응답의 상태를 적용한다. 이번 실행에서 받은 리비전보다 작으면 버린다(false). 값이 잘못됐어도 버린다(에러).
@@ -108,10 +106,9 @@ public sealed class ServerOwnedState
     // 에디터의 튜닝 덮어쓰기로 장비 표가 바뀌면 보유 효과를 다시 계산한다.
     internal void RecomputeFromData() => equipmentBonus.Recompute();
 
-    // 사본을 먼저 바꾸고 상태를 알린다. 리비전이 마지막이고, 내용이 바뀌었으면 그 뒤에 Changed를 한 번 낸다.
+    // 사본을 먼저 바꾸고 상태를 알린다. 리비전이 마지막이다.
     private void Set(ServerStateData next)
     {
-        bool contentChanged = data == null || !SameContent(data, next);
         data = next;
 
         var owned = new OwnedEquipment[next.equipment.Length];
@@ -122,18 +119,6 @@ public sealed class ServerOwnedState
         if (!SameEquipment(equipment.Value, owned)) equipment.Value = Array.AsReadOnly(owned);
         freeGem.Value = new FreeGemState(next.freeGemAmount, next.freeGemReadyAt);
         revision.Value = next.revision;
-        if (contentChanged) changed.OnNext(next.revision);
-    }
-
-    private static bool SameContent(ServerStateData a, ServerStateData b)
-    {
-        if (a.revision != b.revision || a.gems != b.gems || a.freeGemAmount != b.freeGemAmount || a.freeGemReadyAt != b.freeGemReadyAt) return false;
-        if (a.equipment.Length != b.equipment.Length) return false;
-        for (int i = 0; i < a.equipment.Length; i++)
-        {
-            if (a.equipment[i].id != b.equipment[i].id || a.equipment[i].count != b.equipment[i].count) return false;
-        }
-        return true;
     }
 
     private static bool SameEquipment(IReadOnlyList<OwnedEquipment> current, OwnedEquipment[] next)

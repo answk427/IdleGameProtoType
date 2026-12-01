@@ -1,6 +1,6 @@
 using NUnit.Framework;
 
-// 서버 소유 상태 형식(docs/SERVER_DESIGN.md 8-4, 8-8): 캐시·가짜 서버 DB·응답이 같은 모양이고 입구는 ServerStateFormat 하나다.
+// 서버 소유 상태 형식(docs/SERVER_DESIGN.md 8-4, 8-8): 가짜 서버 DB와 응답의 상태가 같은 모양이고 입구는 ServerStateFormat 하나다.
 // 버전은 필수이고 더 새 버전은 손상이 아니라 "더 새 형식"이다(모양보다 먼저 본다). 값은 정수로 정확히 오간다(long 끝까지).
 [TestFixture]
 public class ServerStateFormatTests

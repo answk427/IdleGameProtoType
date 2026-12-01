@@ -34,7 +34,7 @@ public class SaveSyncTests
     }
 
     private static ServerRequest Upload(string id, PlayerSaveData save, long baseNumber) =>
-        new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: Json(save), baseSaveNumber: baseNumber);
+        TestRequests.Upload(id, Json(save), baseNumber);
 
     private ServerResponse Call(FakeGameServer server, ServerRequest request)
     {
@@ -56,8 +56,8 @@ public class SaveSyncTests
     public void Server_TakesTheSaveOnTheCurrentNumber_AndAnswersAnyOtherBaseWithItsSave()
     {
         FakeGameServer server = kit.NewServer();
-        Assert.AreEqual(1, Call(server, Upload("a", Save(1), 0)).saveNumber);
-        Assert.AreEqual(2, Call(server, Upload("b", Save(2), 1)).saveNumber, "기준 = 지금 번호면 받는다");
+        Assert.AreEqual(1, Call(server, Upload("a", Save(1), 0)).Save().saveNumber);
+        Assert.AreEqual(2, Call(server, Upload("b", Save(2), 1)).Save().saveNumber, "기준 = 지금 번호면 받는다");
         string before = JsonUtility.ToJson(server.CreateSaveSnapshot());
 
         foreach (long stale in new long[] { 0, 1, 3 })
@@ -65,9 +65,9 @@ public class SaveSyncTests
             ServerResponse conflict = Call(server, Upload("c" + stale, Save(3), stale));
             Assert.IsFalse(conflict.accepted, $"기준 #{stale}");
             Assert.AreEqual(ServerRejectReason.SaveConflict, conflict.reason);
-            Assert.AreEqual(2, conflict.saveNumber, "서버의 지금 번호");
-            Assert.AreEqual(Json(Save(2)), conflict.serverSaveJson, "서버의 지금 세이브 그대로");
-            Assert.AreEqual(server.CreateSaveSnapshot().savedAt, conflict.serverSavedAt);
+            Assert.AreEqual(2, conflict.Save().saveNumber, "서버의 지금 번호");
+            Assert.AreEqual(Json(Save(2)), conflict.Save().serverSaveJson, "서버의 지금 세이브 그대로");
+            Assert.AreEqual(server.CreateSaveSnapshot().savedAt, conflict.Save().serverSavedAt);
             Assert.IsTrue(conflict.hasState);
         }
         Assert.AreEqual(before, JsonUtility.ToJson(server.CreateSaveSnapshot()), "덮지 않았다(세이브·기록·기준 그대로)");
@@ -85,7 +85,7 @@ public class SaveSyncTests
         Assert.IsTrue(server.TryResetAccount(Path.Combine(kit.Folder, "backups", "r.json"), out string error), error);
         ServerResponse afterReset = Call(server, Upload("b", Save(2), 0));
         Assert.IsTrue(afterReset.accepted, "초기화 뒤(번호는 이어 세지만 보관한 세이브가 없다)");
-        Assert.AreEqual(2, afterReset.saveNumber);
+        Assert.AreEqual(2, afterReset.Save().saveNumber);
     }
 
     // 다른 기기의 세이브를 덮을 위험(기준 번호)이 진행도의 이상치보다 먼저다: 충돌이면 진행도를 검사하지 않고 기준도 올리지 않는다.
@@ -105,23 +105,23 @@ public class SaveSyncTests
     public void Server_LoadAccount_GivesTheStateAndTheCurrentSave()
     {
         FakeGameServer server = kit.NewServer();
-        ServerResponse empty = Call(server, new ServerRequest("l0", ServerRequestKind.LoadAccount));
+        ServerResponse empty = Call(server, TestRequests.LoadAccount("l0"));
         Assert.IsTrue(empty.accepted);
         Assert.IsTrue(empty.hasState, "서버 소유 상태(처음 계정)");
         Assert.AreEqual(kit.Rules.InitialGems, empty.state.gems);
-        Assert.AreEqual(0, empty.saveNumber);
-        Assert.AreEqual("", empty.serverSaveJson, "세이브 없음");
+        Assert.AreEqual(0, empty.Save().saveNumber);
+        Assert.AreEqual("", empty.Save().serverSaveJson, "세이브 없음");
 
         Call(server, Upload("a", Save(5, level: 2), 0));
-        ServerResponse loaded = Call(server, new ServerRequest("l1", ServerRequestKind.LoadAccount));
-        Assert.AreEqual(1, loaded.saveNumber);
-        Assert.AreEqual(Json(Save(5, level: 2)), loaded.serverSaveJson);
-        Assert.AreEqual(server.CreateSaveSnapshot().savedAt, loaded.serverSavedAt);
+        ServerResponse loaded = Call(server, TestRequests.LoadAccount("l1"));
+        Assert.AreEqual(1, loaded.Save().saveNumber);
+        Assert.AreEqual(Json(Save(5, level: 2)), loaded.Save().serverSaveJson);
+        Assert.AreEqual(server.CreateSaveSnapshot().savedAt, loaded.Save().serverSavedAt);
 
         Assert.IsTrue(server.TryResetAccount(Path.Combine(kit.Folder, "backups", "r.json"), out string error), error);
-        ServerResponse reset = Call(server, new ServerRequest("l2", ServerRequestKind.LoadAccount));
-        Assert.AreEqual(1, reset.saveNumber, "초기화 뒤에도 번호는 이어 센다");
-        Assert.AreEqual("", reset.serverSaveJson, "세이브는 없다");
+        ServerResponse reset = Call(server, TestRequests.LoadAccount("l2"));
+        Assert.AreEqual(1, reset.Save().saveNumber, "초기화 뒤에도 번호는 이어 센다");
+        Assert.AreEqual("", reset.Save().serverSaveJson, "세이브는 없다");
     }
 
     [Test]

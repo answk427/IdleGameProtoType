@@ -82,28 +82,28 @@ public sealed class FakeServerCommands : IServerCommands
     public ServerCall<GachaReward> Gacha(int productId)
     {
         Log.Add("Gacha:" + productId);
-        return LastGacha = new ServerCall<GachaReward>(new ServerRequest("f" + (++nextId), ServerRequestKind.Gacha, productId));
+        return LastGacha = new ServerCall<GachaReward>(TestRequests.Gacha("f" + (++nextId), productId));
     }
 
     public ServerCall<long> ClaimFreeGems()
     {
         Log.Add("ClaimFreeGems");
-        return LastFreeGems = new ServerCall<long>(new ServerRequest("f" + (++nextId), ServerRequestKind.ClaimFreeGems));
+        return LastFreeGems = new ServerCall<long>(TestRequests.FreeGems("f" + (++nextId)));
     }
 
     public ServerCall<long> RefreshState()
     {
         Log.Add("RefreshState");
-        return new ServerCall<long>(new ServerRequest("f" + (++nextId), ServerRequestKind.StateQuery));
+        return new ServerCall<long>(TestRequests.Query("f" + (++nextId)));
     }
 
-    public ServerCall<T> Retry<T>(ServerCall<T> unknown)
+    public bool TryRetry<T>(ServerCall<T> unknown, out ServerCall<T> retried)
     {
         Log.Add("Retry:" + unknown.RequestId);
-        var call = new ServerCall<T>(unknown.Request);
-        if (call is ServerCall<GachaReward> gacha) LastGacha = gacha;
-        if (call is ServerCall<long> free) LastFreeGems = free;
-        return call;
+        retried = new ServerCall<T>(unknown.Request);
+        if (retried is ServerCall<GachaReward> gacha) LastGacha = gacha;
+        if (retried is ServerCall<long> free) LastFreeGems = free;
+        return true;
     }
 
     public bool Abandon<T>(ServerCall<T> unknown)

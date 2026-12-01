@@ -24,7 +24,8 @@ public interface IServerCommands
     ServerCall<GachaReward> Gacha(int productId);
     ServerCall<long> ClaimFreeGems();          // 값 = 받은 보석
     ServerCall<long> RefreshState();           // 값 = 받은 상태의 리비전. 진행 중인 조회가 있으면 그것을 준다
-    ServerCall<T> Retry<T>(ServerCall<T> unknown);
+    // 결과를 모르는 채 끝난 마지막 명령을 같은 요청 ID로 다시 보낸다. 그 명령이 더는 그것이 아니면(그 사이 다른 명령이 포기시켰다) false.
+    bool TryRetry<T>(ServerCall<T> unknown, out ServerCall<T> retried);
     bool Abandon<T>(ServerCall<T> unknown);
 }
 
@@ -80,13 +81,15 @@ public readonly struct SaveUploadResult
 //
 // - 동시에: 명령(뽑기, 무료 보석)은 한 번에 하나, 진행 중에 또 오면 바로 Busy. 상태 조회는 따로 하나까지이고 겹치면 진행 중인 것을 준다.
 //   세이브 올리기도 따로 하나까지다(겹치면 Busy: 내용이 다르다, 8-17). 계정 받기(시작할 때, 8-20)도 따로 하나까지이고 겹치면 진행 중인 것을 준다.
-// - 요청 ID: 명령 하나에 하나. 자동 재시도와 사용자의 "다시 시도"(Retry)가 같은 ID를 쓴다. 새 ID는 새 명령을 부를 때만.
+// - 요청 ID: 명령 하나에 하나. 자동 재시도와 사용자의 "다시 시도"(TryRetry)가 같은 ID를 쓴다. 새 ID는 새 명령을 부를 때만.
+// - 내용: 명령마다 요청·응답 내용 형식이 있고(ServerApi), 여기서 그 정의로 요청을 만들고 응답을 읽는다(8-22).
 // - 시간: 실제 시간(단조, 주입). 배속·게임 정지와 무관하다. 시도마다 제한 시간이 있고 넘으면 간격 뒤 같은 ID로 다시 보낸다.
 //   명령 하나의 최대 대기 = ServerCommandSettings.MaxWaitSeconds(입력 차단 경고보다 짧다).
-// - 결과를 모르는 명령(NetworkError/Timeout으로 끝남): Retry(같은 ID로 다시) 또는 Abandon(상태 조회로 맞춘다). 둘 중 무엇도 하지 않고
+// - 결과를 모르는 명령(NetworkError/Timeout으로 끝남): TryRetry(같은 ID로 다시) 또는 Abandon(상태 조회로 맞춘다). 둘 중 무엇도 하지 않고
 //   새 명령을 부르면 앞 명령을 포기한 것으로 보고 상태를 조회한 뒤 새 명령을 받는다(화면이 사라져도 서비스가 Busy에 갇히지 않게).
 // - 늦은 응답: 그 명령이 아직 진행 중이면(재시도 중) 그 응답으로 끝난다(먼저 온 것이 이긴다). 이미 끝났으면 상태만 적용하고 결과는 버린다.
 //   상태는 리비전 순서 규칙(ServerOwnedState)을 지나므로 늦게 온 옛 상태가 새 상태를 되돌리지 않는다.
+//   서버 시각 추정(ServerClock)도 이미 끝난 요청의 응답으로는 맞추지 않는다(추정이 늦는 최대 = 요청 하나의 최대 대기, 8-22).
 // - Tick 순서: 서버 Pump(도착한 결과를 받아 둔다) → 도착한 응답·실패 처리 → 시간 초과 → 다시 보내기. 같은 Tick이면 도착이 시간 초과보다
 //   먼저다(제한 시각에 딱 맞춰 온 응답은 받는다). 응답 하나의 처리는 상태 적용 → 서버 시각·연결 상태 → 결과 완료 순서다.
 //   콜백은 Pump 안에서 받아 두기만 하고 Pump가 끝난 뒤 처리한다: 결과를 기다리던 코드가 새 명령을 보내도 서버의 Pump와 겹치지 않는다.
@@ -105,11 +108,20 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     private readonly List<Arrival> inbox = new List<Arrival>();
     private readonly List<Arrival> processing = new List<Arrival>();
 
-    private Operation command;    // 진행 중인 명령(뽑기, 무료 보석)
-    private Operation stateQuery; // 진행 중인 상태 조회
-    private Operation upload;     // 진행 중인 세이브 올리기
-    private Operation account;    // 진행 중인 계정 받기(시작할 때)
-    private Operation unresolved; // 결과를 모르는 채 끝난 마지막 명령(Retry/Abandon 대기)
+    // 줄: 종류마다 진행 중인 요청이 하나까지 있다. 줄끼리는 서로 기다리지 않는다(뽑기가 진행 중이어도 세이브를 올린다).
+    private enum Lane
+    {
+        Command,    // 사용자가 누른 명령(뽑기, 무료 보석). 결과를 모르면 다시 시도하거나 포기한다
+        StateQuery, // 상태 조회
+        Upload,     // 세이브 올리기
+        Account,    // 계정 받기(시작할 때)
+    }
+
+    private static readonly int LaneCount = Enum.GetValues(typeof(Lane)).Length;
+
+    // 줄마다 진행 중인 요청(없으면 null). 시간 초과·다시 보내기·끝내기가 줄을 하나씩 나열하지 않는다(줄을 더하면 enum에 값 하나).
+    private readonly Operation[] inFlight = new Operation[LaneCount];
+    private Operation unresolved; // 결과를 모르는 채 끝난 마지막 명령(TryRetry/Abandon 대기)
     private bool disposed;
 
     // realtime: 단조 실제 시간(초). 앱은 Time.realtimeSinceStartupAsDouble, 시험은 가짜 시계.
@@ -135,26 +147,26 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     public IReadOnlyReactiveProperty<bool> FreeGemReady => freeGemReady;
     public ServerClock Clock { get; }
     public ServerCommandSettings Settings => settings;
-    public bool IsBusy => command != null;
-    // 결과를 모르는 채 끝난 명령이 남아 있다(Retry 또는 Abandon을 기다린다).
+    public bool IsBusy => InFlight(Lane.Command) != null;
+    // 결과를 모르는 채 끝난 명령이 남아 있다(TryRetry 또는 Abandon을 기다린다).
     public bool HasUnresolved => unresolved != null;
 
     // ── 명령 ──
 
     public ServerCall<GachaReward> Gacha(int productId) =>
-        StartCommand(new ServerRequest(newRequestId(), ServerRequestKind.Gacha, productId), r => new GachaReward(productId, PullsOf(r)));
+        StartCommand(ServerApi.Gacha.NewRequest(newRequestId(), new GachaRequestBody { productId = productId }),
+            r => new GachaReward(productId, PullsOf(ServerApi.Gacha.ResponseOf(r))));
 
     public ServerCall<long> ClaimFreeGems() =>
-        StartCommand(new ServerRequest(newRequestId(), ServerRequestKind.ClaimFreeGems), r => r.gemsReceived);
+        StartCommand(ServerApi.ClaimFreeGems.NewRequest(newRequestId()), r => ServerApi.ClaimFreeGems.ResponseOf(r).gemsReceived);
 
     public ServerCall<long> RefreshState()
     {
         if (disposed) return Finished<long>(CommandStatus.NetworkError);
-        if (stateQuery != null) return ((Operation<long>)stateQuery).Call;
+        if (InFlight(Lane.StateQuery) is Operation<long> running) return running.Call;
 
-        var operation = new Operation<long>(new ServerRequest(newRequestId(), ServerRequestKind.StateQuery), r => r.hasState ? r.state.revision : 0);
-        stateQuery = operation;
-        SendAttempt(operation);
+        var operation = new Operation<long>(Lane.StateQuery, ServerApi.StateQuery.NewRequest(newRequestId()), r => r.hasState ? r.state.revision : 0);
+        Begin(operation);
         return operation.Call;
     }
 
@@ -162,16 +174,20 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     {
         if (string.IsNullOrEmpty(saveJson)) throw new ArgumentException("올릴 세이브가 비어 있습니다.", nameof(saveJson));
         if (disposed) return Finished<SaveUploadResult>(CommandStatus.NetworkError);
-        if (upload != null) return Finished<SaveUploadResult>(CommandStatus.Busy);
+        if (InFlight(Lane.Upload) != null) return Finished<SaveUploadResult>(CommandStatus.Busy);
 
         if (baseSaveNumber < 0) throw new ArgumentOutOfRangeException(nameof(baseSaveNumber), baseSaveNumber, "기준 번호는 0 이상입니다.");
 
         // 거절(ProgressRejected, SaveConflict)에도 값을 싣는다: 서버의 세이브.
-        Func<ServerResponse, SaveUploadResult> convert = r => new SaveUploadResult(r.saveNumber, r.serverSaveJson, r.serverSavedAt);
-        var request = new ServerRequest(newRequestId(), ServerRequestKind.UploadSave, saveJson: saveJson, baseSaveNumber: baseSaveNumber);
-        var operation = new Operation<SaveUploadResult>(request, convert, convert);
-        upload = operation;
-        SendAttempt(operation);
+        Func<ServerResponse, SaveUploadResult> convert = r =>
+        {
+            AccountSaveBody save = ServerApi.UploadSave.ResponseOf(r);
+            return new SaveUploadResult(save.saveNumber, save.serverSaveJson, save.serverSavedAt);
+        };
+        ServerRequest request = ServerApi.UploadSave.NewRequest(newRequestId(),
+            new UploadSaveRequestBody { saveJson = saveJson, baseSaveNumber = baseSaveNumber });
+        var operation = new Operation<SaveUploadResult>(Lane.Upload, request, convert, convert);
+        Begin(operation);
         return operation.Call;
     }
 
@@ -181,30 +197,41 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     public ServerCall<AccountSnapshot> LoadAccount()
     {
         if (disposed) return Finished<AccountSnapshot>(CommandStatus.NetworkError);
-        if (account != null) return ((Operation<AccountSnapshot>)account).Call;
+        if (InFlight(Lane.Account) is Operation<AccountSnapshot> running) return running.Call;
 
-        var operation = new Operation<AccountSnapshot>(new ServerRequest(newRequestId(), ServerRequestKind.LoadAccount),
-            r => new AccountSnapshot(r.saveNumber, r.serverSaveJson, r.serverSavedAt));
-        account = operation;
-        SendAttempt(operation);
+        var operation = new Operation<AccountSnapshot>(Lane.Account, ServerApi.LoadAccount.NewRequest(newRequestId()), r =>
+        {
+            AccountSaveBody save = ServerApi.LoadAccount.ResponseOf(r);
+            return new AccountSnapshot(save.saveNumber, save.serverSaveJson, save.serverSavedAt);
+        });
+        Begin(operation);
         return operation.Call;
     }
 
-    // 결과를 모르는 마지막 명령을 같은 요청 ID로 다시 보낸다(자동 재시도도 다시 센다). 다른 명령이 진행 중이면 Busy.
-    // 다시 보낼 수 있는 것은 결과를 모르는 채 끝난 마지막 명령뿐이다(아니면 부르는 쪽의 오류: 예외).
-    public ServerCall<T> Retry<T>(ServerCall<T> unknown)
+    // 결과를 모르는 마지막 명령을 같은 요청 ID로 다시 보낸다(자동 재시도도 다시 센다). 다른 명령이 진행 중이면 Busy로 끝난 호출을 준다.
+    // 다시 보낼 수 있는 것은 결과를 모르는 채 끝난 마지막 명령뿐이다. 그것이 아니면 false다(예외가 아니다: 확인창이 떠 있는 사이
+    // 다른 명령이 이 명령을 포기시키는 것은 있을 수 있는 순서이고, 서비스가 상태를 이미 조회했다).
+    public bool TryRetry<T>(ServerCall<T> unknown, out ServerCall<T> retried)
     {
         if (unknown == null) throw new ArgumentNullException(nameof(unknown));
-        if (disposed) return Finished<T>(CommandStatus.NetworkError);
-        if (!(unresolved is Operation<T> last) || last.Call != unknown)
-            throw new ArgumentException("다시 시도할 수 있는 명령은 결과를 모르는 채 끝난 마지막 명령뿐입니다.", nameof(unknown));
-        if (command != null) return Finished<T>(CommandStatus.Busy);
+        retried = null;
+        if (disposed)
+        {
+            retried = Finished<T>(CommandStatus.NetworkError);
+            return true;
+        }
+        if (!(unresolved is Operation<T> last) || last.Call != unknown) return false;
+        if (InFlight(Lane.Command) != null)
+        {
+            retried = Finished<T>(CommandStatus.Busy);
+            return true;
+        }
 
         unresolved = null;
-        var operation = new Operation<T>(last.Call.Request, last.Convert, last.ConvertRejected);
-        command = operation;
-        SendAttempt(operation);
-        return operation.Call;
+        var operation = new Operation<T>(Lane.Command, last.Call.Request, last.Convert, last.ConvertRejected);
+        Begin(operation);
+        retried = operation.Call;
+        return true;
     }
 
     // 결과를 모르는 마지막 명령을 포기한다: 상태를 다시 조회해서(입력 차단 없이) 처리됐다면 보석·장비를 맞춘다. 그 명령이 아니면 false.
@@ -226,15 +253,9 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         double now = realtime();
         ProcessArrivals(now);
 
-        // 시간 초과(도착보다 뒤). 그 다음 다시 보내기.
-        CheckTimeout(command, now);
-        CheckTimeout(stateQuery, now);
-        CheckTimeout(upload, now);
-        CheckTimeout(account, now);
-        ResendIfDue(command, now);
-        ResendIfDue(stateQuery, now);
-        ResendIfDue(upload, now);
-        ResendIfDue(account, now);
+        // 시간 초과(도착보다 뒤). 그 다음 다시 보내기. 줄 순서대로 본다(끝난 요청을 기다리던 코드가 그 자리에서 새 요청을 넣어도 된다).
+        for (int lane = 0; lane < inFlight.Length; lane++) CheckTimeout(inFlight[lane], now);
+        for (int lane = 0; lane < inFlight.Length; lane++) ResendIfDue(inFlight[lane], now);
 
         UpdateFreeGemReady();
     }
@@ -276,7 +297,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     private ServerCall<T> StartCommand<T>(ServerRequest request, Func<ServerResponse, T> convert)
     {
         if (disposed) return Finished<T>(CommandStatus.NetworkError);
-        if (command != null) return Finished<T>(CommandStatus.Busy);
+        if (InFlight(Lane.Command) != null) return Finished<T>(CommandStatus.Busy);
 
         // 결과를 모르는 명령을 두고 새 명령을 눌렀다: 앞 명령은 포기한 것으로 본다(처리됐을 수 있으니 상태를 맞춘다).
         if (unresolved != null)
@@ -285,9 +306,8 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
             RefreshState();
         }
 
-        var operation = new Operation<T>(request, convert);
-        command = operation;
-        SendAttempt(operation);
+        var operation = new Operation<T>(Lane.Command, request, convert);
+        Begin(operation);
         return operation.Call;
     }
 
@@ -313,13 +333,16 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
             return;
         }
 
-        // 1. 상태(리비전 순서 규칙). 2. 서버 시각·연결 상태. 3. 결과(아직 진행 중일 때만: 먼저 온 것이 이긴다).
+        // 1. 상태(리비전 순서 규칙). 2. 연결 상태, 서버 시각. 3. 결과(아직 진행 중일 때만: 먼저 온 것이 이긴다).
+        // 서버 시각은 진행 중인 요청을 끝내는 응답으로만 맞춘다(docs/SERVER_DESIGN.md 8-22). 이미 끝난 요청의 늦은 응답은 얼마나 묵었는지
+        // 알 수 없어서 그것으로 맞추면 추정이 그만큼 뒤로 간다. 진행 중인 요청의 응답은 많아야 그 요청의 최대 대기만큼 묵었다.
+        bool active = IsActive(operation);
         if (response.hasState) state.ApplyResponse(response.state);
-        Clock.Sync(response.serverTime, now);
         connection.Value = ConnectionAfter(response);
+        if (active) Clock.Sync(response.serverTime, now);
         UpdateFreeGemReady();
 
-        if (!IsActive(operation)) return; // 이미 끝났다(늦은 응답): 상태만 적용하고 결과는 버린다
+        if (!active) return; // 이미 끝났다(늦은 응답): 상태와 연결 상태만 반영하고 결과는 버린다
         Finish(operation);
         operation.CompleteWith(response);
     }
@@ -338,7 +361,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         }
 
         Finish(operation);
-        if (IsUserCommand(operation.Request.kind)) unresolved = operation; // 조회·올리기는 다시 시도할 명령으로 남기지 않는다
+        if (operation.Lane == Lane.Command) unresolved = operation; // 조회·올리기·계정 받기는 다시 시도할 명령으로 남기지 않는다
         operation.CompleteUnknown(status);
     }
 
@@ -354,10 +377,16 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         SendAttempt(operation);
     }
 
-    private bool IsActive(Operation operation) => operation == command || operation == stateQuery || operation == upload || operation == account;
+    private Operation InFlight(Lane lane) => inFlight[(int)lane];
 
-    // 사용자가 누른 명령(결과를 모르면 확인창에서 다시 시도하거나 포기한다).
-    private static bool IsUserCommand(ServerRequestKind kind) => kind == ServerRequestKind.Gacha || kind == ServerRequestKind.ClaimFreeGems;
+    // 그 줄의 진행 중인 요청으로 두고 첫 시도를 보낸다(줄이 비어 있는지는 부르는 쪽이 먼저 본다).
+    private void Begin(Operation operation)
+    {
+        inFlight[(int)operation.Lane] = operation;
+        SendAttempt(operation);
+    }
+
+    private bool IsActive(Operation operation) => inFlight[(int)operation.Lane] == operation;
 
     // 응답이 왔다: 서버가 요청을 받지 않는다고 했으면 Unavailable, 아니면(받음이든 판정으로 거절이든) Online.
     private static ServerConnection ConnectionAfter(ServerResponse response) =>
@@ -365,10 +394,7 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
 
     private void Finish(Operation operation)
     {
-        if (operation == command) command = null;
-        if (operation == stateQuery) stateQuery = null;
-        if (operation == upload) upload = null;
-        if (operation == account) account = null;
+        if (IsActive(operation)) inFlight[(int)operation.Lane] = null;
     }
 
     private void UpdateFreeGemReady()
@@ -377,9 +403,9 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
         freeGemReady.Value = ready;
     }
 
-    private static IReadOnlyList<GachaPull> PullsOf(ServerResponse response)
+    private static IReadOnlyList<GachaPull> PullsOf(GachaResponseBody body)
     {
-        GachaPullData[] pulls = response.pulls ?? new GachaPullData[0];
+        GachaPullData[] pulls = body.pulls ?? new GachaPullData[0];
         var result = new GachaPull[pulls.Length];
         for (int i = 0; i < pulls.Length; i++) result[i] = new GachaPull(pulls[i].equipmentId, pulls[i].isNew);
         return Array.AsReadOnly(result);
@@ -409,11 +435,13 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     // 요청 하나의 시도들(첫 시도 + 자동 재시도). 같은 요청(ID)을 쓴다.
     private abstract class Operation
     {
-        protected Operation(ServerRequest request)
+        protected Operation(Lane lane, ServerRequest request)
         {
+            Lane = lane;
             Request = request;
         }
 
+        public Lane Lane { get; }
         public ServerRequest Request { get; }
         public int Attempt;         // 보낸 시도 수
         public bool Waiting;        // 지금 시도의 응답을 기다린다
@@ -427,7 +455,8 @@ public sealed class ServerCommandService : IServerCommands, ISaveUploads, IDispo
     private sealed class Operation<T> : Operation
     {
         // convertRejected: 거절에도 값을 싣는 명령(세이브 올리기). 없으면 거절은 이유만.
-        public Operation(ServerRequest request, Func<ServerResponse, T> convert, Func<ServerResponse, T> convertRejected = null) : base(request)
+        public Operation(Lane lane, ServerRequest request, Func<ServerResponse, T> convert, Func<ServerResponse, T> convertRejected = null)
+            : base(lane, request)
         {
             Convert = convert;
             ConvertRejected = convertRejected;

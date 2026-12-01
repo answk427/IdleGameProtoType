@@ -283,8 +283,9 @@ public class GameInitializer : MonoBehaviour
         uiRoot.BindGame(game, presentation, serverCommands);
         runner.Run(game, saveStorage, serverCommands);
         // 실행 중에 서버에 닿지 못하면 진행을 멈추고 묻는다. 복구할 수 없으면 다시 접속(세션 다시 시작)을 묻는다(8-21).
+        // 멈춤은 게임의 상태다(Game.Suspended, 8-22): 전환 페이드가 그것을 보고 멈춘 동안 입력 차단을 쥐지 않는다.
         syncGuard = new SaveSyncGuard(saveStorage.SyncReported, () => saveStorage.StopReason, saveStorage.RetryNow, OpenSyncPrompt,
-            runner.Suspend, runner.Resume, () => uiRoot.InputBlocker.Acquire("서버에 다시 연결"), RestartSession);
+            game.Suspend, game.Resume, () => uiRoot.InputBlocker.Acquire("서버에 다시 연결"), RestartSession);
 
         game.Begin();
         // 시작한 진행도가 서버에 없으면(새 계정, 옛 파일에서 이어 감) 곧(다음 프레임) 올린다.

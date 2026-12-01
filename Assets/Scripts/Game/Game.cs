@@ -15,6 +15,7 @@ public sealed class Game : IDisposable
 {
     private readonly CompositeDisposable subscriptions = new CompositeDisposable();
     private readonly Subject<SaveReason> saveRequested = new Subject<SaveReason>();
+    private readonly ReactiveProperty<bool> suspended = new ReactiveProperty<bool>(false);
 
     // 데이터와 세이브로 게임을 만든다. 세이브는 바꾸지 않는다. 시작할 수 없으면(저장된 스테이지가 데이터에 없음 등) 게임 없이 이유를 준다.
     // serverState: 서버 소유 상태의 처음 값. 씬 없는 실행과 시험이 서버 없이 값을 넣는다. null이면 데이터 없음(보유 효과 0)이다.
@@ -24,7 +25,7 @@ public sealed class Game : IDisposable
         if (data == null) throw new ArgumentNullException(nameof(data));
 
         var server = new ServerOwnedState(data.Equipment);
-        server.ApplyCache(serverState);
+        server.ApplyInitial(serverState);
         return TryCreate(data, save, server, options);
     }
 
@@ -103,7 +104,19 @@ public sealed class Game : IDisposable
     public void Begin() => director.Begin(Session.CurrentStageNumber.Value);
 
     // 화면 프레임 하나에 흐른 게임 시간(초)만큼 진행한다. 돌린 고정 단계 수를 돌려준다.
-    public int Advance(double frameSeconds) => loop.Advance(frameSeconds);
+    // 멈춘 동안(Suspended)은 고정 단계를 돌리지 않고 그 프레임의 시간은 버린다(이어 갈 때 한꺼번에 따라잡지 않는다).
+    // 단계 밖의 사건(능력치 변경 등)은 멈춘 동안에도 배달한다.
+    public int Advance(double frameSeconds) => loop.Advance(suspended.Value ? 0.0 : frameSeconds);
+
+    // ── 멈춤 (docs/SERVER_DESIGN.md 8-21, 8-22) ──
+    // 진행을 멈췄다(서버에 닿지 못해 묻는 동안). 멈춤은 게임의 상태다: 시뮬레이션 시간이 흐르지 않으므로 흐름의 단계도 그대로 선다.
+    // 그래서 시뮬레이션 시간으로 풀리는 것(전환 페이드의 입력 차단)은 이 상태를 보고 멈춘 동안 쥐지 않는다.
+    // 멈추는 주인은 지금 하나(앱의 SaveSyncGuard)라 참·거짓이다. 주인이 둘이 되면 입력 차단처럼 참조 카운트로 바꾼다.
+    public IReadOnlyReactiveProperty<bool> Suspended => suspended;
+
+    public void Suspend() => suspended.Value = true;
+
+    public void Resume() => suspended.Value = false;
 
     public PlayerSaveData CreateSaveData() => Session.ToSaveData();
 

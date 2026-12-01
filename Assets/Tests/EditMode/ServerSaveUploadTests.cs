@@ -32,7 +32,7 @@ public class ServerSaveUploadTests
 
     // baseNumber: 그 세이브가 이어진 서버 세이브의 번호(8-19). 서버가 이미 보관한 세이브 위에 올릴 때는 그 번호여야 받는다.
     private static ServerRequest Upload(string id, string json, long baseNumber = 0) =>
-        new ServerRequest(id, ServerRequestKind.UploadSave, saveJson: json, baseSaveNumber: baseNumber);
+        TestRequests.Upload(id, json, baseNumber);
 
     private string SaveFilePath => Path.Combine(kit.Folder, FakeServerDatabase.SaveFileName);
 
@@ -56,7 +56,7 @@ public class ServerSaveUploadTests
         ServerResponse response = Call(server, Upload("a", Json(10)));
 
         Assert.IsTrue(response.accepted);
-        Assert.AreEqual(1, response.saveNumber);
+        Assert.AreEqual(1, response.Save().saveNumber);
         Assert.IsTrue(response.hasState, "다른 응답처럼 서버 소유 상태가 실린다");
         FakeServerSaveRecord record = server.CreateSaveSnapshot();
         Assert.AreEqual(Json(10), record.saveJson, "받은 JSON 그대로");
@@ -74,7 +74,7 @@ public class ServerSaveUploadTests
         for (int i = 1; i <= 8; i++)
         {
             kit.Advance(1);
-            Assert.AreEqual(i, Call(server, Upload("u" + i, Json(i), baseNumber: i - 1)).saveNumber);
+            Assert.AreEqual(i, Call(server, Upload("u" + i, Json(i), baseNumber: i - 1)).Save().saveNumber);
         }
 
         FakeServerSaveRecord record = server.CreateSaveSnapshot();
@@ -157,7 +157,7 @@ public class ServerSaveUploadTests
 
         Assert.IsTrue(server.IsBroken);
         Assert.IsNull(server.CreateSaveSnapshot());
-        Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, new ServerRequest("q", ServerRequestKind.StateQuery)).reason);
+        Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, TestRequests.Query("q")).reason);
         Assert.AreEqual(ServerRejectReason.Unavailable, Call(server, Upload("a", Json(1))).reason);
         Assert.AreEqual(contents, File.ReadAllText(SaveFilePath), "파일은 그대로");
     }
@@ -194,7 +194,7 @@ public class ServerSaveUploadTests
         Assert.IsFalse(cleared.hasSave);
         Assert.AreEqual(2, cleared.saveNumber, "번호는 이어 센다");
         Assert.AreEqual(0, cleared.history.Length);
-        Assert.AreEqual(3, Call(server, Upload("c", Json(3))).saveNumber);
+        Assert.AreEqual(3, Call(server, Upload("c", Json(3))).Save().saveNumber);
     }
 
     [Test]
@@ -229,7 +229,7 @@ public class ServerSaveUploadTests
         Assert.IsFalse(server.CreateSaveSnapshot().hasSave, "메모리도 파일과 같다");
 
         Directory.Delete(kit.DatabasePath);
-        Assert.AreEqual(2, Call(server, Upload("b", Json(2))).saveNumber);
+        Assert.AreEqual(2, Call(server, Upload("b", Json(2))).Save().saveNumber);
         Assert.AreEqual(0, server.CreateSaveSnapshot().history.Length, "비운 세이브가 기록으로 되살아나지 않는다");
     }
 

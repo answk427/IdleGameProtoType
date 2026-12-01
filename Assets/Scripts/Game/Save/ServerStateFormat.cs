@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
-// 서버 소유 상태 형식(ServerStateData)의 유일한 입구(docs/SERVER_DESIGN.md 8-4, 8-8). 서버 상태 캐시(App), 가짜 서버 DB(FakeServer),
+// 서버 소유 상태 형식(ServerStateData)의 유일한 입구(docs/SERVER_DESIGN.md 8-4, 8-8). 가짜 서버 DB(FakeServer)와
 // 서버 응답의 상태 검사가 모두 이것을 지난다. 세이브 형식(PlayerSaveFormat)과 같은 순서로 읽는다:
 //
 //   읽기: JSON 해석(같은 키 두 번 = 손상) → 버전(필수, 1 이상의 정수) → 이 게임보다 크면 거부 → 그 버전의 모양(키와 형식) → 객체 → 값 검사

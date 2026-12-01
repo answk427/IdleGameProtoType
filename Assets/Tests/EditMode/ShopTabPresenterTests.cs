@@ -180,7 +180,7 @@ public class ShopTabPresenterTests
         Create();
 
         Assert.AreEqual("서버 점검 중", view.Connection);
-        Assert.AreEqual(EquipmentText.NoDataGems, view.Gems, "받지 않는 서버는 상태를 주지 않는다(캐시가 없으면 \"-\")");
+        Assert.AreEqual(EquipmentText.NoDataGems, view.Gems, "받지 않는 서버는 상태를 주지 않는다(받은 것이 없으면 \"-\")");
         Assert.IsFalse(view.ProductAvailable[1]);
         Assert.IsFalse(view.FreeGemAvailable);
 

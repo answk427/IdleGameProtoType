@@ -6,7 +6,8 @@ public interface IGameServer
 {
     // 요청을 보낸다. 결과는 나중에 Pump 안에서 둘 중 하나로 온다: onResponse(응답) 또는 onFailed(연결 실패).
     // 아무것도 오지 않을 수도 있다(요청이나 응답이 사라짐). 시간 제한은 부르는 쪽(ServerCommandService)이 센다.
-    // 같은 요청 ID를 다시 보내면 서버는 다시 처리하지 않고 처음 응답을 그대로 돌려준다(내용이 다르면 RequestMismatch).
+    // 같은 요청 ID를 다시 보내면 서버는 다시 처리하지 않고 처음 응답을 돌려준다(내용이 다르면 RequestMismatch).
+    // 응답의 서버 시각(serverTime)은 그때도 보낼 때의 시각이다.
     // Send 안에서는 콜백을 부르지 않는다(재진입 없음). 넘긴 요청은 서버가 복사해 쥔다.
     void Send(ServerRequest request, Action<ServerResponse> onResponse, Action onFailed);
 

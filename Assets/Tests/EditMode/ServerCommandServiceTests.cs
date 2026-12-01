@@ -285,14 +285,16 @@ public class ServerCommandServiceTests
         Assert.IsTrue(call.Result.IsUnknown);
 
         fake.Network = TestServer.Instant;
-        ServerCall<GachaReward> retried = service.Retry(call);
+        Assert.IsTrue(service.TryRetry(call, out ServerCall<GachaReward> retried));
         Assert.AreEqual(call.RequestId, retried.RequestId);
         kit.RunUntil(service, 7.1);
 
         Assert.AreEqual(CommandStatus.Success, retried.Result.Status);
         Assert.IsTrue(server.Sent.All(r => r.requestId == call.RequestId));
         Assert.AreEqual(2700, fake.CreateSnapshot().gems, "차감 한 번");
-        Assert.Throws<ArgumentException>(() => service.Retry(retried), "성공한 명령은 다시 보내지 않는다");
+        Assert.IsFalse(service.TryRetry(retried, out ServerCall<GachaReward> again), "성공한 명령은 다시 보내지 않는다");
+        Assert.IsNull(again);
+        Assert.Throws<ArgumentNullException>(() => service.TryRetry<GachaReward>(null, out _), "없는 명령은 부르는 쪽의 오류다");
     }
 
     // 결과를 모르는 명령을 두고 새 명령을 부르면 앞 명령은 포기한 것으로 본다(상태 조회). 서비스가 Busy에 갇히지 않는다.
@@ -312,7 +314,7 @@ public class ServerCommandServiceTests
         Assert.IsFalse(next.IsCompleted, "Busy가 아니다");
         Assert.IsFalse(service.HasUnresolved);
         Assert.IsTrue(server.Sent.Any(r => r.kind == ServerRequestKind.StateQuery));
-        Assert.Throws<ArgumentException>(() => service.Retry(lost));
+        Assert.IsFalse(service.TryRetry(lost, out _), "포기된 명령은 다시 보내지 않는다(예외가 아니라 결과)");
         Assert.IsFalse(service.Abandon(lost));
 
         kit.RunUntil(service, 7.1);
@@ -324,7 +326,7 @@ public class ServerCommandServiceTests
     {
         kit.Rules = new FakeServerRules(100, 300, 3_600_000);
         ServerOwnedState state = kit.NewState();
-        state.ApplyCache(new ServerStateData { revision = 3, gems = 99999, equipment = new OwnedEquipmentData[0] }); // 낡은 캐시
+        state.ApplyInitial(new ServerStateData { revision = 3, gems = 99999, equipment = new OwnedEquipmentData[0] }); // 서버와 다른 처음 값
         ServerCommandService service = kit.NewService(kit.NewServer(), state);
 
         ServerCall<GachaReward> call = service.Gacha(1);
@@ -332,7 +334,7 @@ public class ServerCommandServiceTests
 
         Assert.AreEqual(CommandStatus.Rejected, call.Result.Status);
         Assert.AreEqual(ServerRejectReason.NotEnoughGems, call.Result.Reason);
-        Assert.AreEqual(100, state.Gems.Value, "캐시가 낡았어도 거절의 상태로 맞춘다");
+        Assert.AreEqual(100, state.Gems.Value, "아는 값이 낡았어도 거절의 상태로 맞춘다");
     }
 
     // 서비스를 버리고 새로 만든다(재시도 중 앱 종료를 흉내): 시작 조회로 서버와 같아진다.
@@ -352,7 +354,7 @@ public class ServerCommandServiceTests
         Assert.IsFalse(oldState.HasData.Value);
 
         ServerOwnedState fresh = kit.NewState();
-        fresh.ApplyCache(cache);
+        fresh.ApplyInitial(cache);
         ServerCommandService service = kit.NewService(fake, fresh);
         service.RefreshState();
         kit.RunUntil(service, 11.0);
@@ -383,6 +385,87 @@ public class ServerCommandServiceTests
         Assert.IsFalse(service.FreeGemReady.Value);
         kit.RunUntil(service, 3600.0, step: 0.1);
         Assert.IsTrue(service.FreeGemReady.Value, "그 시각을 지날 때 Tick이 다시 계산한다");
+    }
+
+    // 같은 요청 ID의 재전송에 서버는 처음 응답을 주지만 그 응답의 서버 시각은 보낼 때 찍는다(docs/SERVER_DESIGN.md 8-22).
+    // 처음 시각을 그대로 받으면 추정이 그만큼 뒤로 가서, 무료 보석을 받을 수 있는데 "아직"으로 보였다(상점은 그 추정으로 요청을 막는다).
+    [Test]
+    public void ReplayedResponse_DoesNotTakeTheServerClockBack()
+    {
+        FakeGameServer fake = kit.NewServer(TestServer.Instant);
+        ServerOwnedState state = kit.NewState();
+        ServerCommandService service = kit.NewService(fake, state);
+        service.RefreshState();
+        service.Tick();
+        service.ClaimFreeGems();
+        service.Tick();
+        long readyAt = state.FreeGem.Value.ReadyAtMilliseconds;
+
+        kit.RunUntil(service, kit.Now + 3400d, step: 1d);       // 받을 수 있기 200초 전
+        fake.Network = TestServer.Instant.WithResponseLoss(1d); // 처리는 되는데 응답이 없다
+        ServerCall<GachaReward> call = service.Gacha(1);
+        kit.RunUntil(service, kit.Now + 10d);
+        Assert.IsTrue(call.Result.IsUnknown);
+
+        kit.RunUntil(service, kit.Now + 300d, step: 1d);        // 확인창을 300초 둔다(그 사이 받을 수 있게 됐다)
+        Assert.GreaterOrEqual(kit.Clock.UtcNowMilliseconds, readyAt);
+        Assert.IsTrue(service.FreeGemReady.Value);
+
+        fake.Network = TestServer.Instant;
+        Assert.IsTrue(service.TryRetry(call, out ServerCall<GachaReward> retried));
+        service.Tick();
+
+        Assert.AreEqual(CommandStatus.Success, retried.Result.Status);
+        Assert.AreEqual(kit.Clock.UtcNowMilliseconds, service.Clock.EstimateNowMilliseconds(), "재전송 응답의 시각도 보낸 시각이다");
+        Assert.IsTrue(service.FreeGemReady.Value, "받을 수 있음이 꺼지지 않는다");
+    }
+
+    // 이미 끝난 요청의 늦은 응답으로는 서버 시각을 맞추지 않는다(얼마나 묵었는지 알 수 없다). 상태는 지금처럼 적용한다.
+    [Test]
+    public void LateResponseOfAFinishedRequest_DoesNotMoveTheServerClock()
+    {
+        var server = new ScriptedServer();
+        ServerOwnedState state = kit.NewState();
+        ServerCommandService service = kit.NewService(server, state);
+
+        ServerCall<long> slow = service.RefreshState(); // 보낸 것 0(첫 시도), 1(자동 재시도): 응답이 한참 뒤에 온다
+        kit.RunUntil(service, 7.0);
+        Assert.IsTrue(slow.Result.IsUnknown);
+        Assert.AreEqual(2, server.Pending.Count);
+
+        ServerCall<long> fresh = service.RefreshState(); // 보낸 것 2
+        ServerResponse current = ScriptedServer.StateResponse(revision: 2, gems: 100);
+        current.serverTime = kit.Clock.UtcNowMilliseconds;
+        server.Deliver(2, current);
+        service.Tick();
+        Assert.AreEqual(CommandStatus.Success, fresh.Result.Status);
+        Assert.AreEqual(kit.Clock.UtcNowMilliseconds, service.Clock.EstimateNowMilliseconds());
+
+        kit.Advance(60d);
+        ServerResponse stale = ScriptedServer.StateResponse(revision: 3, gems: 50);
+        stale.serverTime = TestServer.StartUtc; // 한참 전에 찍힌 응답이 이제 왔다
+        server.Deliver(0, stale);
+        service.Tick();
+
+        Assert.AreEqual(50, state.Gems.Value, "늦은 응답의 상태는 적용된다(리비전이 더 높다)");
+        Assert.AreEqual(kit.Clock.UtcNowMilliseconds, service.Clock.EstimateNowMilliseconds(), "서버 시각 추정은 뒤로 가지 않고 그대로 흐른다");
+    }
+
+    // 마지막으로 요청을 끝낸 응답이 기준이라, 서버 시계가 뒤로 가도 다음 응답에서 따라간다(가짜 서버의 시계는 기기 시계다).
+    [Test]
+    public void ServerClockGoingBack_IsFollowedOnTheNextResponse()
+    {
+        FakeGameServer fake = kit.NewServer(TestServer.Instant);
+        ServerCommandService service = kit.NewService(fake, kit.NewState());
+        service.RefreshState();
+        service.Tick();
+
+        kit.Clock.UtcNowMilliseconds -= 3_600_000;
+        Assert.Greater(service.Clock.EstimateNowMilliseconds(), kit.Clock.UtcNowMilliseconds, "아직 옛 시각으로 추정한다");
+
+        service.RefreshState();
+        service.Tick();
+        Assert.AreEqual(kit.Clock.UtcNowMilliseconds, service.Clock.EstimateNowMilliseconds());
     }
 
     [Test]
@@ -427,8 +510,8 @@ public class ServerCommandServiceTests
         {
             Assert.IsNotNull(c.Request);
             Assert.IsTrue(processedIds.Add(c.Request.requestId), $"요청 ID {c.Request.requestId}가 두 번 처리됐다");
-            if (c.Request.kind == ServerRequestKind.Gacha) expectedGems -= kit.Products.GetById(c.Request.productId).GemCost;
-            if (c.Request.kind == ServerRequestKind.ClaimFreeGems) expectedGems += c.Response.gemsReceived;
+            if (c.Request.kind == ServerRequestKind.Gacha) expectedGems -= kit.Products.GetById(c.Request.ProductId()).GemCost;
+            if (c.Request.kind == ServerRequestKind.ClaimFreeGems) expectedGems += c.Response.GemsReceived();
         });
 
         long highest = long.MinValue;
@@ -476,13 +559,12 @@ public class ServerCommandServiceTests
                 case 4:
                     if (service.HasUnresolved && lastGacha != null && lastGacha.IsCompleted && lastGacha.Result.IsUnknown && !service.IsBusy)
                     {
-                        try
+                        // false = 마지막 미해결이 무료 보석이었다
+                        if (service.TryRetry(lastGacha, out ServerCall<GachaReward> retry))
                         {
-                            ServerCall<GachaReward> retry = service.Retry(lastGacha);
                             lastGacha = retry;
                             open.Add((() => retry.IsCompleted, kit.Now));
                         }
-                        catch (ArgumentException) { /* 마지막 미해결이 무료 보석이었다 */ }
                     }
                     break;
                 case 5:
