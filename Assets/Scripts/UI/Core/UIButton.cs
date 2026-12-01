@@ -9,7 +9,7 @@ public enum UIButtonSound
     Click,
 }
 
-// 화면 UI의 모든 버튼(docs/UI_DESIGN.md 10-6). 그냥 Button은 쓰지 않는다(UIButtonUsageTests가 프리팹을 훑는다).
+// 화면 UI의 모든 버튼(docs/UI_DESIGN.md 10-6). 그냥 Button은 쓰지 않는다(UIButtonTests가 프리팹과 씬을 훑는다).
 // Button을 상속해서 직렬화 필드가 같다. 그래서 기존 Button의 스크립트만 바꾸면 설정과 참조가 그대로 남는다.
 //
 // - 한 프레임에 클릭 하나(UIClickGate): 모든 UIButton이 같은 규칙을 지난다.

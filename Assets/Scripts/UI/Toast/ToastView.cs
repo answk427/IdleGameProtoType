@@ -24,18 +24,15 @@ public class ToastView : MonoBehaviour, IToastView
 
     private void Awake()
     {
-        if (group != null)
-        {
-            group.alpha = 0f;
-            group.interactable = false;
-            group.blocksRaycasts = false;
-        }
+        group.alpha = 0f;
+        group.interactable = false;
+        group.blocksRaycasts = false;
         targetAlpha = 0f;
     }
 
     public void Show(string message)
     {
-        if (messageText != null) messageText.text = message;
+        messageText.text = message;
         targetAlpha = 1f;
         scale = popScale;
         enabled = true;
@@ -49,8 +46,6 @@ public class ToastView : MonoBehaviour, IToastView
 
     private void Update()
     {
-        if (group == null) return;
-
         float step = fadeSeconds > 0f ? Time.unscaledDeltaTime / fadeSeconds : 1f;
         group.alpha = Mathf.MoveTowards(group.alpha, targetAlpha, step);
         scale = Mathf.MoveTowards(scale, 1f, step * Mathf.Abs(popScale - 1f));

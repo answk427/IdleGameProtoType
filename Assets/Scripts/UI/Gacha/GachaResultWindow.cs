@@ -5,6 +5,7 @@ using TMPro;
 using UnityEngine;
 
 // 뽑기 결과 창의 View(ModalPopup: 뒤로가기·바깥 터치로 닫힌다). 뽑은 장비를 한 줄씩(등급 색, 처음 얻음 표시) 보인다.
+[Window(WindowPreset.ModalPopup)]
 public sealed class GachaResultWindow : UIWindow<GachaResultArgs>, IGachaResultView
 {
     [SerializeField] private TextMeshProUGUI pullsText;
@@ -14,19 +15,15 @@ public sealed class GachaResultWindow : UIWindow<GachaResultArgs>, IGachaResultV
 
     private readonly StringBuilder builder = new StringBuilder();
 
-    public override WindowOptions Options => WindowOptions.ModalPopup;
-
     public event Action ConfirmTapped;
 
     protected override void OnInitialize()
     {
-        if (confirmButton != null) confirmButton.onClick.AddListener(() => ConfirmTapped?.Invoke());
+        confirmButton.onClick.AddListener(() => ConfirmTapped?.Invoke());
     }
 
     public void SetPulls(IReadOnlyList<GachaPullRow> pulls, string newMark)
     {
-        if (pullsText == null) return;
-
         builder.Clear();
         foreach (GachaPullRow pull in pulls)
         {

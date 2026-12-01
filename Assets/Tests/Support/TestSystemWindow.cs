@@ -3,7 +3,7 @@
 // 그래서 테스트가 있을 때만 컴파일되는(UNITY_INCLUDE_TESTS) 이 어셈블리에 두고, 파일 이름 = 클래스 이름으로 창마다 파일을 둔다.
 public sealed class TestSystemArgs : IWindowArgs<TestSystemWindow> { }
 
+[Window(Band = UISortBand.System, Modal = true)]
 public sealed class TestSystemWindow : UIWindow<TestSystemArgs>
 {
-    public override WindowOptions Options => new WindowOptions { Band = UISortBand.System, Modal = true };
 }

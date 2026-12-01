@@ -33,14 +33,11 @@ public class SkillListItem : MonoBehaviour
         SkillId = row.Id;
         onTapped = tapped;
 
-        if (iconImage != null)
-        {
-            iconImage.sprite = row.Icon;
-            iconImage.color = learned ? LearnedColor : UnlearnedColor;
-        }
-        if (nameText != null) nameText.text = row.Name;
-        if (requiredLevelText != null) requiredLevelText.text = row.Requirement;
-        if (learnableBadge != null) learnableBadge.SetActive(learnable);
-        if (selectedHighlight != null) selectedHighlight.enabled = selected;
+        iconImage.sprite = row.Icon;
+        iconImage.color = learned ? LearnedColor : UnlearnedColor;
+        nameText.text = row.Name;
+        requiredLevelText.text = row.Requirement;
+        learnableBadge.SetActive(learnable);
+        selectedHighlight.enabled = selected;
     }
 }

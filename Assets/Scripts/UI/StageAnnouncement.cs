@@ -24,8 +24,8 @@ public class StageAnnouncement : MonoBehaviour, IStageAnnouncementView
 
     public void Play(string text)
     {
-        if (label != null) label.text = text;
-        if (canvasGroup != null) canvasGroup.alpha = 0f;
+        label.text = text;
+        canvasGroup.alpha = 0f;
 
         playRequested = true;
         gameObject.SetActive(true);
@@ -56,8 +56,6 @@ public class StageAnnouncement : MonoBehaviour, IStageAnnouncementView
 
     private IEnumerator Fade(float from, float to)
     {
-        if (canvasGroup == null) yield break;
-
         for (float t = 0f; t < fadeDuration; t += Time.unscaledDeltaTime)
         {
             canvasGroup.alpha = Mathf.Lerp(from, to, t / fadeDuration);

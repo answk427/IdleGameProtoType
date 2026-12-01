@@ -209,8 +209,9 @@ public class WindowManagerTests
 
     // ── 로드 중인 창 ───────────────────────────────────────
 
+    // 창의 구분은 창 형식의 [Window]라 요청받은 순간에 안다(10-12). 로드 중인 창도 처음부터 자기 구분 자리에 있다.
     [Test]
-    public void LoadingWindow_EatsBackOnTop_ThenMovesToItsBand()
+    public void LoadingWindow_SitsInItsBandFromTheStart()
     {
         WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
 
@@ -218,28 +219,31 @@ public class WindowManagerTests
         WindowHandle system = windows.Open<TestSystemWindow>(new TestSystemArgs());
         Assert.IsTrue(inputBlocker.IsBlocked.Value, "로드 중에는 입력을 막는다");
 
-        Assert.IsTrue(windows.Back(), "로드 중인 창이 맨 위에서 뒤로가기를 먹는다");
-        Assert.IsFalse(IsClosed(b), "로드 중인 창 밑의 Popup이 닫히면 안 된다");
+        Assert.IsTrue(windows.Back(), "맨 위(System 구분)의 창이 로드 중이면 뒤로가기를 먹기만 한다");
+        Assert.IsFalse(IsClosed(b), "로드 중인 System 창 밑의 Popup이 닫히면 안 된다");
 
         loader.Finish<TestSystemWindow>();
         Assert.IsFalse(inputBlocker.IsBlocked.Value);
         Assert.AreEqual(SystemBand, OrderOf<TestSystemWindow>());
 
-        // System 창이 맨 위인 채로, 늦게 로드된 Popup은 같은 구분의 맨 위(B 위)로 간다.
+        // System 창이 떠 있을 때 요청한 Popup은 로드 중에도 System 밑이다: 뒤로가기는 맨 위의 System 창이 받는다(로드 중인 팝업이 가로채지 않는다).
         loader.Defer<TestPopupAWindow>();
         WindowHandle a = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
-        loader.Finish<TestPopupAWindow>();
+        Assert.IsTrue(windows.Back());
+        Assert.IsFalse(IsClosed(a) || IsClosed(b) || IsClosed(system), "System 창은 뒤로가기로 닫히지 않고, 밑의 창으로 넘기지도 않는다");
 
+        loader.Finish<TestPopupAWindow>();
         Assert.AreEqual(PopupBand + 0, OrderOf<TestPopupBWindow>());
-        Assert.AreEqual(PopupBand + 10, OrderOf<TestPopupAWindow>());
+        Assert.AreEqual(PopupBand + 10, OrderOf<TestPopupAWindow>(), "같은 구분에서는 나중에 요청한 창이 위");
         Assert.AreEqual(SystemBand, OrderOf<TestSystemWindow>());
 
         windows.Back();
         Assert.IsFalse(IsClosed(a) || IsClosed(b) || IsClosed(system), "맨 위는 여전히 뒤로가기로 닫히지 않는 System 창");
     }
 
+    // 같은 구분 안의 순서는 요청한 순서다. 로드가 끝난 순서와 무관하다.
     [Test]
-    public void LoadsFinishingOutOfOrder_StackFollowsScreen()
+    public void LoadsFinishingOutOfOrder_StackKeepsRequestOrder()
     {
         loader.Defer<TestPopupAWindow>();
         loader.Defer<TestPopupBWindow>();
@@ -247,16 +251,35 @@ public class WindowManagerTests
         WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
 
         loader.Finish<TestPopupBWindow>();
-        Assert.AreEqual(PopupBand, OrderOf<TestPopupBWindow>());
-        Assert.IsTrue(windows.Back(), "아직 로드 중인 A가 맨 위라 먹기만 한다");
-        Assert.IsFalse(IsClosed(b));
+        Assert.AreEqual(PopupBand, OrderOf<TestPopupBWindow>(), "A는 아직 그림이 없어 깊이를 차지하지 않는다");
 
         loader.Finish<TestPopupAWindow>();
-        Assert.AreEqual(PopupBand + 10, OrderOf<TestPopupAWindow>(), "먼저 열린(보인) B 위");
+        Assert.AreEqual(PopupBand, OrderOf<TestPopupAWindow>(), "먼저 요청한 A가 밑");
+        Assert.AreEqual(PopupBand + 10, OrderOf<TestPopupBWindow>(), "나중에 요청한 B가 위(먼저 로드됐어도)");
 
         windows.Back();
-        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(a), "화면 맨 위가 먼저 닫힌다");
-        Assert.IsFalse(IsClosed(b));
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(b), "화면 맨 위가 먼저 닫힌다");
+        Assert.IsFalse(IsClosed(a));
+    }
+
+    // 보이는 맨 위 창이 뒤로가기를 받는다. 그 밑에서 로드 중인 창이 가로채지 않는다.
+    [Test]
+    public void Back_GoesToTheTopWindow_NotToOneStillLoadingBelowIt()
+    {
+        loader.Defer<TestPopupAWindow>();
+        WindowHandle a = windows.Open<TestPopupAWindow>(new TestPopupAArgs());   // 먼저 요청, 아직 로드 중
+        WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());   // 나중에 요청, 바로 뜬다
+
+        Assert.IsTrue(windows.Back());
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(b), "보이는 맨 위 창이 닫힌다");
+        Assert.IsFalse(IsClosed(a));
+
+        Assert.IsTrue(windows.Back(), "이제 맨 위는 로드 중인 A: 먹기만 한다");
+        Assert.IsFalse(IsClosed(a));
+
+        loader.Finish<TestPopupAWindow>();
+        Assert.AreEqual(PopupBand, OrderOf<TestPopupAWindow>());
+        Assert.IsFalse(IsClosed(a));
     }
 
     // ── 닫기 기준(Exclusive, 탭 전환) ──────────────────────
@@ -277,8 +300,9 @@ public class WindowManagerTests
         Assert.AreEqual(SystemBand - 1, Dim.sortingOrder);
     }
 
+    // 로드 중인 창도 구분을 아니까 같은 규칙으로 그 자리에서 닫는다(예전에는 기준을 기억했다가 로드가 끝날 때 닫았다).
     [Test]
-    public void CloseBelow_WhileLoading_AppliesWhenLoadFinishes()
+    public void CloseBelow_ClosesLoadingWindowsOfLowerBands_AtOnce()
     {
         loader.Defer<TestPopupAWindow>();
         loader.Defer<TestSystemWindow>();
@@ -286,22 +310,22 @@ public class WindowManagerTests
         WindowHandle system = windows.Open<TestSystemWindow>(new TestSystemArgs());
 
         windows.CloseBelow(UISortBand.System);
-        Assert.IsFalse(IsClosed(a) || IsClosed(system), "구분을 모르는 동안에는 닫지 않는다");
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(a), "Popup은 기준(System)보다 낮다: 로드 중이어도 바로 닫힌다");
+        Assert.IsFalse(IsClosed(system), "System 창은 기준보다 낮지 않아 남는다");
 
-        // 닫기 기준 뒤에 요청한 창에는 적용되지 않는다.
+        // 닫은 뒤에 요청한 창은 그대로 열린다.
         loader.Defer<TestPopupBWindow>();
         WindowHandle b = windows.Open<TestPopupBWindow>(new TestPopupBArgs());
 
-        loader.Finish<TestPopupAWindow>();
-        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(a), "Popup은 기준(System)보다 낮아 로드가 끝나자마자 닫힌다");
+        loader.Finish<TestPopupAWindow>(); // 닫힌 창의 프리팹이 늦게 왔다: 쓰지 않는다
         Assert.IsFalse(views.ContainsKey(typeof(TestPopupAWindow)), "닫힌 창의 Presenter는 만들지 않는다");
-        Assert.IsFalse(CanvasOf<TestPopupAWindow>().enabled, "늦게 온 창은 숨긴 채로 둔다");
+        Assert.IsNull(root.transform.Find(nameof(TestPopupAWindow)), "늦게 온 프리팹으로 창을 만들지 않는다");
 
         loader.Finish<TestSystemWindow>();
-        Assert.IsFalse(IsClosed(system), "System 창은 기준보다 낮지 않아 남는다");
+        Assert.IsFalse(IsClosed(system));
 
         loader.Finish<TestPopupBWindow>();
-        Assert.IsFalse(IsClosed(b), "기준을 받은 뒤에 연 창은 닫지 않는다");
+        Assert.IsFalse(IsClosed(b));
 
         Assert.AreEqual(2, presentersCreated);
         Assert.IsFalse(inputBlocker.IsBlocked.Value, "닫힌 창의 입력 차단도 풀린다");
@@ -310,20 +334,25 @@ public class WindowManagerTests
     }
 
     [Test]
-    public void CloseBelow_KeepsHighestThresholdReceivedWhileLoading()
+    public void CloseBelow_LeavesLoadingWindowsAtOrAboveTheThreshold()
     {
         loader.Defer<TestPanelWindow>();
-        WindowHandle panel = windows.Open<TestPanelWindow>(new TestPanelArgs());
+        WindowHandle panel = windows.Open<TestPanelWindow>(new TestPanelArgs()); // Window 구분, 로드 중
 
-        windows.CloseBelow(UISortBand.System);
-        windows.CloseBelow(UISortBand.Fx); // 더 낮은 기준이 와도 높은 기준이 남는다
+        windows.CloseBelow(UISortBand.Fx);
+        windows.CloseBelow(UISortBand.Window);
+        Assert.IsFalse(IsClosed(panel), "기준과 같거나 높은 구분의 창은 로드 중이어도 남는다");
 
-        loader.Finish<TestPanelWindow>();
+        windows.CloseBelow(UISortBand.Popup);
         Assert.AreEqual(WindowStatus.Dismissed, StatusOf(panel));
+
+        int before = presentersCreated;
+        loader.Finish<TestPanelWindow>();
+        Assert.AreEqual(before, presentersCreated);
     }
 
     // ── Exclusive(탭) ──────────────────────────────────────
-    // 열릴 때 System 밑을 닫는다. 스택 방식도 로드해야 알므로 로드가 끝난 순간, 먼저 요청된 창에만 적용한다.
+    // 열릴 때 System 밑을 닫는다. 새 탭이 보이는 순간(로드가 끝난 순간), 먼저 요청된 창에만 적용한다.
 
     [Test]
     public void Exclusive_ClosesEarlierWindowsBelowSystem_KeepsSystem()
@@ -369,18 +398,17 @@ public class WindowManagerTests
     }
 
     [Test]
-    public void Exclusive_EarlierWindowStillLoading_IsDismissedWhenItLoads()
+    public void Exclusive_EarlierWindowStillLoading_IsDismissedAtOnce()
     {
         loader.Defer<TestPopupAWindow>();
         WindowHandle popup = windows.Open<TestPopupAWindow>(new TestPopupAArgs());
 
         WindowHandle tab = windows.Open<TestTabAWindow>(new TestTabAArgs());
-        Assert.IsFalse(IsClosed(popup), "로드 중인 창은 구분을 모르므로 그 자리에서 닫지 않는다");
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(popup), "탭보다 먼저 요청된 팝업은 로드 중이어도 닫힌다(새 탭 위에 뜨지 않는다)");
 
         int before = presentersCreated;
         loader.Finish<TestPopupAWindow>();
 
-        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(popup), "탭보다 먼저 요청된 팝업은 새 탭 위에 뜨지 않는다");
         Assert.AreEqual(before, presentersCreated, "Presenter를 만들지 않는다");
         Assert.IsFalse(IsClosed(tab));
     }
@@ -404,10 +432,12 @@ public class WindowManagerTests
         loader.Defer<TestTabAWindow>();
         WindowHandle tabA = windows.Open<TestTabAWindow>(new TestTabAArgs());
         WindowHandle tabB = windows.Open<TestTabBWindow>(new TestTabBArgs()); // 나중에 요청했지만 먼저 로드가 끝난다
+        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(tabA), "나중에 요청한 탭이 보이는 순간, 먼저 요청한 탭은 로드 중이어도 닫힌다");
 
+        int before = presentersCreated;
         loader.Finish<TestTabAWindow>();
 
-        Assert.AreEqual(WindowStatus.Dismissed, StatusOf(tabA), "먼저 요청한 탭은 늦게 로드돼도 뜨지 않는다");
+        Assert.AreEqual(before, presentersCreated, "먼저 요청한 탭은 늦게 로드돼도 뜨지 않는다");
         Assert.IsFalse(IsClosed(tabB));
     }
 
@@ -790,6 +820,110 @@ public class WindowManagerTests
     }
 
     // 창 목록 검사: 연출 값(시간 0 이상, 크기 > 0, 투명도 0~1)과 탭(Exclusive)에는 연출을 두지 않는 규칙. 빌드를 막는 검사다.
+    // ── 창 옵션: 클래스의 [Window] (10-12) ─────────────────
+
+    [Window(WindowPreset.ModalPopup, CloseOnOutside = false)]
+    private sealed class PresetWithOneAxisChanged { }
+
+    [Window(Band = UISortBand.System, Modal = true)]
+    private sealed class NoPreset { }
+
+    [Window]
+    private sealed class NoBand { }
+
+    private sealed class NoAttribute { }
+
+    private sealed class Inherits : PresetBase { }
+
+    [Window(WindowPreset.Tab)]
+    private class PresetBase { }
+
+    [Test]
+    public void WindowAttribute_IsAPreset_WithNamedAxesChangedOnTop()
+    {
+        Assert.IsTrue(WindowOptions.TryRead(typeof(PresetWithOneAxisChanged), out WindowOptions changed));
+        Assert.AreEqual(UISortBand.Popup, changed.Band);
+        Assert.IsTrue(changed.Modal);
+        Assert.IsTrue(changed.CloseOnBack);
+        Assert.IsFalse(changed.CloseOnOutside, "이름 붙인 인자가 프리셋을 고친다");
+
+        Assert.IsTrue(WindowOptions.TryRead(typeof(NoPreset), out WindowOptions bare));
+        Assert.AreEqual(UISortBand.System, bare.Band);
+        Assert.IsTrue(bare.Modal);
+        Assert.AreEqual(WindowStackMode.Overlay, bare.Stack);
+        Assert.IsFalse(bare.CloseOnBack || bare.CloseOnOutside, "적지 않은 축은 기본값");
+        Assert.AreEqual(WindowRegion.SafeArea, bare.Region);
+
+        Assert.IsTrue(WindowOptions.TryRead(typeof(PresetBase), out WindowOptions tab));
+        Assert.AreEqual(WindowStackMode.Exclusive, tab.Stack);
+        Assert.AreEqual(WindowRegion.TabContent, tab.Region);
+    }
+
+    [Test]
+    public void WindowOptions_MissingOrWithoutAWindowBand_AreErrors()
+    {
+        var errors = new List<string>();
+        Assert.IsFalse(WindowOptions.TryRead(typeof(NoAttribute), out _));
+        WindowOptions.CollectErrors(typeof(NoAttribute), errors);
+        Assert.AreEqual(1, errors.Count);
+        StringAssert.Contains("[Window]가 없습니다", errors[0]);
+
+        Assert.IsFalse(WindowOptions.TryRead(typeof(NoBand), out _), "구분을 정하지 않으면 Fx(0)라 창의 구분이 아니다");
+        WindowOptions.CollectErrors(typeof(NoBand), errors);
+        Assert.AreEqual(2, errors.Count);
+        StringAssert.Contains("창의 구분이 아닙니다", errors[1]);
+
+        Assert.IsFalse(WindowOptions.TryRead(typeof(Inherits), out _), "상속되지 않는다: 창마다 자기 것을 적는다");
+
+        errors.Clear();
+        WindowOptions.CollectErrors(typeof(PresetWithOneAxisChanged), errors);
+        CollectionAssert.IsEmpty(errors);
+    }
+
+    // 게임의 창 전부가 옵션을 적었고, 지금 창들의 성격이 그대로다(가상 프로퍼티에서 속성으로 옮기며 바뀌지 않았다).
+    [Test]
+    public void EveryGameWindow_DeclaresItsOptions()
+    {
+        var errors = new List<string>();
+        int count = 0;
+        foreach (Type type in UIRoot.WindowTypes())
+        {
+            count++;
+            WindowOptions.CollectErrors(type, errors);
+        }
+        Assert.Greater(count, 5);
+        CollectionAssert.IsEmpty(errors, string.Join("\n", errors));
+
+        foreach (Type tabType in new[] { typeof(CharacterTabWindow), typeof(SkillTabWindow), typeof(ShopTabWindow), typeof(EquipmentTabWindow) })
+        {
+            Assert.IsTrue(WindowOptions.TryRead(tabType, out WindowOptions tab));
+            Assert.AreEqual(UISortBand.Window, tab.Band, tabType.Name);
+            Assert.AreEqual(WindowStackMode.Exclusive, tab.Stack, tabType.Name);
+            Assert.IsFalse(tab.Modal, tabType.Name);
+            Assert.IsTrue(tab.CloseOnBack, tabType.Name);
+            Assert.AreEqual(WindowRegion.TabContent, tab.Region, tabType.Name);
+        }
+        foreach (Type popupType in new[] { typeof(SkillManageWindow), typeof(GachaResultWindow), typeof(ConfirmDialogWindow) })
+        {
+            Assert.IsTrue(WindowOptions.TryRead(popupType, out WindowOptions popup));
+            Assert.AreEqual(UISortBand.Popup, popup.Band, popupType.Name);
+            Assert.AreEqual(WindowStackMode.Overlay, popup.Stack, popupType.Name);
+            Assert.IsTrue(popup.Modal && popup.CloseOnOutside && popup.CloseOnBack, popupType.Name);
+            Assert.AreEqual(WindowRegion.SafeArea, popup.Region, popupType.Name);
+        }
+        Assert.IsTrue(WindowOptions.TryRead(typeof(SaveErrorWindow), out WindowOptions error));
+        Assert.AreEqual(UISortBand.System, error.Band);
+        Assert.IsTrue(error.Modal);
+        Assert.IsFalse(error.CloseOnOutside || error.CloseOnBack, "치명 안내는 바깥 터치·뒤로가기로 닫히지 않는다");
+    }
+
+    // 옵션이 없는 창을 Bind하면 그 자리에서 알린다(창 목록 검사가 먼저 막지만, 시험이 자기 창을 Bind할 때도 드러나게).
+    [Test]
+    public void Bind_WithoutOptions_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(() => windows.Bind<TestNoOptionsWindow, TestNoOptionsArgs>((_, __, ___) => new FakePresenter()));
+    }
+
     [Test]
     public void Registry_RejectsBadTransitions_AndTransitionsOnTabs()
     {

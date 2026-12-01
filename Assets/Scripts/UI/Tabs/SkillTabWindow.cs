@@ -7,6 +7,7 @@ public sealed class SkillTabArgs : IWindowArgs<SkillTabWindow> { }
 
 // 스킬 탭의 View: 장착 슬롯(아이콘, 쿨다운)과 스킬 관리 창 버튼. 무엇을 할지는 SkillTabPresenter가 정한다.
 // 프리팹 루트는 화면 전체, 내용은 HUD의 탭 내용 영역(하단 UI) 위에 놓인다.
+[Window(WindowPreset.Tab)]
 public class SkillTabWindow : UIWindow<SkillTabArgs>, ISkillTabView
 {
     [SerializeField] private Transform slotContainer;
@@ -17,14 +18,12 @@ public class SkillTabWindow : UIWindow<SkillTabArgs>, ISkillTabView
 
     private readonly List<SkillSlotWidget> slotWidgets = new List<SkillSlotWidget>();
 
-    public override WindowOptions Options => WindowOptions.Tab;
-
     public event Action<int> SlotTapped;
     public event Action ManageTapped;
 
     protected override void OnInitialize()
     {
-        if (settingsButton != null) settingsButton.onClick.AddListener(() => ManageTapped?.Invoke());
+        settingsButton.onClick.AddListener(() => ManageTapped?.Invoke());
     }
 
     public void SetSlotCount(int count)
@@ -47,6 +46,6 @@ public class SkillTabWindow : UIWindow<SkillTabArgs>, ISkillTabView
 
     public void SetManageBadge(bool visible)
     {
-        if (settingsBadge != null) settingsBadge.SetActive(visible);
+        settingsBadge.SetActive(visible);
     }
 }

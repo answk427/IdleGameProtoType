@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using UnityEngine;
 
-// 창 타입 → 프리팹. "어떤 프리팹을 어떻게 가져오나"만 담당하고 창의 성격(옵션)은 모른다.
+// 창 타입 → 프리팹. "어떤 프리팹을 어떻게 가져오나"만 담당한다. 창의 성격(옵션)은 창 클래스의 [Window]에 있다.
 [CreateAssetMenu(fileName = "WindowRegistry", menuName = "Game/Window Registry")]
 public class WindowRegistry : ScriptableObject, IWindowLoader
 {
@@ -19,11 +19,13 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
     }
 
     // 목록 검사: 빈 칸, 같은 창이 두 번, windowTypes 중 프리팹이 없는 창, 프리팹의 전환 연출(값, 탭에는 두지 않음),
-    // 프리팹 안 재사용 목록의 구성(RecyclingList: 값, 세로 스크롤, Content에 레이아웃 그룹 없음).
+    // 프리팹 안 재사용 목록의 구성(RecyclingList: 값, 세로 스크롤, Content에 레이아웃 그룹 없음),
+    // 프리팹(과 그것이 가리키는 셀·슬롯 프리팹)의 직렬화 참조가 비어 있지 않음(UIReferenceCheck).
     // 비어 있으면 정상(UIRoot.CollectReferenceErrors가 부른다. 씬 구성 검사라 빌드를 막는다).
     public void CollectErrors(IEnumerable<Type> windowTypes, List<string> errors)
     {
         var seen = new HashSet<Type>();
+        var checkedRoots = new HashSet<GameObject>(); // 참조 검사가 이미 본 프리팹(창들이 같은 셀 프리팹을 가리킨다)
         for (int i = 0; i < prefabs.Count; i++)
         {
             if (prefabs[i] == null)
@@ -32,13 +34,18 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
                 continue;
             }
             if (!seen.Add(prefabs[i].GetType())) errors.Add($"[WindowRegistry] {name}: {prefabs[i].GetType().Name}이(가) 두 번 있습니다.");
+            WindowOptions.CollectErrors(prefabs[i].GetType(), errors); // 창 형식의 [Window](구분, 스택 방식…)
             CollectTransitionErrors(prefabs[i], errors);
             CollectListErrors(prefabs[i], errors);
+            // 창과 그 창이 가리키는 셀·슬롯 프리팹의 직렬화 참조가 다 채워졌는가(docs/UI_DESIGN.md 10-12).
+            UIReferenceCheck.Collect(prefabs[i].gameObject, $"[WindowRegistry] {prefabs[i].GetType().Name}", errors, checkedRoots);
         }
 
         foreach (Type type in windowTypes)
         {
-            if (!seen.Contains(type)) errors.Add($"[WindowRegistry] {name}에 {type.Name}의 프리팹이 없습니다. 창 프리팹을 목록에 더하세요.");
+            if (seen.Contains(type)) continue;
+            errors.Add($"[WindowRegistry] {name}에 {type.Name}의 프리팹이 없습니다. 창 프리팹을 목록에 더하세요.");
+            WindowOptions.CollectErrors(type, errors);
         }
     }
 
@@ -49,7 +56,7 @@ public class WindowRegistry : ScriptableObject, IWindowLoader
         if (transition == null) return;
 
         string owner = prefab.GetType().Name;
-        if (prefab.Options.Stack == WindowStackMode.Exclusive)
+        if (WindowOptions.TryRead(prefab.GetType(), out WindowOptions options) && options.Stack == WindowStackMode.Exclusive)
             errors.Add($"[WindowRegistry] {owner}: 탭(Exclusive) 창에는 전환 연출(WindowTransition)을 두지 않습니다.");
         transition.CollectErrors(owner, errors);
     }

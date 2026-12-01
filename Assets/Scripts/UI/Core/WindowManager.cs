@@ -6,13 +6,14 @@ using UnityEngine;
 // 창 로드/열기/닫기, 스택, 정렬 순서, 뒤로가기, 열린 창 Tick (docs/UI_DESIGN.md 6장).
 //
 // - 스택(windows)은 닫는 순서, UISortBand는 그리는 순서. 깊이는 저장하지 않고 스택에서 매번 계산한다.
-// - 스택은 항상 [로드된 창: 구분 순, 같은 구분은 열린 순] + [로드 중인 창]이다(6-4). 그래서 스택 맨 위가 화면 맨 위다:
+// - 스택은 항상 구분 순이고, 같은 구분 안에서는 열기를 요청한 순이다(6-4). 그래서 스택 맨 위가 화면 맨 위다:
 //   System 창 위로 Popup이 열려도 Popup은 그 밑에 들어가고, 뒤로가기는 System 창이 받는다.
-//   창의 구분은 프리팹을 로드해야 알므로(옵션은 View의 가상 프로퍼티) 로드 중인 창은 맨 위에 두고(뒤로가기를 먹기만 한다),
-//   로드가 끝나는 순간 자기 구분 자리로 옮긴다.
-// - Exclusive 창(탭)은 열릴 때 System 구분 밑의 창을 닫는다(CloseBelow). 스택 방식도 구분처럼 로드해야 알므로
-//   로드가 끝난 순간에 적용하고, 자기보다 먼저 열기를 요청한 창에만 적용한다. 그래서 결과가 요청할 때 알았던 것과 같다
-//   (나중에 요청한 팝업은 새 탭 위에 남는다). 새 창의 로드가 실패하면 이전 창은 그대로다.
+//   창의 옵션은 창 형식의 [Window]라 요청받은 순간에 안다(10-12). 그래서 로드 중인 창도 처음부터 자기 구분 자리에 있다
+//   (맨 위 창이 로드 중이면 뒤로가기를 먹기만 한다). 예전에는 옵션이 View의 가상 프로퍼티라 로드해야 알았고, 로드 중인 창을
+//   맨 위에 두었다가 옮기는 규칙과 로드 중에 받은 닫기 기준을 기억하는 규칙이 필요했다.
+// - Exclusive 창(탭)은 열릴 때 System 구분 밑의 창을 닫는다(CloseBelow). 새 탭이 보이는 순간(로드가 끝난 순간)에 적용하고,
+//   자기보다 먼저 열기를 요청한 창에만 적용한다(나중에 요청한 팝업은 새 탭 위에 남는다). 그래서 새 탭이 보이기 전까지 이전 탭이
+//   남아 있고, 새 창의 로드가 실패하면 이전 창은 그대로다.
 // - 요청 큐는 없다. 같은 창이 열려 있으면 AlreadyOpen, 로드 중 입력은 InputBlocker가 막는다.
 // - 어떤 창이 있고 무엇이 필요한지는 모른다. 조립은 UIRoot가 Bind로 한다.
 // - 창 내용의 자리는 창의 영역(WindowOptions.Region)이고 사각형은 UIRoot가 준다(regionOf: 안전 영역, HUD의 탭 내용 영역).
@@ -74,7 +75,7 @@ public sealed class WindowManager : IDisposable
     {
         foreach (Entry entry in windows)
         {
-            if (entry.IsLoaded && entry.Host.IsAlive) entry.Host.Place(regionOf(entry.Options.Region));
+            if (entry.Host != null && entry.Host.IsAlive) entry.Host.Place(regionOf(entry.Options.Region));
         }
     }
 
@@ -84,7 +85,7 @@ public sealed class WindowManager : IDisposable
         where TWindow : UIWindow<TArgs>
         where TArgs : IWindowArgs<TWindow>
     {
-        bindings.Add(typeof(TWindow), new Binding(typeof(TArgs),
+        bindings.Add(typeof(TWindow), new Binding(typeof(TArgs), OptionsOf(typeof(TWindow)),
             (view, args, entry) => createPresenter((TWindow)view, (TArgs)args, entry)));
     }
 
@@ -92,8 +93,16 @@ public sealed class WindowManager : IDisposable
         where TWindow : UIWindow<TArgs, TResult>
         where TArgs : IWindowArgs<TWindow, TResult>
     {
-        bindings.Add(typeof(TWindow), new Binding(typeof(TArgs),
+        bindings.Add(typeof(TWindow), new Binding(typeof(TArgs), OptionsOf(typeof(TWindow)),
             (view, args, entry) => createPresenter((TWindow)view, (TArgs)args, new ResultContext<TResult>(entry))));
+    }
+
+    // 창 형식의 옵션([Window]). 없거나 틀렸으면 조립이 틀린 것이다(창 목록 검사가 빌드와 시작 전에 먼저 막는다).
+    private static WindowOptions OptionsOf(Type windowType)
+    {
+        if (WindowOptions.TryRead(windowType, out WindowOptions options)) return options;
+        throw new InvalidOperationException(
+            $"[WindowManager] {windowType.Name}의 [Window]가 없거나 틀렸습니다. 창 목록 검사(WindowRegistry.CollectErrors)의 오류를 확인하세요.");
     }
 
     // ── 열기 / 닫기 ─────────────────────────────────────────
@@ -133,8 +142,7 @@ public sealed class WindowManager : IDisposable
 
     // band보다 낮은 구분의 창을 위에서부터 닫는다(Dismissed). 탭 전환(Exclusive)은 System 밑의 창만 닫는다:
     // System 구분(치명 오류, 강제 안내)은 화면 이동과 상관없이 남아야 한다.
-    // 로드 중인 창은 구분을 아직 모르므로 그 자리에서 닫지 않고 기준만 기억해 두었다가, 로드가 끝날 때 같은 규칙을 적용한다.
-    // 그래서 결과가 구분을 처음부터 알았던 것과 같다(로드 중인 System 창은 남고, 로드 중인 Popup은 새 탭 위에 뜨지 않는다).
+    // 로드 중인 창도 구분을 알므로 같은 규칙으로 그 자리에서 닫는다(로드 중인 System 창은 남고, 로드 중인 Popup은 닫혀서 뜨지 않는다).
     public void CloseBelow(UISortBand band) => CloseBelow(band, long.MaxValue);
 
     // requestedBefore보다 먼저 열기를 요청한 창만 본다(Exclusive 창이 자기와 나중에 요청된 창을 건드리지 않게).
@@ -146,8 +154,7 @@ public sealed class WindowManager : IDisposable
             Entry entry = current[i];
             if (entry.Sequence >= requestedBefore || entry.State == WindowState.Closed) continue;
 
-            if (!entry.IsLoaded) entry.RememberCloseBelow(band);
-            else if (entry.Options.Band < band) Close(entry, WindowStatus.Dismissed);
+            if (entry.Options.Band < band) Close(entry, WindowStatus.Dismissed);
         }
     }
 
@@ -156,14 +163,14 @@ public sealed class WindowManager : IDisposable
     {
         foreach (Entry entry in windows)
         {
-            bool loaded = entry.IsLoaded;
+            bool loaded = entry.Host != null;
             into.Windows.Add(new UIDebugSnapshot.WindowInfo(
                 entry.WindowType.Name,
                 loaded,
-                loaded ? entry.Options.Band : default,
+                entry.Options.Band,
                 loaded && entry.Host.IsAlive ? entry.Host.Order : 0,
                 entry.State == WindowState.Open,
-                loaded && entry.Options.Modal));
+                entry.Options.Modal));
         }
 
         into.DimOrder = topModal != null && topModal.Host != null && topModal.Host.IsAlive ? UISort.DimOrder(topModal.Host.Order) : (int?)null;
@@ -230,7 +237,8 @@ public sealed class WindowManager : IDisposable
             return;
         }
 
-        windows.Add(entry);
+        entry.Options = binding.Options;
+        InsertByBand(entry);
         OpenAsync(entry, binding, args);
     }
 
@@ -256,36 +264,24 @@ public sealed class WindowManager : IDisposable
                     return;
                 }
 
-                host = new WindowHost(root, prefab, settings, text);
+                host = new WindowHost(root, prefab, entry.Options, settings, text);
                 hosts[entry.WindowType] = host;
             }
 
-            WindowOptions options = host.View.Options;
-
-            // 로드 중에 받은 닫기 기준을, 구분을 처음부터 알았던 것처럼 적용한다(CloseBelow).
-            if (entry.ClosesOnLoad(options.Band))
-            {
-                host.Hide(); // 새로 만든 창은 보이는 채로 생긴다. 다시 쓰는 창은 숨었거나, 지난번의 잔상이 남았으면 지금 지운다.
-                Close(entry, WindowStatus.Dismissed);
-                return;
-            }
-
-            // Exclusive: 먼저 요청된 창을 닫는다. 닫힌 창의 결과를 기다리던 쪽이 이 창을 닫았을 수도 있다.
-            if (options.Stack == WindowStackMode.Exclusive)
+            // Exclusive: 이 창이 보이는 지금, 먼저 요청된 창을 닫는다. 닫힌 창의 결과를 기다리던 쪽이 이 창을 닫았을 수도 있다.
+            if (entry.Options.Stack == WindowStackMode.Exclusive)
             {
                 CloseBelow(UISortBand.System, entry.Sequence);
                 if (entry.State == WindowState.Closed)
                 {
-                    host.Hide();
+                    host.Hide(); // 새로 만든 창은 보이는 채로 생긴다. 다시 쓰는 창은 숨었거나, 지난번의 잔상이 남았으면 지금 지운다.
                     return;
                 }
             }
 
             entry.Host = host;
-            entry.Options = options;
-            PlaceByBand(entry);
 
-            host.Place(regionOf(options.Region));
+            host.Place(regionOf(entry.Options.Region));
             host.Reveal(screenTime());
             Track(host);
             Reorder();
@@ -372,18 +368,17 @@ public sealed class WindowManager : IDisposable
 
     // ── 정렬 ───────────────────────────────────────────────
 
-    // 로드가 끝난 창을 자기 구분 자리로 옮긴다: 같거나 낮은 구분의 로드된 창들 바로 위, 높은 구분과 로드 중인 창의 밑.
-    private void PlaceByBand(Entry entry)
+    // 열기를 요청받은 창을 스택의 자기 자리에 넣는다: 같거나 낮은 구분의 창들 바로 위, 높은 구분의 밑.
+    // 같은 구분 안에서는 나중에 요청한 창이 위다(로드가 끝난 순서와 무관하다).
+    private void InsertByBand(Entry entry)
     {
-        windows.Remove(entry);
-
         int index = 0;
-        while (index < windows.Count && windows[index].IsLoaded && windows[index].Options.Band <= entry.Options.Band) index++;
+        while (index < windows.Count && windows[index].Options.Band <= entry.Options.Band) index++;
 
         windows.Insert(index, entry);
     }
 
-    // 깊이는 같은 구분 안에서 센다. 스택이 구분 순이라 아래에서부터 세면 된다.
+    // 깊이는 같은 구분 안에서 센다. 스택이 구분 순이라 아래에서부터 세면 된다. 로드 중인 창(그림이 없다)은 세지 않는다.
     private void Reorder()
     {
         depths.Clear();
@@ -458,11 +453,13 @@ public sealed class WindowManager : IDisposable
     private sealed class Binding
     {
         public readonly Type ArgsType;
+        public readonly WindowOptions Options; // 창 형식의 [Window]. Bind할 때 한 번 읽는다
         public readonly Func<UIWindow, object, Entry, IWindowPresenter> CreatePresenter;
 
-        public Binding(Type argsType, Func<UIWindow, object, Entry, IWindowPresenter> createPresenter)
+        public Binding(Type argsType, WindowOptions options, Func<UIWindow, object, Entry, IWindowPresenter> createPresenter)
         {
             ArgsType = argsType;
+            Options = options;
             CreatePresenter = createPresenter;
         }
     }
@@ -479,13 +476,10 @@ public sealed class WindowManager : IDisposable
 
         public WindowState State = WindowState.Opening;
         public float OpenedAt;        // 보인(Open) 화면 시각. 바깥 터치의 유예(더블탭 간격)가 센다
-        public WindowHost Host;
-        public WindowOptions Options; // Host가 생긴 뒤에만(IsLoaded) 의미가 있다.
+        public WindowHost Host;       // 로드가 끝나 그림이 생긴 뒤에만 있다
+        public WindowOptions Options; // 창 형식의 [Window]. 열기를 요청받을 때 정한다(로드 전에도 안다)
         public IWindowPresenter Presenter;
         public IDisposable InputLease;
-
-        // 로드 중에 받은 가장 높은 닫기 기준(CloseBelow). 없으면 null.
-        private UISortBand? closeBelowOnLoad;
 
         public Entry(WindowManager owner, Type windowType, long sequence, Action<WindowStatus, object> complete)
         {
@@ -494,16 +488,6 @@ public sealed class WindowManager : IDisposable
             Sequence = sequence;
             Complete = complete;
         }
-
-        // 구분(옵션)을 안다. 로드가 끝나 자기 구분 자리에 놓인 뒤다.
-        public bool IsLoaded => Host != null;
-
-        public void RememberCloseBelow(UISortBand band)
-        {
-            if (closeBelowOnLoad == null || band > closeBelowOnLoad.Value) closeBelowOnLoad = band;
-        }
-
-        public bool ClosesOnLoad(UISortBand band) => closeBelowOnLoad != null && band < closeBelowOnLoad.Value;
 
         public void Close() => CloseWith(null);
         public void CloseWith(object result) => owner.Close(this, WindowStatus.Closed, result);

@@ -7,7 +7,7 @@ public sealed class UIDebugSnapshot
     public readonly struct WindowInfo
     {
         public readonly string Name;
-        public readonly bool IsLoaded;   // false면 로드 중(구분을 아직 모른다)
+        public readonly bool IsLoaded;   // false면 로드 중(그림이 아직 없다. 구분은 창 형식의 [Window]라 로드 전에도 안다)
         public readonly UISortBand Band;
         public readonly int Order;
         public readonly bool IsOpen;     // false면 여는 중(Presenter 전)

@@ -3,7 +3,7 @@
 // 그래서 테스트가 있을 때만 컴파일되는(UNITY_INCLUDE_TESTS) 이 어셈블리에 두고, 파일 이름 = 클래스 이름으로 창마다 파일을 둔다.
 public sealed class TestPopupBArgs : IWindowArgs<TestPopupBWindow> { }
 
+[Window(WindowPreset.ModalPopup)]
 public sealed class TestPopupBWindow : UIWindow<TestPopupBArgs>
 {
-    public override WindowOptions Options => WindowOptions.ModalPopup;
 }

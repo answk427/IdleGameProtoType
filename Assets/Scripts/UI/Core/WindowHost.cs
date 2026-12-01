@@ -40,9 +40,9 @@ internal sealed class WindowHost
     public bool IsAnimating { get; private set; }
 
     // text: 화면 글. 프리팹의 고정 글(TextLabel)을 만들 때 한 번 채운다(docs/UI_DESIGN.md 10-11).
-    public WindowHost(Transform uiRoot, UIWindow prefab, UISettings settings, UIText text)
+    public WindowHost(Transform uiRoot, UIWindow prefab, WindowOptions options, UISettings settings, UIText text)
     {
-        canvas = UILayerFactory.CreateLayer(prefab.GetType().Name, uiRoot, (int)prefab.Options.Band);
+        canvas = UILayerFactory.CreateLayer(prefab.GetType().Name, uiRoot, (int)options.Band);
         root = canvas.gameObject;
         root.AddComponent<GraphicRaycaster>();
         group = root.AddComponent<CanvasGroup>();

@@ -20,21 +20,17 @@ public class UpgradeListItem : MonoBehaviour
     {
         StatType = statType;
 
-        if (iconImage != null) iconImage.sprite = icon;
-
-        if (upgradeButton != null)
-        {
-            upgradeButton.onClick.RemoveAllListeners();
-            upgradeButton.onClick.AddListener(() => onUpgradeTapped?.Invoke(StatType));
-        }
+        iconImage.sprite = icon;
+        upgradeButton.onClick.RemoveAllListeners();
+        upgradeButton.onClick.AddListener(() => onUpgradeTapped?.Invoke(StatType));
     }
 
     public void Show(UpgradeRowModel row)
     {
-        if (nameText != null) nameText.text = row.Name;
-        if (levelText != null) levelText.text = row.Level;
-        if (valueText != null) valueText.text = row.Value;
-        if (costText != null) costText.text = row.Cost;
-        if (upgradeButton != null) upgradeButton.Available = row.CanUpgrade; // 모양만 불가: 누르면 실패 이유가 나온다
+        nameText.text = row.Name;
+        levelText.text = row.Level;
+        valueText.text = row.Value;
+        costText.text = row.Cost;
+        upgradeButton.Available = row.CanUpgrade; // 모양만 불가: 누르면 실패 이유가 나온다
     }
 }

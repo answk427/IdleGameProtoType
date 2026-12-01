@@ -2,6 +2,7 @@ using UnityEngine;
 
 // 모든 창(View)의 베이스. UI 요소 참조와 표시만 갖고 로직은 Presenter가 갖는다.
 // 열고 닫기, 정렬, 숨김은 WindowManager가 한다. 창 프리팹에는 Canvas를 넣지 않는다.
+// 창의 구조(구분, 스택 방식, 모달…)는 클래스에 [Window]로 적는다(WindowOptions, docs/UI_DESIGN.md 6-1).
 //
 // 창은 Update를 쓰지 않는다. 숨긴 창(Canvas.enabled = false)에서도 계속 돌기 때문이다.
 public abstract class UIWindow : MonoBehaviour
@@ -10,8 +11,6 @@ public abstract class UIWindow : MonoBehaviour
     [SerializeField] private Color dimColor = new Color(0f, 0f, 0f, 0.6f);
 
     public Color DimColor => dimColor;
-
-    public abstract WindowOptions Options { get; }
 
     // 화면 설정 한 벌(화면 시간 규칙, 스타일. 클라이언트 설정 에셋이 원천). WindowManager가 초기화 때 넣는다(OnInitialize부터 있다).
     protected UISettings Settings { get; private set; }

@@ -44,29 +44,29 @@ public class PlayerHud : MonoBehaviour, IPlayerHudView
 
     public void SetHp(float ratio, string text)
     {
-        if (hpFillImage != null) hpFillImage.fillAmount = ratio;
-        if (hpText != null) hpText.text = text;
+        hpFillImage.fillAmount = ratio;
+        hpText.text = text;
     }
 
     public void SetExp(float ratio)
     {
-        if (expFillImage != null) expFillImage.fillAmount = ratio;
+        expFillImage.fillAmount = ratio;
     }
 
     public void SetLevel(string text)
     {
-        if (levelText != null) levelText.text = text;
+        levelText.text = text;
     }
 
     public void SetGold(string text)
     {
-        if (goldText != null) goldText.text = text;
+        goldText.text = text;
     }
 
     public void SetBossTimer(bool visible, string text, bool urgent)
     {
-        if (bossTimerRoot != null && bossTimerRoot.activeSelf != visible) bossTimerRoot.SetActive(visible);
-        if (!visible || bossTimerText == null) return;
+        if (bossTimerRoot.activeSelf != visible) bossTimerRoot.SetActive(visible);
+        if (!visible) return;
 
         bossTimerText.text = text;
         bossTimerText.color = urgent ? bossTimerUrgentColor : bossTimerColor;

@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 4517567765596738302}
   - component: {fileID: 5419789164993866505}
   - component: {fileID: 8251776403752124327}
+  - component: {fileID: 7412064468118958299}
   m_Layer: 0
   m_Name: TabButton
   m_TagString: Untagged
@@ -125,6 +126,24 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   sound: 1
+--- !u!114 &7412064468118958299
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 50305174891368180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 09d93dd053c5f24448407d8e24c8d539, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: IdleGameProtoType.UI::TabButton
+  button: {fileID: 8251776403752124327}
+  background: {fileID: 5419789164993866505}
+  icon: {fileID: 7902767804836406256}
+  label: {fileID: 155679653123325199}
+  lockOverlay: {fileID: 1698413887371659838}
+  badge: {fileID: 5748670207716374365}
 --- !u!1 &1698413887371659838
 GameObject:
   m_ObjectHideFlags: 0

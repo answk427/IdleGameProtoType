@@ -9,6 +9,7 @@ public sealed class ShopTabArgs : IWindowArgs<ShopTabWindow> { }
 // 상점 탭의 View(docs/SERVER_DESIGN.md 8-9): 보석 수, 연결 상태, 무료 보석 버튼, 뽑기 버튼(표의 행마다), 확률.
 // 무엇을 보일지는 ShopTabPresenter가 정한다. 상품 버튼은 productItemPrefab으로 만든다(표에 행을 더하면 버튼이 생긴다).
 // 프리팹 루트는 HUD의 탭 내용 영역(화면 아래 10.5~35%)에 맞춘다.
+[Window(WindowPreset.Tab)]
 public sealed class ShopTabWindow : UIWindow<ShopTabArgs>, IShopTabView
 {
     [Header("머리")]
@@ -29,30 +30,28 @@ public sealed class ShopTabWindow : UIWindow<ShopTabArgs>, IShopTabView
     private readonly Dictionary<int, ShopProductItem> productItems = new Dictionary<int, ShopProductItem>();
     private readonly StringBuilder oddsBuilder = new StringBuilder();
 
-    public override WindowOptions Options => WindowOptions.Tab;
-
     public event Action FreeGemTapped;
     public event Action<int> ProductTapped;
 
     protected override void OnInitialize()
     {
-        if (freeGemButton != null) freeGemButton.onClick.AddListener(() => FreeGemTapped?.Invoke());
+        freeGemButton.onClick.AddListener(() => FreeGemTapped?.Invoke());
     }
 
     public void SetGems(string text)
     {
-        if (gemsText != null) gemsText.text = text;
+        gemsText.text = text;
     }
 
     public void SetConnection(string text)
     {
-        if (connectionText != null) connectionText.text = text;
+        connectionText.text = text;
     }
 
     public void SetFreeGem(string label, bool available)
     {
-        if (freeGemLabel != null) freeGemLabel.text = label;
-        if (freeGemButton != null) freeGemButton.Available = available; // 모양만 불가: 누르면 이유가 나온다
+        freeGemLabel.text = label;
+        freeGemButton.Available = available; // 모양만 불가: 누르면 이유가 나온다
     }
 
     // 창 인스턴스는 다시 열 때 재사용된다. 상품 버튼은 처음 한 번만 만든다(같은 표).
@@ -78,8 +77,6 @@ public sealed class ShopTabWindow : UIWindow<ShopTabArgs>, IShopTabView
 
     public void SetOdds(string title, IReadOnlyList<GachaOddsRow> odds)
     {
-        if (oddsText == null) return;
-
         oddsBuilder.Clear().Append(title).Append('\n');
         foreach (GachaOddsRow row in odds)
         {

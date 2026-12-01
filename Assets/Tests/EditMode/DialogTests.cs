@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 // 확인창과 뒤로가기(docs/UI_DESIGN.md 6-3, 6-4, 10-6). 진짜 WindowManager + 가짜 로더.
-// - DialogService: 창의 결과 다섯 가지 → "확인했는가" 하나. 확인만 true.
+// - DialogService: 창의 결과 다섯 가지 → "확인했는가" 하나. 확인만 true. 겹치면 줄을 선다(10-12), 묻는 쪽이 취소하면 거둔다.
 // - ConfirmDialogPresenter: 확인 = true, 취소 = false로 닫는다.
 // - BackNavigator: 입력 차단 중 무시 → 맨 위 창 → 창이 없으면 종료 확인창. 확인창이 떠 있으면 뒤로가기가 그것을 닫는다.
 [TestFixture]
@@ -44,6 +45,8 @@ public class DialogTests
         public void Close(bool result) => Results.Add(result);
     }
 
+    private const string ConfirmPrefabPath = "Assets/UI/Prefabs/Panels/ConfirmDialogWindow.prefab";
+
     private GameObject root;
     private readonly List<GameObject> prefabObjects = new List<GameObject>();
     private FakeWindowLoader loader;
@@ -65,7 +68,10 @@ public class DialogTests
         root.AddComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
 
         loader = new FakeWindowLoader();
-        AddPrefab<ConfirmDialogWindow>();
+        // 확인창은 진짜 프리팹이다: View는 직렬화 참조가 있다고 믿고 쓴다(화면 참조 검사가 빈 칸을 막는다, UI_DESIGN 10-12).
+        var confirmPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<ConfirmDialogWindow>(ConfirmPrefabPath);
+        Assert.IsNotNull(confirmPrefab, ConfirmPrefabPath);
+        loader.Add(confirmPrefab);
         AddPrefab<TestPopupAWindow>();
         AddPrefab<TestSystemWindow>();
 
@@ -134,19 +140,125 @@ public class DialogTests
         Assert.IsFalse(AnswerOf(back), "뒤로가기(Dismissed)는 아니오");
     }
 
+    // 확인창은 줄을 선다(docs/UI_DESIGN.md 10-12): 떠 있는 것이 닫힌 뒤에 다음 것이 뜬다.
+    // 예전에는 나중 것이 false + 경고로 사라졌다(질문이 떠 있을 때 온 안내를 사용자가 보지 못했다).
     [Test]
-    public void Confirm_WhileAnotherIsOpen_IsNo_WithWarning()
+    public void Confirm_WhileAnotherIsOpen_Waits_ThenShows_InOrder()
     {
         Awaitable<bool> first = dialogs.Confirm(new ConfirmArgs("1", "m"));
+        Awaitable<bool> second = dialogs.Confirm(ConfirmArgs.Notice("2", "m"));
+        Awaitable<bool> third = dialogs.Confirm(new ConfirmArgs("3", "m"));
 
-        LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("이미 떠 있어"));
-        Awaitable<bool> second = dialogs.Confirm(new ConfirmArgs("2", "m"));
-
-        Assert.IsFalse(AnswerOf(second));
-        Assert.IsFalse(IsDone(first), "먼저 뜬 확인창은 그대로");
+        Assert.AreEqual(1, confirmsOpened, "한 번에 하나만 뜬다");
         Assert.AreEqual("1", lastArgs.Title);
+        Assert.AreEqual(2, dialogs.WaitingCount);
+        Assert.IsFalse(IsDone(first));
+        Assert.IsFalse(IsDone(second));
+
         confirm.Close(true);
         Assert.IsTrue(AnswerOf(first));
+        Assert.AreEqual(2, confirmsOpened, "앞의 것이 닫히자 다음 것이 떴다");
+        Assert.AreEqual("2", lastArgs.Title);
+        Assert.IsFalse(lastArgs.ShowCancel, "안내는 안내 모양 그대로");
+        Assert.IsFalse(IsDone(second));
+
+        Assert.IsTrue(windows.Back()); // 뒤로가기로 닫혀도(아니오) 다음 것이 뜬다
+        Assert.IsFalse(AnswerOf(second));
+        Assert.AreEqual("3", lastArgs.Title);
+        confirm.Close(true);
+        Assert.IsTrue(AnswerOf(third));
+        Assert.AreEqual(3, confirmsOpened);
+        Assert.AreEqual(0, dialogs.WaitingCount);
+    }
+
+    // 답을 받은 쪽이 그 자리에서 또 물으면 먼저 와서 기다리던 것 뒤에 선다(온 순서).
+    [Test]
+    public void Confirm_AskedFromAnAnswer_GoesBehindThoseAlreadyWaiting()
+    {
+        AskThen("1", () => AskThen("1b", null));
+        AskThen("2", null);
+        Assert.AreEqual("1", lastArgs.Title);
+
+        confirm.Close(true);
+        Assert.AreEqual("2", lastArgs.Title, "먼저 기다리던 것이 먼저 뜬다");
+        Assert.AreEqual(1, dialogs.WaitingCount, "답을 받고 물은 것은 줄 끝에 섰다");
+
+        confirm.Close(true);
+        Assert.AreEqual("1b", lastArgs.Title);
+        confirm.Close(true);
+        Assert.AreEqual(3, confirmsOpened);
+    }
+
+    private async void AskThen(string title, Action then)
+    {
+        await dialogs.Confirm(new ConfirmArgs(title, "m"));
+        then?.Invoke();
+    }
+
+    // 묻는 쪽이 사라지면 질문도 사라진다: 줄에 서 있던 것은 뜨지 않고, 떠 있던 것은 닫힌다. 어느 쪽이든 아니오.
+    [Test]
+    public void Confirm_Cancelled_WhileWaiting_NeverShows_AndWhileShowing_Closes()
+    {
+        using (var showingOwner = new CancellationTokenSource())
+        using (var waitingOwner = new CancellationTokenSource())
+        {
+            Awaitable<bool> first = dialogs.Confirm(new ConfirmArgs("1", "m"), showingOwner.Token);
+            Awaitable<bool> second = dialogs.Confirm(new ConfirmArgs("2", "m"), waitingOwner.Token);
+            Awaitable<bool> third = dialogs.Confirm(new ConfirmArgs("3", "m"));
+
+            waitingOwner.Cancel();
+            Assert.IsFalse(AnswerOf(second), "줄에 서 있던 질문은 아니오로 끝난다");
+            Assert.AreEqual(1, confirmsOpened);
+            Assert.AreEqual(1, dialogs.WaitingCount);
+
+            showingOwner.Cancel();
+            Assert.IsFalse(AnswerOf(first), "떠 있던 질문은 닫힌다");
+            Assert.AreEqual(2, confirmsOpened, "다음 것이 뜬다(취소된 2는 뜨지 않는다)");
+            Assert.AreEqual("3", lastArgs.Title);
+
+            confirm.Close(true);
+            Assert.IsTrue(AnswerOf(third));
+        }
+    }
+
+    [Test]
+    public void Confirm_WithAnAlreadyCancelledToken_IsNo_WithoutShowing()
+    {
+        using (var gone = new CancellationTokenSource())
+        {
+            gone.Cancel();
+            Assert.IsFalse(AnswerOf(dialogs.Confirm(new ConfirmArgs("t", "m"), gone.Token)));
+            Assert.AreEqual(0, confirmsOpened);
+            Assert.IsFalse(windows.Back(), "창이 뜨지 않았다");
+        }
+    }
+
+    // 창 시스템이 끝나면(UIRoot 파괴) 떠 있던 것과 줄에 선 것 모두 아니오로 끝난다.
+    [Test]
+    public void Confirm_WhenTheWindowSystemEnds_EveryoneGetsNo()
+    {
+        Awaitable<bool> first = dialogs.Confirm(new ConfirmArgs("1", "m"));
+        Awaitable<bool> second = dialogs.Confirm(new ConfirmArgs("2", "m"));
+        Awaitable<bool> third = dialogs.Confirm(ConfirmArgs.Notice("3", "m"));
+
+        windows.Dispose();
+
+        Assert.IsFalse(AnswerOf(first));
+        Assert.IsFalse(AnswerOf(second));
+        Assert.IsFalse(AnswerOf(third));
+        Assert.AreEqual(0, dialogs.WaitingCount);
+        Assert.AreEqual(1, confirmsOpened, "끝난 뒤에는 뜨지 않는다");
+    }
+
+    // 서비스는 하나씩만 연다. 서비스를 거치지 않고 연 확인창이 떠 있으면(같은 창은 하나) 경고하고 아니오다.
+    [Test]
+    public void Confirm_WhenTheWindowWasOpenedOutsideTheService_IsNo_WithWarning()
+    {
+        windows.Open(new ConfirmArgs("밖에서 연 창", "m"));
+
+        LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("이미 떠 있어"));
+        Assert.IsFalse(AnswerOf(dialogs.Confirm(new ConfirmArgs("t", "m"))));
+        Assert.AreEqual("밖에서 연 창", lastArgs.Title, "떠 있던 창은 그대로");
     }
 
     [Test]

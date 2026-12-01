@@ -89,7 +89,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1930e8164d60e4c40b824e174f331d13, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TabBarController
-  tabButtonPrefab: {fileID: 50305174891368180, guid: 99eea57e25a11974ab3878a8da75287c, type: 3}
+  tabButtonPrefab: {fileID: 7412064468118958299, guid: 99eea57e25a11974ab3878a8da75287c, type: 3}
   tabContainer: {fileID: 5357345444329834756}
   tabs:
   - tabType: 1

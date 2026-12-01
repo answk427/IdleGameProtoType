@@ -15,10 +15,7 @@ public class SkillSlotWidget : MonoBehaviour
 
     private void Awake()
     {
-        if (button != null)
-        {
-            button.onClick.AddListener(() => onClick?.Invoke(slotIndex));
-        }
+        button.onClick.AddListener(() => onClick?.Invoke(slotIndex));
     }
 
     public void Initialize(int index, Action<int> onClickCallback)
@@ -29,12 +26,9 @@ public class SkillSlotWidget : MonoBehaviour
 
     public void SetEmpty()
     {
-        if (iconImage != null)
-        {
-            iconImage.sprite = null;
-            iconImage.enabled = false;
-        }
-        if (cooldownOverlay != null) cooldownOverlay.fillAmount = 0f;
+        iconImage.sprite = null;
+        iconImage.enabled = false;
+        cooldownOverlay.fillAmount = 0f;
     }
 
     public void SetSkill(Sprite icon, float cooldownRatio)
@@ -45,14 +39,12 @@ public class SkillSlotWidget : MonoBehaviour
 
     public void SetIcon(Sprite icon)
     {
-        if (iconImage == null) return;
-
         iconImage.sprite = icon;
         iconImage.enabled = true;
     }
 
     public void SetCooldown(float ratio)
     {
-        if (cooldownOverlay != null) cooldownOverlay.fillAmount = Mathf.Clamp01(ratio);
+        cooldownOverlay.fillAmount = Mathf.Clamp01(ratio);
     }
 }

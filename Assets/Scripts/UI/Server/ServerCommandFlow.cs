@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using UnityEngine;
 
 // 서버 명령의 UI 규칙 한 곳(docs/SERVER_DESIGN.md 8-9). 명령마다 Presenter가 따로 짜지 않는다.
@@ -15,6 +16,7 @@ using UnityEngine;
 //
 // 흐름은 Presenter 하나가 하나씩 갖는다(Presenter가 버려지면 Dispose). 버려진 뒤로는 안내하지 않는다.
 // 결과를 모르는 채 버려지면 포기한 것으로 보고 상태를 조회한다(처리됐다면 보석·장비가 그때 맞는다).
+// 확인창을 띄운(또는 다른 확인창 뒤에 줄을 세운) 채 버려지면 그 확인창도 거둔다(묻는 화면이 없는 질문이 남지 않게).
 public sealed class ServerCommandFlow : IDisposable
 {
     private readonly IServerCommands commands;
@@ -22,6 +24,9 @@ public sealed class ServerCommandFlow : IDisposable
     private readonly IDialogService dialogs;
     private readonly IToastService toasts;
     private readonly UIText text;
+
+    // 이 흐름의 수명. 버려지면 취소한다: 띄웠거나 줄에 세운 확인창이 닫히고(뜨지 않고) "아니오"로 끝난다(UI_DESIGN 10-12).
+    private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
 
     private IDisposable block; // 지금 쥔 입력 차단(결과를 기다리는 동안만)
     private bool disposed;
@@ -81,7 +86,7 @@ public sealed class ServerCommandFlow : IDisposable
                 }
 
                 bool retry = await dialogs.Confirm(new ConfirmArgs(FormatUnknownTitle(text, result.Status), text.Get(TextKeys.Server.UnknownMessage),
-                    text.Get(TextKeys.Common.Retry), text.Get(TextKeys.Common.Cancel)));
+                    text.Get(TextKeys.Common.Retry), text.Get(TextKeys.Common.Cancel)), lifetime.Token);
                 if (!retry || disposed)
                 {
                     commands.Abandon(call);
@@ -106,8 +111,12 @@ public sealed class ServerCommandFlow : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
         Unblock();
+        // 떠 있거나 줄에 선 확인창을 거둔다. 기다리던 Run은 이 안에서 "아니오"를 받고 포기(Abandon)로 끝난다(disposed가 이미 참이라 안내하지 않는다).
+        lifetime.Cancel();
+        lifetime.Dispose();
     }
 
     // ── 문장(화면 글 표, docs/UI_DESIGN.md 10-11) ──

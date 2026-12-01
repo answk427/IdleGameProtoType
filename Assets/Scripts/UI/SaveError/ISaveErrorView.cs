@@ -1,13 +1,11 @@
 using System;
 
 // Presenter가 아는 세이브 오류 창의 전부(docs/UI_DESIGN.md 5-7, 10-8). 표시 문자열은 Presenter가 만든다.
+// 뒤로가기는 창이 먹기만 하고 Presenter에 알리지 않는다(단계가 하나라 돌아갈 곳이 없다).
 public interface ISaveErrorView
 {
     // 버튼 자리가 눌렸다(0 = 왼쪽 … SaveErrorPresenter.ButtonSlots - 1 = 오른쪽).
     event Action<int> ButtonTapped;
-
-    // 뒤로가기. 창은 닫히지 않는다(먹기만 한다).
-    event Action BackPressed;
 
     // reason: 작은 글씨 한 줄(문의·디버깅용).
     void SetMessage(string title, string body, string reason);

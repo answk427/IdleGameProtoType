@@ -148,8 +148,8 @@ public class ServerCommandFlowTests
         string id = commands.LastGacha.RequestId;
         FakeServerCommands.Complete(commands.LastGacha, CommandResult<GachaReward>.Failed(CommandStatus.Timeout));
         flow.Dispose();
-        dialogs.Answer(false); // 화면이 사라지며 확인창도 닫힌다
 
+        Assert.IsFalse(dialogs.IsOpen, "묻던 화면이 사라지면 확인창도 거둔다(취소)");
         Assert.IsTrue(IsDone(run));
         CollectionAssert.Contains(commands.Log, "Abandon:" + id);
         CollectionAssert.IsEmpty(toasts.Shown);

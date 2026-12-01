@@ -19,7 +19,6 @@ public class SaveErrorPresenterTests
         public string Title, Body, Reason;
         public readonly string[] Labels = new string[SaveErrorPresenter.ButtonSlots];
         public event Action<int> ButtonTapped;
-        public event Action BackPressed;
 
         public void SetMessage(string title, string body, string reason)
         {
@@ -31,7 +30,6 @@ public class SaveErrorPresenterTests
         public void SetButton(int slot, string label) => Labels[slot] = label;
 
         public void Tap(int slot) => ButtonTapped?.Invoke(slot);
-        public void Back() => BackPressed?.Invoke();
         public int SlotOf(string label) => Array.IndexOf(Labels, label);
     }
 
@@ -195,19 +193,6 @@ public class SaveErrorPresenterTests
     }
 
     [Test]
-    public void BackKey_DoesNothing()
-    {
-        Bind(Failed(SaveProblem.ServerOffline, null, SaveRecovery.Retry));
-        string[] choices = (string[])view.Labels.Clone();
-
-        view.Back();
-
-        CollectionAssert.AreEqual(choices, view.Labels);
-        CollectionAssert.IsEmpty(window.Closed);
-        Assert.AreEqual(0, quitCalls);
-    }
-
-    [Test]
     public void Quit_CallsQuitOnce_AndNothingElseAfterwards()
     {
         Bind(Failed(SaveProblem.ServerOffline, null, SaveRecovery.Retry));
@@ -277,17 +262,14 @@ public class SaveErrorPresenterTests
         try
         {
             var saveErrorWindow = host.AddComponent<SaveErrorWindow>();
-            WindowOptions options = saveErrorWindow.Options;
+            Assert.IsTrue(WindowOptions.TryRead(typeof(SaveErrorWindow), out WindowOptions options), "창의 옵션은 클래스의 [Window]다");
 
             Assert.AreEqual(UISortBand.System, options.Band);
             Assert.IsTrue(options.Modal, "모달 딤이 밑의 HUD·탭바 터치를 막는다");
             Assert.IsFalse(options.CloseOnOutside);
             Assert.IsFalse(options.CloseOnBack);
 
-            int backs = 0;
-            saveErrorWindow.BackPressed += () => backs++;
-            Assert.IsTrue(saveErrorWindow.OnBack(), "뒤로가기는 이 창이 먹는다");
-            Assert.AreEqual(1, backs);
+            Assert.IsTrue(saveErrorWindow.OnBack(), "뒤로가기는 이 창이 먹는다(닫히지 않고 Presenter에 알리지도 않는다)");
         }
         finally
         {

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 
 // 서버 명령 UI 시험 도구(docs/SERVER_DESIGN.md 8-11 ServerCommandFlowTests): 확인창과 입력 차단의 가짜.
 
 // 확인창: 물은 것을 쥐고 있다가 Answer로 답한다(답하기 전에는 기다리는 쪽이 멈춰 있다).
+// 진짜 서비스처럼 묻는 쪽이 취소하면 닫히고 "아니오"다(DialogService). 줄 세우기는 흉내 내지 않는다(한 번에 하나만 묻는 시험용).
 public sealed class FakeDialogs : IDialogService
 {
     public readonly List<ConfirmArgs> Asked = new List<ConfirmArgs>();
@@ -12,11 +14,13 @@ public sealed class FakeDialogs : IDialogService
 
     public bool IsOpen => pending != null;
 
-    public Awaitable<bool> Confirm(ConfirmArgs args)
+    public Awaitable<bool> Confirm(ConfirmArgs args, CancellationToken cancellation = default)
     {
         Asked.Add(args);
-        pending = new AwaitableCompletionSource<bool>();
-        return pending.Awaitable;
+        var source = new AwaitableCompletionSource<bool>();
+        pending = source;
+        if (cancellation.CanBeCanceled) cancellation.Register(() => { if (pending == source) Answer(false); });
+        return source.Awaitable;
     }
 
     public void Answer(bool yes)

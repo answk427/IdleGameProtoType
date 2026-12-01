@@ -2,7 +2,7 @@
 // 테스트용 창을 이 어셈블리에 두는 이유는 TestPopupAWindow 참고.
 public sealed class TestTabAArgs : IWindowArgs<TestTabAWindow> { }
 
+[Window(WindowPreset.Tab)]
 public sealed class TestTabAWindow : UIWindow<TestTabAArgs>
 {
-    public override WindowOptions Options => WindowOptions.Tab;
 }

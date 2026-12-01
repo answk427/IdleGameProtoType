@@ -15,7 +15,8 @@ using UnityEngine.InputSystem;
 //
 // 창(탭 내용, 팝업, 치명 오류)은 전부 WindowManager가 열고 닫는다. 씬에 배치된 것은 HUD 위젯뿐이다.
 // 그리는 순서는 정렬 구분(UISortBand)이다. 씬의 HUD Canvas에도 여기서 구분을 넣는다:
-// HUD·탭바(StaticCanvas) = Hud, 데미지 숫자(DynamicCanvas) = Fx. 창(Window, Popup), 페이드(System)는 그 위다.
+// HUD·탭바(StaticCanvas) = Hud, 데미지 숫자(DynamicCanvas) = Fx. 창(Window, Popup), 토스트, 전환 페이드(Fade)는 그 위이고,
+// 시스템 창(System)과 입력 차단은 페이드보다도 위다(게임이 멈춘 화면 위에서도 시스템 창을 누를 수 있다, docs/SERVER_DESIGN.md 8-22).
 //
 // 화면 영역(docs/UI_DESIGN.md 9장 3차 SafeArea·하단 UI 영역):
 // - 안전 영역(Screen.safeArea: 노치·둥근 모서리·시스템 바를 피한 곳)은 HUD Canvas와 창의 내용 칸에 적용한다.
@@ -27,7 +28,7 @@ public class UIRoot : MonoBehaviour
 {
     [SerializeField] private WindowRegistry registry;
 
-    [Header("System 구분")]
+    [Header("Fade 구분 (전환 페이드)")]
     [SerializeField] private Canvas fadeLayer;
     [SerializeField] private FadeController fadeController;
 
@@ -157,7 +158,7 @@ public class UIRoot : MonoBehaviour
         }
         isGameBound = true;
 
-        fadeController.Initialize(inputBlocker, game.Flow);
+        fadeController.Initialize(inputBlocker, game.Flow, game.Suspended);
         BindGameWindows(game.Session, presentation.Skills, game.Player);
         BindServerWindows(game, serverCommands);
         BindHudWidgets(game.Session, game.Player, game.Flow, serverCommands);
@@ -413,6 +414,14 @@ public class UIRoot : MonoBehaviour
         if (tabContentArea == null) errors.Add("[UIRoot] tabContentArea(HUD의 TabContent)가 연결되지 않았습니다.");
         else if (hudCanvas != null && !tabContentArea.IsChildOf(hudCanvas.transform))
             errors.Add("[UIRoot] tabContentArea는 HUD Canvas(hudCanvas) 안에 있어야 합니다(안전 영역을 함께 따른다).");
+
+        // HUD 위젯(과 그것이 가리키는 프리팹: 탭 버튼), 토스트·스피너 프리팹, 페이드의 직렬화 참조가 다 채워졌는가(docs/UI_DESIGN.md 10-12).
+        // 창 프리팹은 위의 창 목록 검사가 같은 검사로 본다. 그래서 View는 참조가 있다고 믿고 쓴다(없으면 여기서 막힌다).
+        var checkedRoots = new HashSet<GameObject>();
+        if (hudCanvas != null) UIReferenceCheck.Collect(hudCanvas.gameObject, "[UIRoot] HUD", errors, checkedRoots);
+        if (toastPrefab != null) UIReferenceCheck.Collect(toastPrefab.gameObject, "[UIRoot] toastPrefab", errors, checkedRoots);
+        if (spinnerPrefab != null) UIReferenceCheck.Collect(spinnerPrefab.gameObject, "[UIRoot] spinnerPrefab", errors, checkedRoots);
+        if (fadeController != null) UIReferenceCheck.Collect(fadeController.gameObject, "[UIRoot] fadeController", errors, checkedRoots);
     }
 
     // 이 게임의 창 형식 전부(UI 어셈블리의 구체 UIWindow). 시험용 창은 다른 어셈블리라 들어가지 않는다.

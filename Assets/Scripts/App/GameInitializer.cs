@@ -121,7 +121,8 @@ public class GameInitializer : MonoBehaviour
 
         // 실패 때만 쓰는 조립 경로를 따로 두지 않는다. 창 시스템은 성공과 실패 모두 이 한 번으로 준비된다.
         // 화면 글은 게임 쪽 데이터(GameData)가 아니라 화면에만 넘긴다(docs/UI_DESIGN.md 10-11).
-        uiRoot.Prepare(clientSettings.UI, UIText.From(tables.Texts));
+        // 준비하지 못했으면(UI의 씬 참조·창 목록 오류, 에러 로그가 남았다) 여기서 멈춘다: 창 시스템 없이는 안내창도 띄울 수 없다.
+        if (!uiRoot.Prepare(clientSettings.UI, UIText.From(tables.Texts))) return;
 
         // 화면 영역(안전 영역)이 정해졌다: 플레이 영역의 바닥(하단 UI의 윗변)을 다시 잰다. 그 뒤로 바뀌면 UI가 알린다.
         playArea.Refresh();

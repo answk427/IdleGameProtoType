@@ -9,6 +9,9 @@ public enum UISortBand
     Window = 2000,
     Popup = 3000,
     Toast = 4000, // 창이 아니다(스택 밖, 터치를 받지 않음). UIRoot의 토스트 층 하나
+    // 스테이지 전환 페이드(창이 아니다, 씬의 층 하나). 게임 화면(HUD, 창, 팝업, 토스트)을 덮고 시스템 창 밑이다:
+    // 게임이 멈춘 화면(전환 가운데에서 멈추면 어둡다) 위에서도 시스템 창이 보이고 눌린다(docs/SERVER_DESIGN.md 8-22).
+    Fade = 8000,
     System = 9000,
 }
 
@@ -18,17 +21,16 @@ public static class UISort
     private const int OrdersPerWindow = 10;
     private const int DepthsPerBand = 100;
 
-    // System 구분의 맨 위 두 깊이는 창이 아닌 것의 고정 자리다.
-    private const int FadeDepth = DepthsPerBand - 2;
+    // System 구분의 맨 위 깊이는 창이 아닌 것(입력 차단)의 고정 자리다.
     private const int InputBlockDepth = DepthsPerBand - 1;
 
-    public const int FadeOrder = (int)UISortBand.System + FadeDepth * OrdersPerWindow;
+    public const int FadeOrder = (int)UISortBand.Fade;
     public const int InputBlockOrder = (int)UISortBand.System + InputBlockDepth * OrdersPerWindow;
 
     // 한도를 넘으면 다른 구분을 조용히 침범하지 않고 한도에서 멈추고 에러를 낸다.
     public static int WindowOrder(UISortBand band, int depth)
     {
-        int limit = band == UISortBand.System ? FadeDepth : DepthsPerBand;
+        int limit = band == UISortBand.System ? InputBlockDepth : DepthsPerBand;
         if (depth >= limit)
         {
             Debug.LogError($"[UISort] {band} 구분의 깊이 한도({limit})를 넘었습니다.");

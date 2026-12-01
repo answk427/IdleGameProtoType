@@ -11,19 +11,18 @@ public sealed class ShopProductItem : MonoBehaviour
 
     public void Bind(Action onTapped)
     {
-        if (button == null) return;
         button.onClick.RemoveAllListeners();
         button.onClick.AddListener(() => onTapped?.Invoke());
     }
 
     public void Show(string name, string cost)
     {
-        if (nameText != null) nameText.text = name;
-        if (costText != null) costText.text = cost;
+        nameText.text = name;
+        costText.text = cost;
     }
 
     public void SetAvailable(bool available)
     {
-        if (button != null) button.Available = available; // 모양만 불가: 누르면 이유가 나온다(보석 부족) 또는 그대로 보낸다(연결 끊김)
+        button.Available = available; // 모양만 불가: 누르면 이유가 나온다(보석 부족) 또는 그대로 보낸다(연결 끊김)
     }
 }

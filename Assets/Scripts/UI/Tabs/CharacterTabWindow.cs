@@ -9,6 +9,7 @@ public sealed class CharacterTabArgs : IWindowArgs<CharacterTabWindow> { }
 // 캐릭터 탭의 View: 레벨/경험치/레벨업 버튼 + 스탯 업그레이드 목록. 무엇을 보일지는 CharacterTabPresenter가 정한다.
 // 업그레이드 항목은 upgrades 목록(연출 데이터)으로 만들어서, 업그레이드 가능한 스탯을 목록에 더하면 줄이 생긴다.
 // 프리팹 루트는 화면 전체, 내용은 HUD의 탭 내용 영역(하단 UI) 위에 놓인다.
+[Window(WindowPreset.Tab)]
 public class CharacterTabWindow : UIWindow<CharacterTabArgs>, ICharacterTabView
 {
     [Serializable]
@@ -34,8 +35,6 @@ public class CharacterTabWindow : UIWindow<CharacterTabArgs>, ICharacterTabView
     private readonly Dictionary<UpgradeStatType, UpgradeListItem> items = new Dictionary<UpgradeStatType, UpgradeListItem>();
     private readonly List<UpgradeStatType> rows = new List<UpgradeStatType>();
 
-    public override WindowOptions Options => WindowOptions.Tab;
-
     public event Action LevelUpTapped;
     public event Action<UpgradeStatType> UpgradeTapped;
 
@@ -43,7 +42,7 @@ public class CharacterTabWindow : UIWindow<CharacterTabArgs>, ICharacterTabView
 
     protected override void OnInitialize()
     {
-        if (levelUpButton != null) levelUpButton.onClick.AddListener(() => LevelUpTapped?.Invoke());
+        levelUpButton.onClick.AddListener(() => LevelUpTapped?.Invoke());
 
         foreach (UpgradeDefinition def in upgrades)
         {
@@ -62,20 +61,20 @@ public class CharacterTabWindow : UIWindow<CharacterTabArgs>, ICharacterTabView
 
     public void SetLevel(string text)
     {
-        if (levelText != null) levelText.text = text;
+        levelText.text = text;
     }
 
     public void SetExp(float fillRatio, string text, string percentText)
     {
-        if (expFillImage != null) expFillImage.fillAmount = fillRatio;
-        if (expText != null) expText.text = text;
-        if (expPercentText != null) expPercentText.text = percentText;
+        expFillImage.fillAmount = fillRatio;
+        expText.text = text;
+        expPercentText.text = percentText;
     }
 
     public void SetLevelUpAvailable(bool available)
     {
-        if (levelUpButton != null) levelUpButton.Available = available; // 모양만 불가: 누르면 실패 이유가 나온다
-        if (levelUpNotification != null) levelUpNotification.SetActive(available);
+        levelUpButton.Available = available; // 모양만 불가: 누르면 실패 이유가 나온다
+        levelUpNotification.SetActive(available);
     }
 
     public void SetUpgradeRow(UpgradeStatType type, UpgradeRowModel row)

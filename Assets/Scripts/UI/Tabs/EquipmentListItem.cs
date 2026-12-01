@@ -18,13 +18,10 @@ public sealed class EquipmentListItem : MonoBehaviour
     {
         if (group == null) group = GetComponent<CanvasGroup>();
 
-        if (nameText != null)
-        {
-            nameText.text = row.Name;
-            nameText.color = nameColor;
-        }
-        if (countText != null) countText.text = row.Count;
-        if (effectText != null) effectText.text = row.Effect;
+        nameText.text = row.Name;
+        nameText.color = nameColor;
+        countText.text = row.Count;
+        effectText.text = row.Effect;
         group.alpha = row.Owned ? 1f : notOwnedAlpha;
     }
 }

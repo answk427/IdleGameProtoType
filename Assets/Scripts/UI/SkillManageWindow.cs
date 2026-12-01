@@ -8,6 +8,7 @@ public sealed class SkillManageArgs : IWindowArgs<SkillManageWindow> { }
 // 더블탭 "판정"은 제스처라 View가 갖는다(계산은 DoubleTapGesture, 간격은 화면 설정).
 // 아래 목록은 재사용 스크롤(RecyclingList, docs/UI_DESIGN.md 10-10)이다. 줄의 값(표시값, 배움, 배울 수 있음, 선택)은 이 창이 줄마다 들고
 // 셀은 묶을 때 그것을 전부 쓴다. 줄 하나의 상태가 바뀌면 그 줄만 다시 묶는다(화면에 걸려 있을 때만). 더블탭은 스킬 id로 판정해 셀 재사용과 무관하다.
+[Window(WindowPreset.ModalPopup)]
 public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
 {
     // 어느 줄의 스킬도 아닌 id(선택 없음). 스킬 id는 스킬 표의 키(1부터)다.
@@ -33,8 +34,6 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
     // 셀을 묶을 때마다 넘기는 탭 콜백. 한 번만 만든다(묶을 때 할당하지 않게).
     private Action<int> itemTapped;
 
-    public override WindowOptions Options => WindowOptions.ModalPopup;
-
     public event Action<int> SkillTapped;
     public event Action<int> SkillDoubleTapped;
     public event Action<int> SlotTapped;
@@ -45,7 +44,7 @@ public class SkillManageWindow : UIWindow<SkillManageArgs>, ISkillManageView
         skillTaps = new DoubleTapGesture(Settings.Timings.DoubleTapIntervalSeconds);
         itemTapped = HandleItemTapped;
         list.Initialize(listItemPrefab, BindRow);
-        if (closeButton != null) closeButton.onClick.AddListener(() => CloseTapped?.Invoke());
+        closeButton.onClick.AddListener(() => CloseTapped?.Invoke());
     }
 
     protected override void OnOpening()
